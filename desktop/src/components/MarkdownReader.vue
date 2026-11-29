@@ -16,7 +16,7 @@ import ReaderSearch from './ReaderSearch.vue'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 
-const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
+const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
 const emit = defineEmits<{
   ready: [value: { text: string; headings: { title: string; id: string; level: number }[] }]
   progress: [value: { page: number; pageCount: number; progress: number }]
@@ -49,6 +49,13 @@ let active = true
 let activation = 0
 let sourceText = ''
 let cachedProgress = props.initialView?.progress ?? props.initialProgress
+// 长文档：屏幕外的块不排版，打开和缩放只算看得见的部分（样式见 .markdown-paper.heavy）。
+// 这样整篇高度在量完之前是估的，所以回到上次位置不按高度比例，按「第几行所在的块、块里的几分之几」。
+const HEAVY_TEXT = 100_000
+const heavy = ref(false)
+let currentPart = 0
+let startLine = props.initialView ? props.initialView.line || 0 : props.initialPage || 0, startPart = props.initialView?.part || 0
+let cachedLine = 0, cachedPart = 0
 const searchControl = ref<InstanceType<typeof ReaderSearch>>()
 const searchQuery = ref(props.initialView?.search?.query || '')
 const searchCurrent = ref(Math.max(0, props.initialView?.search?.current || 0))
@@ -92,6 +99,8 @@ function progress() {
   }
   // 行号取不到的块（没写 data-source-line 的值）沿用它前面最近一个有行号的。
   for (let index = high; index >= 0; index--) { const value = Number(blocks[index]!.dataset.sourceLine); if (value) { line = value; break } }
+  const box = blocks[high]?.getBoundingClientRect()
+  currentPart = box && box.height > 0 ? Math.max(0, Math.min(1, (top - box.top) / box.height)) : 0
   if (raw.value) line = Math.max(1, Math.round((scroll.value.scrollTop / Math.max(1, max)) * (totalLines - 1)) + 1)
   currentLine = line
   emit('progress', { page: line, pageCount: totalLines, progress: max > 0 ? Math.min(1, scroll.value.scrollTop / max) : 1 })
@@ -284,6 +293,52 @@ function inkSchedule() { ink.schedule() }
 watch(raw, value => { if (value) ink.exit() })
 // 切换「查看源码 / 阅读视图」：两边高度不一样，按比例恢复会跳到别处。记下现在读到的源码行，画完后回到同一行。
 let keepLine = 0
+/** 滚到某一行所在的块。part 是块里的几分之几：块要先滚进视口排了版，高度才是真的，所以下一帧再补这一段。 */
+function scrollToLine(line: number, part = 0) {
+  const view = scroll.value, blocks = sourceBlocks()
+  if (!view) return
+  const target = blocks.filter(block => Number(block.dataset.sourceLine) <= line).at(-1) || blocks[0]
+  if (!target) return
+  view.scrollTop += target.getBoundingClientRect().top - view.getBoundingClientRect().top - 16
+  if (!(part > 0)) return
+  const current = epoch, visible = activation
+  requestAnimationFrame(() => {
+    if (current !== epoch || visible !== activation || !active || !target.isConnected) return
+    const box = target.getBoundingClientRect()
+    view.scrollTop += box.top + box.height * part - view.getBoundingClientRect().top - 20
+    progress()
+  })
+}
+// 没排过版的块高度是估的，整篇高度跟着不准，而进度和书签都按高度比例算位置。
+// 空闲时一小批一小批把每块的真实高度量出来记在块上：量完，整篇高度就和全部排版时一样。
+let measureRun = 0, measurePending = false, measuredKey = ''
+const layoutKey = () => `${body.value?.clientWidth || 0}:${displayFontSize.value}`
+function measureBlocks() {
+  const run = ++measureRun, article = body.value
+  if (!heavy.value || raw.value || !article) { measurePending = false; return }
+  measurePending = true
+  measuredKey = layoutKey()
+  const blocks = [...article.querySelectorAll<HTMLElement>(':scope > div > *')]
+  let index = 0
+  const step = () => {
+    if (run !== measureRun || !article.isConnected) return
+    // 收起来的阅读器量不出高度：等回到前台再量（resume 里重来）。
+    if (!active) return
+    const until = performance.now() + 6, scale = zoom.value || 1
+    while (index < blocks.length && performance.now() < until) {
+      const batch = blocks.slice(index, index + 16)
+      index += batch.length
+      // 量的时候让块照常排版，但仍旧各自成一个排版单元：和它平时被跳过、被画出来时的高度是同一个算法。
+      for (const block of batch) { block.style.contentVisibility = 'visible'; block.style.contain = 'layout' }
+      // 记的是内容区的高度（内边距和边框浏览器会另外加上）。
+      const heights = batch.map(block => { const style = getComputedStyle(block); return block.getBoundingClientRect().height / scale - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) })
+      batch.forEach((block, at) => { block.style.contentVisibility = ''; block.style.contain = ''; if (heights[at]! >= 0) block.style.containIntrinsicBlockSize = 'auto ' + Math.round(heights[at]! * 100) / 100 + 'px' })
+    }
+    if (index < blocks.length) requestIdleCallback(step, { timeout: 120 })
+    else { measurePending = false; blockCache = undefined; inkSchedule(); progress() }
+  }
+  requestIdleCallback(step, { timeout: 120 })
+}
 watch(raw, () => { keepLine = currentLine }, { flush: 'sync' })
 function toggleInk() { if (raw.value) raw.value = false; ink.toggle() }
 
@@ -332,6 +387,7 @@ async function renderDocument() {
   const text = new TextDecoder().decode(props.data)
   sourceText = text
   totalLines = text.split('\n').length
+  heavy.value = !raw.value && text.length > HEAVY_TEXT
   headings.value = []
   const tokens = markdown.parse(text, {})
   let headingCount = 0
@@ -370,14 +426,16 @@ async function renderDocument() {
   if (epoch !== current) return
   // 文档里的 ui 代码块（总结文档里的图解、可交互界面）：先画出来再恢复滚动位置，它们会撑开高度。
   if (body.value && !raw.value && text.includes('```ui')) mountIntelligentUi(body.value)
-  const line = keepLine; keepLine = 0
+  const first = !keepLine && heavy.value && startLine > 0
+  // 库里只存了比例、行号还停在开头的：按比例折成行号，仍旧不用高度比例。
+  const begin = first && startLine <= 1 && targetProgress > 0 ? Math.round(targetProgress * (totalLines - 1)) + 1 : startLine
+  const line = keepLine || (first ? begin : 0), part = first ? startPart : 0
+  keepLine = 0; startLine = 0; startPart = 0
   if (line && active && scroll.value && body.value) {
     const view = scroll.value, room = Math.max(0, view.scrollHeight - view.clientHeight)
     if (raw.value) view.scrollTop = room * (Math.max(1, line) - 1) / Math.max(1, totalLines - 1)
     else {
-      const blocks = [...body.value.querySelectorAll<HTMLElement>('[data-source-line]')]
-      const target = blocks.filter(block => Number(block.dataset.sourceLine) <= line).at(-1) || blocks[0]
-      if (target) view.scrollTop += target.getBoundingClientRect().top - view.getBoundingClientRect().top - 16
+      scrollToLine(line, part)
     }
     cachedProgress = room ? view.scrollTop / room : 0
   } else {
@@ -386,6 +444,7 @@ async function renderDocument() {
   }
   rendered = true
   blockCache = undefined
+  measureBlocks()
   if (body.value) restoreNotes(body.value, props.documentId)
   if (searchQuery.value.trim()) runSearch(true, false)
   progress()
@@ -427,14 +486,16 @@ onMounted(() => {
   selector = rectangleSelector(stage.value, selectionBox, (rect: { x: number; y: number; width: number; height: number }) => { void captured(rect) })
   selector.setSecondary(props.rightCapture)
   // Reflow (font size, width, zoom, late images) changes each block's height: redraw the marks on it.
-  resize = new ResizeObserver(() => inkSchedule())
+  // 版心宽度或字号变了，量过的高度就作废：重量一遍。只是高度变（量的过程本身就会改它）不算。
+  resize = new ResizeObserver(() => { inkSchedule(); if (heavy.value && rendered && active && layoutKey() !== measuredKey) measureBlocks() })
   resize.observe(body.value)
 })
-onBeforeUnmount(() => { cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; if (searchTimer) clearTimeout(searchTimer); searchIndex = undefined; searchRanges = []; searchHighlighter.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
-function getViewState() { return { progress: active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress, raw: raw.value, outlineOpen: outlineOpen.value, fontSize: displayFontSize.value, zoom: zoom.value, search: { query: searchQuery.value, current: searchCurrent.value } } }
+onBeforeUnmount(() => { cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; if (searchTimer) clearTimeout(searchTimer); searchIndex = undefined; searchRanges = []; searchHighlighter.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
+function getViewState() { return { progress: active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress, raw: raw.value, outlineOpen: outlineOpen.value, fontSize: displayFontSize.value, zoom: zoom.value, line: active ? currentLine : cachedLine, part: active ? currentPart : cachedPart, search: { query: searchQuery.value, current: searchCurrent.value } } }
 function suspend() {
   if (!active) return
   cachedProgress = getViewState().progress
+  cachedLine = currentLine; cachedPart = currentPart
   active = false; ++activation
   if (searchTimer) { clearTimeout(searchTimer); searchTimer = undefined; searchPending = true }
   searchBusy.value = false
@@ -450,7 +511,9 @@ async function resume() {
   if (!active || visible !== activation) return
   if (error.value) { emit('error', error.value); return }
   if (!rendered || !scroll.value) return
-  scroll.value.scrollTop = Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * cachedProgress
+  if (heavy.value && !raw.value && cachedLine > 0) scrollToLine(cachedLine, cachedPart)
+  else scroll.value.scrollTop = Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * cachedProgress
+  if (measurePending) measureBlocks()
   if (searchPending) runSearch(true, false)
   else searchHighlighter.apply(searchRanges, searchCurrent.value - 1)
   emit('ready', { text: sourceText, headings: headings.value })
@@ -476,7 +539,7 @@ defineExpose({ getOutline: () => headings.value.map(item => ({ title: item.title
     <div class="reader-engine-body">
       <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="item in headings" :key="item.id" :class="`depth-${Math.min(3, Math.max(0, item.level - 1))}`" :style="{ '--depth': Math.max(0, item.level - 1) }" @click="goToHeading(item.id)"><span class="outline-title">{{ item.title }}</span></button><p v-if="!headings.length" class="subtle">此文档没有目录。</p></aside>
       <div class="markdown-viewport">
-        <div ref="scroll" class="markdown-scroll" @scroll="scrolled"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': raw }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @click="linkClick"><pre v-if="raw" style="font-size: inherit">{{ content }}</pre><div v-else v-html="content"></div></article></div></div>
+        <div ref="scroll" class="markdown-scroll" @scroll="scrolled"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': raw, heavy }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @click="linkClick"><pre v-if="raw" style="font-size: inherit">{{ content }}</pre><div v-else v-html="content"></div></article></div></div>
         <InkPalette v-if="ink.state.enabled" :mode="ink.state.mode" :colors="ink.state.colors" :last-tool="ink.state.lastTool" :can-undo="ink.state.canUndo" :page-has-ink="ink.state.pageHasInk" :selected="ink.state.selected" :status="ink.state.status" clear-label="清除全部标记（可撤销）" @mode="ink.setMode" @color="ink.setColor" @delete-selected="ink.deleteSelection" @undo="ink.undo" @clear="ink.clearPage" @close="ink.exit" />
       </div>
       <div v-if="error" class="reader-overlay error-state"><AppIcon name="file" :size="34" /><p>{{ error }}</p><button @click="render">重试</button></div>
