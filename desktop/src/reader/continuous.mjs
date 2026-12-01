@@ -47,6 +47,7 @@ export class ContinuousPdfViewer extends PageWindow {
     this.paintJobs = [];
     this.suspended = false;
     this.spread = { enabled: false, coverAlone: false };
+    this.present = false;
     this.rowFirst = [];
     this.activity = 0;
     // 每页哪些图片是照片（深色主题里保留原色）：判断一次后按页记住，缩放、翻回来都不再读像素。
@@ -114,6 +115,29 @@ export class ContinuousPdfViewer extends PageWindow {
     this.updateWindow(number);
     return true;
   }
+
+  /** 放映：一页占一行、每行一屏高，页面在行里居中。切换时停在当前页。 */
+  setPresent(enabled) {
+    enabled = !!enabled;
+    if (enabled === this.present) return false;
+    this.present = enabled;
+    this.stack.classList.toggle('present', enabled);
+    if (!enabled) this.stack.style.removeProperty('--present-row');
+    this.refreshPresent(true);
+    return true;
+  }
+
+  /** 一屏的高度变了（进出全屏、改窗口大小）：按新高度重排，仍停在当前页。 */
+  refreshPresent(force = false) {
+    if ((!this.present && !force) || !this.pdf || !this.slots?.length) return;
+    const number = this.currentPage;
+    this.layout();
+    this.container.scrollTop = this.stack.offsetTop + this.offsets[number - 1];
+    this.explicitPosition = { page: number, top: this.container.scrollTop };
+    this.updateWindow(number);
+  }
+
+  presentRow() { return Math.max(1, Math.floor((this.container.parentElement || this.container).clientHeight)); }
 
   // 双页时跳到右页：滚到这一行，当前页记为左页，但仍返回目标页本身（引用高亮、书签要定位到它）。
   async goToPage(number, options = {}) {
@@ -224,6 +248,11 @@ export class ContinuousPdfViewer extends PageWindow {
     const style = getComputedStyle(this.container);
     const available = availableWidth ?? this.container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const size = this.sizes.get(this.currentPage) || this.defaultSize;
+    // 放映：整页放进一屏，宽和高都不超出。
+    if (this.present) {
+      const height = this.presentRow();
+      return available > 0 ? clamp(Math.min(available / size.width, height / size.height), .001, 4) : this.displayScale || 1;
+    }
     if (this.spread.enabled) {
       // 适应宽度：当前这一行的两页（单独一页的行按两页宽算）连同中缝一起铺满。
       const row = this.rowSlots(this.currentPage).map(slot => (this.sizes.get(Number(slot.dataset.page)) || this.defaultSize).width);
@@ -254,6 +283,14 @@ export class ContinuousPdfViewer extends PageWindow {
   layoutSpread() {
     const count = this.slots.length;
     this.rowFirst = new Array(count + 1);
+    if (this.present) {
+      // 放映：位置表按行算，翻到第几页就是滚到第几行。
+      const row = this.presentRow();
+      this.stack.style.setProperty('--present-row', `${row}px`);
+      for (const slot of this.slots) { slot.style.gridColumn = slot.style.justifySelf = ''; slot.style.marginBottom = '0'; }
+      this.offsets = Array.from({ length: count + 1 }, (_, index) => index * row);
+      return;
+    }
     if (!this.spread.enabled) {
       for (const [index, slot] of this.slots.entries()) {
         slot.style.gridColumn = slot.style.justifySelf = '';

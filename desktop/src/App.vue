@@ -425,6 +425,26 @@ const totalPages = computed(() => documents.value.filter(doc => doc.kind === 'pd
 function notify(message: string) { toast.value = message; clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.value = '', 4800) }
 const { fullscreen, fullscreenPending, toggleFullscreen, exitFullscreen } = useFullscreen(isDesktop, notify)
 watch(fullscreen, value => { if (!value && chromeCollapsed.value) expandChrome() })
+// 放映：PDF 阅读器进入一屏一页时，这里全屏、收起顶栏和侧栏；退出时还原成进去之前的样子。
+// 放映中退出全屏（F11、系统），放映也跟着结束。
+const presenting = ref(false)
+let presentRestore: { fullscreen: boolean; chrome: boolean; sidebar: boolean } | undefined
+function onPresent(value: boolean) {
+  if (value === presenting.value) return
+  presenting.value = value
+  if (value) {
+    presentRestore = { fullscreen: !fullscreen.value, chrome: !chromeCollapsed.value, sidebar: sidebarOpen.value }
+    if (!chromeCollapsed.value) collapseChrome()
+    if (!fullscreen.value) void toggleFullscreen()
+    return
+  }
+  const restore = presentRestore
+  presentRestore = undefined
+  if (!restore) return
+  if (restore.fullscreen && fullscreen.value) void exitFullscreen()
+  if (restore.chrome) { chromeCollapsed.value = false; sidebarOpen.value = restore.sidebar }
+}
+watch(fullscreen, value => { if (!value && presenting.value) void reader.value?.stopPresenting?.() })
 function reason(error: any) { return error?.message || String(error) }
 // ---- 撤销（Ctrl + Z）：删分组、删书签、移出文档库 ----
 const undoSteps: { label: string; run: () => void | Promise<void> }[] = []
@@ -2099,6 +2119,7 @@ function keydown(event: KeyboardEvent) {
     else if (!active.value && batchTag.value !== null) { batchTag.value = null; event.preventDefault() }
     else if (!active.value && picked.value.size) { clearPicked(); event.preventDefault() }
     else if (reader.value?.cancelCapture?.()) event.preventDefault()
+    else if (presenting.value) { event.preventDefault(); void reader.value?.stopPresenting?.() }
     else if (fullscreen.value) { event.preventDefault(); void exitFullscreen() }
     return
   }
@@ -2419,7 +2440,7 @@ onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); 
           <TransitionGroup tag="div" name="pane" class="reader-panes" :class="{ split: splitView, multi: multiPanel, dragging: draggingPanel }" @before-enter="panelResizeStart($event, true)" @before-leave="panelResizeStart($event, false)" @after-enter="panelResizeEnd($event)" @after-leave="panelResizeEnd($event)" @enter-cancelled="panelResizeEnd($event, true)" @leave-cancelled="panelResizeEnd($event, true)">
             <section v-for="entry in readerCache" v-show="paneVisible(entry.id)" :key="entry.id" class="reader-pane" :class="{ focused: splitView && stageDoc!.id === entry.id, entering: enteringPane === entry.id, lifted: draggingPanel === `doc:${entry.id}` }" :style="{ order: panelOrder(`doc:${entry.id}`) }" :data-pane-id="entry.id" :data-panel-key="`doc:${entry.id}`" :aria-label="splitView ? `并排阅读：${entry.doc.name}` : undefined" @pointerdown.capture="pointerFocusPane($event, entry.id)" @pointerdown="paneToolbarGrab($event, entry.id)" @focusin="focusPane(entry.id)">
               <KeepAlive>
-                <component v-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" :data="entry.bytes" :document-id="sourceId(entry.id)" :initial-page="entry.doc.page || 1" :initial-progress="entry.doc.progress || 0" :sidebar-fit-enabled="preferences.pdf.fitOnPanelOverflow" :initial-zoom="preferences.pdf.initialZoom === 'fit-width' ? 'fit' : preferences.pdf.initialZoom / 100" :zoom-step="preferences.pdf.zoomStep / 100" :fit-request="fitRequest" :font-size="preferences.markdown.fontSize" :content-width="preferences.markdown.contentWidth" :find-shortcut="preferences.shortcuts.find ? shortcut('find') : ''" :shortcuts="tipKeys" :initial-view="entry.view" :page-layout="preferences.pdf.pageLayout" :cover-alone="preferences.pdf.coverAlone" :right-capture="rightCaptureDocs.has(sourceId(entry.id))" v-on="entry.events" @page-layout="setPageLayout" @zoom-step="setZoomStep" />
+                <component v-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" :data="entry.bytes" :document-id="sourceId(entry.id)" :initial-page="entry.doc.page || 1" :initial-progress="entry.doc.progress || 0" :sidebar-fit-enabled="preferences.pdf.fitOnPanelOverflow" :initial-zoom="preferences.pdf.initialZoom === 'fit-width' ? 'fit' : preferences.pdf.initialZoom / 100" :zoom-step="preferences.pdf.zoomStep / 100" :fit-request="fitRequest" :font-size="preferences.markdown.fontSize" :content-width="preferences.markdown.contentWidth" :find-shortcut="preferences.shortcuts.find ? shortcut('find') : ''" :shortcuts="tipKeys" :initial-view="entry.view" :page-layout="preferences.pdf.pageLayout" :cover-alone="preferences.pdf.coverAlone" :right-capture="rightCaptureDocs.has(sourceId(entry.id))" v-on="entry.events" @page-layout="setPageLayout" @zoom-step="setZoomStep" @present="onPresent" :assistant-open="aiOpen" @assistant="toggleAssistant" />
               </KeepAlive>
               <BookmarkRail v-if="paneVisible(entry.id)" :marks="paneBookmarks(entry.id)" :editing="editingBookmark" :place="markId => bookmarkPlace(entry.id, markId)" @jump="markId => jumpBookmark(entry.id, markId)" @menu="(markId, event) => bookmarkMenu(entry.id, markId, event)" @batch="(ids, event) => bookmarkBatchMenu(entry.id, ids, event)" @remove-many="ids => deleteBookmarks(entry.id, ids)" @rename="(markId, name) => finishRename(entry.id, markId, name)" @remove="markId => deleteBookmark(entry.id, markId)" @move="(markId, to) => moveBookmark(entry.id, markId, to)" @cancel="editingBookmark = null" />
               <div v-if="tabDoc(entry.id)" class="reading-pill" :class="{ awake: splitView }" :data-tip="splitView ? entry.doc.name : undefined" role="status" :aria-label="`阅读位置：${tabDoc(entry.id)!.kind === 'pdf' ? `第 ${tabDoc(entry.id)!.page || 1} / ${tabDoc(entry.id)!.pageCount || '—'} 页 · ` : ''}已读 ${progressPercent(tabDoc(entry.id)!)}%`">

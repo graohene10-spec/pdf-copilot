@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<{
   shortcuts?: Record<string, string>
   initialView?: { page: number; fraction: number; scale: number | null; outlineOpen: boolean; search?: { query: string; current: number } }
   pageLayout?: 'single' | 'spread'
+  assistantOpen?: boolean
   coverAlone?: boolean
   /** 这份文档开了「右键拖动截图」：按住右键拖出一块区域交给阅读助手（给没有文字层的扫描版用）。 */
   rightCapture?: boolean
@@ -45,6 +46,8 @@ const emit = defineEmits<{
   error: [value: string]
   pageLayout: [value: { pageLayout: 'single' | 'spread'; coverAlone: boolean }]
   zoomStep: [value: number]
+  present: [value: boolean]
+  assistant: []
 }>()
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 const container = ref<HTMLElement>()
@@ -56,6 +59,14 @@ const scale = ref(1)
 const loading = ref(true)
 const error = ref('')
 const capture = ref(false)
+// 放映中：进放映前的缩放（退出时还原）、一屏的高度、连按翻页时已经瞄准的那一页。
+const presenting = ref(false)
+let beforePresent: { fit: boolean; scale: number } | undefined
+let presentHeight = 0, presentAim = 0
+// 工具条：鼠标靠近屏幕顶边就滑下来，离开工具条就收回。
+const toolsShown = ref(false)
+const readerRoot = ref<HTMLElement>()
+const toolsBar = ref<HTMLElement>()
 const outlineOpen = ref(props.initialView?.outlineOpen || false)
 const outline = ref<{ title: string; dest: any; depth: number; page?: number }[]>([])
 // The section being read: the last outline entry that starts on or before the current page.
@@ -377,6 +388,8 @@ async function refreshLayout() {
   // correction after the redraw. Size and bitmap commit together for panels.
   if (fitMode) {
     pendingPanelFit = false
+    // 放映时一屏的高度也算：进出全屏、改窗口大小后，每页那一行跟着重排。
+    if (presenting.value) { const height = viewportHost.value?.clientHeight || 0; if (Math.abs(height - presentHeight) > .5) { presentHeight = height; viewer.refreshPresent() } }
     const target = viewer.getFitScale(width)
     if (widthChanged || Math.abs(target - viewer.displayScale) > .000001) await renderZoom(target, true)
     else { viewer.cancelDeferredZoom(); releaseViewport() }
@@ -420,6 +433,7 @@ async function goToPage(number: number, rect?: any) {
 }
 let zoomRoom = 0
 async function zoom(value: number | null) {
+  if (presenting.value && value !== null) return
   pendingPanelFit = false; wantedScale = null; zoomRoom = readingWidth()
   if (panelResizeHeld || outlineResizeHeld) suppressPanelFit = true
   fitMode = value === null; fitting.value = fitMode
@@ -434,8 +448,8 @@ function zoomIn() { if (!atMaxZoom.value) return zoom(scale.value + Math.max(.05
 function zoomOut() { if (!atMinZoom.value) return zoom(scale.value - Math.max(.05, Math.min(.5, props.zoomStep))) }
 function fitWidth() { return zoom(null) }
 function actualSize() { return zoom(1) }
-function nextPage() { return goToPage(page.value + 1) }
-function previousPage() { return goToPage(page.value - 1) }
+function nextPage() { return presenting.value ? turnPage(1) : goToPage(page.value + 1) }
+function previousPage() { return presenting.value ? turnPage(-1) : goToPage(page.value - 1) }
 const outlineButton = ref<HTMLButtonElement>()
 const outlinePanel = ref<HTMLElement>()
 async function toggleOutline() {
@@ -707,6 +721,7 @@ onMounted(async () => {
   viewer.secondaryCapture(props.rightCapture)
   viewer.setSpread(props.pageLayout === 'spread', props.coverAlone)
   observer = new ResizeObserver(() => { if (active) { positionFrozenViewport(); scheduleLayout() } })
+  container.value?.addEventListener('scrollend', () => { presentAim = 0 })
   // 切到深色主题时给已经画好的页面补上彩色图片层（浅色主题里不做任何像素判断）。
   themeWatch = new MutationObserver(() => { if (active) viewer?.refreshPhotos?.() })
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
@@ -735,6 +750,7 @@ function pageMenuKey(event: KeyboardEvent) {
   shutPageMenu()
 }
 function setPageLayout(pageLayout: 'single' | 'spread', coverAlone = props.coverAlone) { emit('pageLayout', { pageLayout, coverAlone }) }
+async function choosePageLayout(pageLayout: 'single' | 'spread') { if (presenting.value) await stopPresenting(); setPageLayout(pageLayout) }
 function closePageMenu(event: PointerEvent) { const target = event.target as Node; if (!pageMenuHost.value?.contains(target) && !pageMenuPanel.value?.contains(target)) pageMenu.value = false }
 watch(pageMenu, async open => {
   if (open) {
@@ -764,7 +780,7 @@ function getViewState() {
   if (!active) return cachedView
   if (loading.value || !viewer?.pdf || !container.value) return undefined
   const number = viewer.currentPage
-  return { page: number, fraction: (container.value.scrollTop - viewer.stack.offsetTop - viewer.offsets[number - 1]) / viewer.heights[number - 1], scale: fitMode ? null : viewer.displayScale, outlineOpen: outlineOpen.value, search: { query: searchQuery.value, current: Math.max(0, searchCurrent.value) } }
+  return { page: number, fraction: presenting.value ? 0 : (container.value.scrollTop - viewer.stack.offsetTop - viewer.offsets[number - 1]) / viewer.heights[number - 1], scale: presenting.value ? (beforePresent && !beforePresent.fit ? beforePresent.scale : null) : fitMode ? null : viewer.displayScale, outlineOpen: outlineOpen.value, search: { query: searchQuery.value, current: Math.max(0, searchCurrent.value) } }
 }
 
 // ---- 书签：位置是页码 + 页内比例；在右侧细条上的位置是它在整本书滚动范围里的比例。
@@ -824,8 +840,104 @@ function goToBookmark(position: { page?: number; fraction?: number }) {
 }
 
 function collectedText() { return [...indexedText.entries()].sort(([a], [b]) => a - b).map(([n, text]) => `第 ${n} 页\n${text}`).join('\n\n') }
+// ---- 放映：一屏一页、整页放进屏幕，一次翻一页。还是这个阅读器，划选、框选、标记、搜索、阅读助手照常用。 ----
+// 全屏、收起顶栏和侧栏由外面（App）跟着 present 事件做。
+async function startPresenting() {
+  if (presenting.value || !active || loading.value || !viewer?.pdf) return
+  pageMenu.value = false
+  const number = viewer.currentPage, stack: HTMLElement = viewer.stack
+  beforePresent = { fit: fitMode, scale: viewer.displayScale }
+  // 换排版的这一下先把页面藏起来，按新大小排好、画好再淡入，不让它从旧位置飞过去。
+  stack.classList.add('relayout')
+  presenting.value = true
+  presentListeners(true)
+  emit('present', true)
+  try {
+    await nextTick()
+    if (!presenting.value || !active) return
+    viewer.setSpread(false)
+    viewer.setPresent(true)
+    presentHeight = viewportHost.value?.clientHeight || 0
+    fitMode = true; fitting.value = true; pendingPanelFit = false; wantedScale = null
+    lastAvailableWidth = readingWidth()
+    await renderZoom(viewer.getFitScale(lastAvailableWidth))
+    if (presenting.value && active) await viewer.goToPage(number)
+  } finally { requestAnimationFrame(() => stack.classList.remove('relayout')) }
+}
+async function stopPresenting() {
+  if (!presenting.value) return
+  presentListeners(false)
+  const before = beforePresent, stack: HTMLElement | undefined = viewer?.stack
+  beforePresent = undefined; presentAim = 0
+  presenting.value = false
+  emit('present', false)
+  if (!viewer?.pdf || !stack) return
+  const number = viewer.currentPage
+  stack.classList.add('relayout')
+  try {
+    await nextTick()
+    viewer.setPresent(false)
+    viewer.setSpread(props.pageLayout === 'spread', props.coverAlone)
+    fitMode = before?.fit ?? true; fitting.value = fitMode
+    if (!active) return
+    lastAvailableWidth = readingWidth()
+    await renderZoom(fitMode || !before ? viewer.getFitScale(lastAvailableWidth) : clampPdfScale(before.scale))
+    if (active && !presenting.value) await viewer.goToPage(number)
+  } finally { requestAnimationFrame(() => stack.classList.remove('relayout')) }
+}
+// 方向键、空格、Page Up / Down 翻一页，Home / End 到头尾。输入框里打字、按钮上按空格不算。
+function presentKey(event: KeyboardEvent) {
+  if (!presenting.value || !active || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
+  if (event.key === ' ' && target?.closest('button, a, [role="button"]')) return
+  const step = ({ ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Home: -Infinity, End: Infinity } as Record<string, number>)[event.key]
+  if (!step) return
+  event.preventDefault()
+  turnPage(step)
+}
+// 滑到那一页（不是跳过去）。滑的途中再按，从已经瞄准的那页接着数。
+function turnPage(step: number) {
+  const view = container.value
+  if (!presenting.value || !view || !viewer?.offsets || !total.value) return
+  const from = presentAim || viewer.currentPage
+  const to = Math.max(1, Math.min(total.value, step === Infinity ? total.value : step === -Infinity ? 1 : from + step))
+  presentAim = to
+  view.scrollTo({ top: viewer.stack.offsetTop + viewer.offsets[to - 1], behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+}
+function presentListeners(on: boolean) {
+  const method = on ? 'addEventListener' : 'removeEventListener'
+  window[method]('keydown', presentKey as EventListener)
+  window[method]('pointermove', presentPointer as EventListener)
+  viewportHost.value?.[method]('wheel', presentWheel as EventListener, { passive: false } as AddEventListenerOptions)
+  if (!on) toolsShown.value = false
+}
+function presentPointer(event: PointerEvent) {
+  const root = readerRoot.value, bar = toolsBar.value
+  if (!presenting.value || !root || !bar) return
+  toolsShown.value = event.clientY <= root.getBoundingClientRect().top + (toolsShown.value ? bar.offsetHeight + 12 : 14)
+}
+// 滚轮一下翻一页。同一阵滚动（快速连拨、触控板的惯性）只算一下：停一停，或者滚满 0.6 秒，才接着翻。
+let wheelSum = 0, wheelLast = 0, wheelTurned = 0, wheelLocked = false
+function presentWheel(event: WheelEvent) {
+  if (!presenting.value || !active || event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  const now = performance.now(), gap = now - wheelLast
+  wheelLast = now
+  if (wheelLocked && (gap > 150 || now - wheelTurned > 600)) wheelLocked = false
+  if (wheelLocked) return
+  if (gap > 200) wheelSum = 0
+  const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1
+  wheelSum += (Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX) * unit
+  if (Math.abs(wheelSum) < 50) return
+  turnPage(Math.sign(wheelSum))
+  wheelSum = 0; wheelLocked = true; wheelTurned = now
+}
+onBeforeUnmount(() => presentListeners(false))
 function suspend() {
   if (!active) return
+  // 放映中切走：全屏和收起的顶栏先还回去，阅读器自己的排版等切回来再恢复。
+  if (presenting.value) { presentListeners(false); emit('present', false) }
   stopFollow()
   cachedView = getViewState()
   stopSearch(); removeSearchHighlights()
@@ -867,6 +979,7 @@ async function resume() {
   repaintForDpr()
   if (error.value) { emit('error', error.value); return }
   if (!pdf) return
+  if (presenting.value) { await stopPresenting(); if (!active || visible !== activation) return }
   if (cachedView && container.value && viewer.heights) {
     const number = Math.max(1, Math.min(total.value, cachedView.page))
     viewer.currentPage = number
@@ -889,38 +1002,40 @@ async function resume() {
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ getOutline: () => outline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, getCacheStats: () => viewer?.getCacheStats() })
+defineExpose({ getOutline: () => outline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats() })
 </script>
 
 <template>
-  <div class="pdf-reader reader-engine">
-    <div class="reader-tools">
+  <div ref="readerRoot" class="pdf-reader reader-engine" :class="{ presenting }">
+    <div ref="toolsBar" class="reader-tools" :class="{ pinned: pageMenu, shown: toolsShown }">
       <button ref="outlineButton" class="quiet-button" :class="{ active: outlineOpen }" :aria-expanded="outlineOpen" @click="toggleOutline" data-tip="文档目录" :data-tip-key="shortcuts?.outline"><AppIcon name="list" :size="17" />目录</button>
       <div class="reader-page-control"><button @click="previousPage" :disabled="page <= 1" data-tip="上一页" aria-label="上一页" :data-tip-key="shortcuts?.previousPage">‹</button><input aria-label="页码" v-model.number="pageInput" type="number" min="1" :max="total" @change="typedPage" /><span>/ {{ total || '—' }}</span><button @click="nextPage" :disabled="page >= total" data-tip="下一页" aria-label="下一页" :data-tip-key="shortcuts?.nextPage">›</button></div>
-      <div class="reader-zoom"><button data-tip="缩小" aria-label="缩小" :data-tip-key="shortcuts?.zoomOut" :disabled="atMinZoom" @click="zoomOut">−</button><ZoomChip :label="`${scale >= .01 ? Math.round(scale * 100) : Math.round(scale * 1000) / 10}%`" :percent="scale * 100" :min="25" :max="400" :step="zoomStep * 100" :pressed="fitting" tip="适应宽度" :tip-key="shortcuts?.fitWidth" @tap="fitWidth" @set="zoom($event / 100)" @step="emit('zoomStep', $event)" /><button data-tip="放大" aria-label="放大" :data-tip-key="shortcuts?.zoomIn" :disabled="atMaxZoom" @click="zoomIn">＋</button></div>
+      <div class="reader-zoom"><button data-tip="缩小" aria-label="缩小" :data-tip-key="shortcuts?.zoomOut" :disabled="atMinZoom || presenting" @click="zoomOut">−</button><ZoomChip :label="`${scale >= .01 ? Math.round(scale * 100) : Math.round(scale * 1000) / 10}%`" :percent="scale * 100" :min="25" :max="400" :step="zoomStep * 100" :pressed="fitting" tip="适应宽度" :tip-key="shortcuts?.fitWidth" @tap="fitWidth" @set="zoom($event / 100)" @step="emit('zoomStep', $event)" /><button data-tip="放大" aria-label="放大" :data-tip-key="shortcuts?.zoomIn" :disabled="atMaxZoom || presenting" @click="zoomIn">＋</button></div>
       <button class="quiet-button crop-toggle" :class="{ active: capture }" @click="toggleCapture" data-tip="框选公式或图表，发给阅读助手" :data-tip-key="shortcuts?.capture"><AppIcon name="crop" :size="17" />{{ capture ? '拖动框选' : '框选' }}</button>
       <InkButton :active="ink.state.enabled" @click="ink.toggle" />
       <div ref="pageMenuHost" class="page-view-host">
-        <button ref="pageMenuButton" type="button" class="quiet-button" :class="{ active: pageMenu }" aria-haspopup="dialog" :aria-expanded="pageMenu" aria-label="页面视图" data-tip="页面视图" @click="togglePageMenu"><AppIcon :name="pageLayout === 'spread' ? 'book' : 'doc'" :size="17" /></button>
+        <button ref="pageMenuButton" type="button" class="quiet-button" :class="{ active: pageMenu }" aria-haspopup="dialog" :aria-expanded="pageMenu" aria-label="页面视图" data-tip="页面视图" @click="togglePageMenu"><AppIcon :name="presenting ? 'present' : pageLayout === 'spread' ? 'book' : 'doc'" :size="17" /></button>
         <Teleport to="body"><Transition name="history-pop">
           <div v-if="pageMenu" ref="pageMenuPanel" class="page-view-menu" role="dialog" aria-label="页面视图" :style="{ left: `${pageMenuAt.left}px`, top: `${pageMenuAt.top}px` }">
             <p class="page-view-title">页面视图</p>
             <div class="page-view-options">
-              <button type="button" :aria-pressed="pageLayout !== 'spread'" @click="setPageLayout('single')"><span class="page-view-icon"><AppIcon name="doc" :size="20" /></span>单页</button>
-              <button type="button" :aria-pressed="pageLayout === 'spread'" @click="setPageLayout('spread')"><span class="page-view-icon"><AppIcon name="book" :size="20" /></span>双页</button>
+              <button type="button" :aria-pressed="!presenting && pageLayout !== 'spread'" @click="choosePageLayout('single')"><span class="page-view-icon"><AppIcon name="doc" :size="20" /></span>单页</button>
+              <button type="button" :aria-pressed="!presenting && pageLayout === 'spread'" @click="choosePageLayout('spread')"><span class="page-view-icon"><AppIcon name="book" :size="20" /></span>双页</button>
+              <button type="button" :aria-pressed="presenting" @click="startPresenting"><span class="page-view-icon"><AppIcon name="present" :size="20" /></span>放映</button>
             </div>
-            <label class="page-view-cover" :class="{ off: pageLayout !== 'spread' }"><span>单独显示封面</span><input type="checkbox" role="switch" :checked="coverAlone" :disabled="pageLayout !== 'spread'" @change="setPageLayout('spread', ($event.target as HTMLInputElement).checked)" /><i aria-hidden="true" /></label>
+            <label class="page-view-cover" :class="{ off: pageLayout !== 'spread' || presenting }"><span>单独显示封面</span><input type="checkbox" role="switch" :checked="coverAlone" :disabled="pageLayout !== 'spread' || presenting" @change="setPageLayout('spread', ($event.target as HTMLInputElement).checked)" /><i aria-hidden="true" /></label>
           </div>
         </Transition></Teleport>
       </div>
+      <button v-if="presenting" type="button" class="quiet-button" :class="{ active: assistantOpen }" :aria-expanded="assistantOpen" :data-tip="assistantOpen ? '关闭阅读助手' : '打开阅读助手'" :data-tip-key="shortcuts?.ai" @click="emit('assistant')"><AppIcon name="sparkle" :size="17" />阅读助手</button>
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCount" :total="searchMatches.length" :status="searchStatus" :shortcut="findShortcut" @next="nextSearch" @previous="previousSearch" @clear="clearSearch" />
     </div>
     <div class="reader-engine-body">
       <Transition name="pane" @before-enter="outlineResizeStart($event, true)" @before-leave="outlineResizeStart($event, false)" @after-enter="outlineResizeEnd" @after-leave="outlineResizeEnd" @enter-cancelled="outlineResizeEnd" @leave-cancelled="outlineResizeEnd">
         <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in outline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="destination(item.dest)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button><p v-if="!outline.length" class="subtle">此文档没有目录。</p></aside>
       </Transition>
-      <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" tabindex="0" aria-label="PDF 阅读区域" @mouseup="selectedText" @keyup="selectedText"></div>
-        <div v-show="hscroll.bar.visible" class="pdf-hscroll" :class="{ dragging: hscroll.bar.dragging }" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-label="左右滚动页面" :aria-valuenow="Math.round(hscroll.bar.left / Math.max(1, 100 - hscroll.bar.width) * 100)" aria-valuemin="0" aria-valuemax="100" @pointerdown="hscroll.down" @pointermove="hscroll.move" @pointerup="hscroll.up" @pointercancel="hscroll.up" @keydown="hscrollKey"><span class="pdf-hscroll-thumb" :style="{ left: `${hscroll.bar.left}%`, width: `${hscroll.bar.width}%` }" /></div>
+      <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" :class="{ presenting }" tabindex="0" aria-label="PDF 阅读区域" @mouseup="selectedText" @keyup="selectedText"></div>
+        <div v-show="hscroll.bar.visible && !presenting" class="pdf-hscroll" :class="{ dragging: hscroll.bar.dragging }" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-label="左右滚动页面" :aria-valuenow="Math.round(hscroll.bar.left / Math.max(1, 100 - hscroll.bar.width) * 100)" aria-valuemin="0" aria-valuemax="100" @pointerdown="hscroll.down" @pointermove="hscroll.move" @pointerup="hscroll.up" @pointercancel="hscroll.up" @keydown="hscrollKey"><span class="pdf-hscroll-thumb" :style="{ left: `${hscroll.bar.left}%`, width: `${hscroll.bar.width}%` }" /></div>
         <InkPalette v-if="ink.state.enabled" :mode="ink.state.mode" :colors="ink.state.colors" :last-tool="ink.state.lastTool" :can-undo="ink.state.canUndo" :page-has-ink="ink.state.pageHasInk" :selected="ink.state.selected" :status="ink.state.status" @mode="ink.setMode" @color="ink.setColor" @delete-selected="ink.deleteSelection" @undo="ink.undo" @clear="ink.clearPage" @close="ink.exit" />
       </div>
       <div v-if="loading" class="reader-overlay"><span class="spinner"></span><p>正在打开文档…</p></div>
@@ -949,6 +1064,13 @@ defineExpose({ getOutline: () => outline.value.map(item => ({ title: item.title,
 .page-view-cover input:checked + i { background: var(--surface-ink); }
 .page-view-cover input:checked + i::after { transform: translateX(16px); }
 .page-view-cover input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 放映：工具条浮在页面上方、平时收起，鼠标靠近顶边就滑下来；页面一屏一页，翻页时停在整页上。 */
+.pdf-reader.presenting { position: relative; }
+.pdf-reader.presenting > .reader-tools { position: absolute; top: 0; left: 0; right: 0; z-index: 30; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .4); transform: translateY(calc(-100% - 12px)); transition: transform var(--dur-2) var(--ease-soft); }
+.pdf-reader.presenting > .reader-tools.shown, .pdf-reader.presenting > .reader-tools:has(:focus-visible), .pdf-reader.presenting > .reader-tools.pinned { transform: none; }
+.pdf-viewport > .pdf-scroll.presenting { padding: 0; scroll-snap-type: y mandatory; scrollbar-width: none; scrollbar-gutter: auto; }
+:deep(.page-stack.present) { display: grid; width: 100%; grid-template-columns: 100%; grid-auto-rows: var(--present-row, 100%); align-items: center; justify-items: center; }
+:deep(.page-stack.present > .page-slot) { margin: 0; scroll-snap-align: center; scroll-snap-stop: always; }
 .pdf-viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .pdf-viewport > .pdf-scroll { position: absolute; inset: 0; }
 /* 页面放大后超出阅读区时，底部出现一条玻璃横向滚动条；系统的横向滚动条隐藏，避免出现两条。 */
