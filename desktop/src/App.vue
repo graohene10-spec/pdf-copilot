@@ -2125,6 +2125,12 @@ function keydown(event: KeyboardEvent) {
   }
   // Ctrl + Z：撤销刚才的删除。输入框里是它自己的撤销；标记工具开着时归它管（它会先拦下这一下）。
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyZ' && undoSteps.length && !managerOpen.value && !settingsOpen.value && !(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) { setTimeout(() => { if (!event.defaultPrevented) void undoLast() }, 0); return }
+  // F5 和演示软件一样：开始 / 退出放映（只对 PDF）；在别处也拦下，不让它刷新整个界面。
+  if (event.key === 'F5' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    if (!event.repeat && active.value?.kind === 'pdf' && !settingsOpen.value) void reader.value?.togglePresenting?.()
+    return
+  }
   const binding = shortcutFromEvent(event)
   // 文档库：Ctrl+A 全选，Delete 移除选中的文档（焦点在输入框里时不管）。
   if (!active.value && !settingsOpen.value && !detailsId.value && !removeTarget.value && !removeBatch.value && !(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) {
