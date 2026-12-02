@@ -1081,8 +1081,7 @@
   overflow: visible;
 }
 
-:root[data-style='sketch'] .reader-panes > .ai-panel { padding-top: 14px; }
-:root[data-style='sketch'] .reader-panes > .ai-panel:is(.pane-enter-from, .pane-leave-to) { padding-top: 14px; }
+/* 助手这页纸的上沿和阅读区的纸平齐（回形针只伸出上沿 1px，不用另外让位）。 */
 
 /* 学习大纲排在助手栏最左时，标题让开别在那里的回形针；整栏从红色页边线右边开始（页边线在纸的 24–25.5px），
    不然串点的竖线和页边线贴着并行、当前节点的圆环压在页边线上。节点文字和标题左缘对齐。 */
