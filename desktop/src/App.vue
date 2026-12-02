@@ -10,6 +10,7 @@ import CaptureQuickPrompt from './components/CaptureQuickPrompt.vue'
 import { bookProgress, sessions, sessionsReady } from './ai/learning-map'
 import { allConversations, chatPhase, chatState, sendChat, closeChat, closeAllChats, configureRequests, stopChat, notices, dismissNotice, selectConversation, keepImage, pendingImages, setPendingImages, type Notice } from './ai/workspace'
 import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
+import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
 import { retainReaderEntries } from './reader/cache-policy.mjs'
 import { installGlassContrast } from './ui/glass-contrast'
@@ -2272,6 +2273,9 @@ function getReaderCacheStats() {
   return readerCache.value.map(entry => ({ id: entry.id, bytes: entry.size, active: active.value?.id === entry.id, ...readerInstances.get(entry.id)?.getCacheStats?.() }))
 }
 defineExpose({ reader, getReaderCacheStats })
+// 复制带公式的文字时，剪贴板里放 TeX 源码，不是一列拆开的符号。
+const stopFormulaCopy = installFormulaCopy()
+onBeforeUnmount(stopFormulaCopy)
 onMounted(async () => {
   glassContrast = installGlassContrast(document.getElementById('app')!)
   glassContrast.setOptions({ legibility: effectiveAppearance.value.glassLegibility, compensation: effectiveAppearance.value.glassCompensation, tint: effectiveAppearance.value.glassTint })
