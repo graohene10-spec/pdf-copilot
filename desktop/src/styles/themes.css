@@ -1598,6 +1598,9 @@
 }
 :root[data-style='sketch'][data-theme='dark'] .reader-engine-body::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='14' viewBox='0 0 140 14'%3E%3Cpath d='M0 7L8 5.5L16 9L25 4.5L33 8L41 5L49 9L58 4.5L66 8.5L75 6L83 9.5L92 4L99 8L108 5.5L116 9L124 4.5L131 8.5L140 5' transform='translate(0 1.6)' fill='none' stroke='rgba(60,50,30,.16)' stroke-width='2.4'/%3E%3Cpath d='M0 0H140V5L131 8.5L124 4.5L116 9L108 5.5L99 8L92 4L83 9.5L75 6L66 8.5L58 4.5L49 9L41 5L33 8L25 4.5L16 9L8 5.5L0 7Z' fill='%232e2c28'/%3E%3Cpath d='M0 7L8 5.5L16 9L25 4.5L33 8L41 5L49 9L58 4.5L66 8.5L75 6L83 9.5L92 4L99 8L108 5.5L116 9L124 4.5L131 8.5L140 5' fill='none' stroke='rgba(236,230,214,.45)' stroke-width='.9' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 
+/* 放映时工具条收起，纸条不在了，它底下这道毛边也不要。 */
+:root[data-style='sketch'] .pdf-reader.presenting .reader-engine-body::before { display: none; }
+
 /* 毛边已经把页面上沿盖住了，不再需要淡出遮罩。 */
 :root[data-style='sketch'] :is(.pdf-scroll, .markdown-scroll) { -webkit-mask-image: none; mask-image: none; }
 
