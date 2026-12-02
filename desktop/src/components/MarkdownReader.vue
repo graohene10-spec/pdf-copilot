@@ -12,6 +12,7 @@ import { regionText, captureRegion } from '../reader/markdown-capture'
 import { usePdfInk } from '../reader/ink/use-ink'
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
+import { selectionText } from '../reader/selection-text'
 import ReaderSearch from './ReaderSearch.vue'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
@@ -73,7 +74,7 @@ function selectedText() {
   if (!active) return
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !body.value?.contains(selection.anchorNode)) return
-  const text = selection.toString().trim().slice(0, 16000)
+  const text = selectionText(selection).slice(0, 16000)
   const source = selection.anchorNode?.parentElement?.closest('[data-source-line]')
   if (text) emit('selection', { text, page: Number(source?.getAttribute('data-source-line')) || 1 })
 }

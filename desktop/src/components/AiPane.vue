@@ -11,6 +11,7 @@ import { summaryChat, summaryRequest, parseSummaryRequest, requestExtra, remembe
 import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
 import LearningPlan from './LearningPlan.vue'
+import { rangeText } from '../reader/selection-text'
 import QuizCard from './QuizCard.vue'
 import { parseLearning, readableLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
 import { normalizeLearning } from '../ai/learning-normalize'
@@ -307,7 +308,7 @@ function readQuote(): QuotePop | null {
   const anchor = (range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)
   const answer = anchor?.closest('.answer-body')
   if (!answer || !pane.value.contains(answer) || answer.closest('.summary-card, .btw-card')) return null
-  const text = selection.toString().trim()
+  const text = rangeText(range)
   if (!text) return null
   // 浮条挂在窗口最上层（不被助手窗口的边框裁掉），坐标按整个窗口算。
   const rect = range.getBoundingClientRect()
