@@ -190,7 +190,8 @@
   box-shadow: none;
 }
 
-:root[data-style='warm'][data-theme='dark'] .brand-symbol { background: #3a3a37; }
+/* 深色下徽记仍是应用图标那块黑底，靠一圈细亮边从深色侧栏里分出来，不反成浅色。 */
+:root[data-style='warm'][data-theme='dark'] .brand-symbol { background: #141413; box-shadow: inset 0 0 0 1px rgb(250 249 245 / .16); }
 
 /* 「加入文档」是一块墨黑的按钮；陶土橙只留给发送这类最终动作。 */
 :root[data-style='warm'] .import-button {
@@ -203,6 +204,10 @@
 
 :root[data-style='warm'] .import-button:hover:not(:disabled) { background-color: color-mix(in srgb, var(--ink) 86%, var(--canvas)); border-color: transparent; }
 :root[data-style='warm'] .import-button kbd { color: #b0aea5; background: transparent; border-color: transparent; box-shadow: none; }
+/* 深色：墨黑按钮不反成白块，换成比侧栏亮一级的深色块。 */
+:root[data-style='warm'][data-theme='dark'] .import-button { background-color: var(--surface-3); color: var(--ink); }
+:root[data-style='warm'][data-theme='dark'] .import-button:hover:not(:disabled) { background-color: color-mix(in srgb, var(--surface-3) 88%, var(--ink)); }
+:root[data-style='warm'][data-theme='dark'] .import-button kbd { color: var(--muted); }
 
 :root[data-style='warm'] :is(.primary-button, .send-button, .settings-footer .primary) {
   background-color: var(--accent);
@@ -406,6 +411,41 @@
   border-color: var(--warm-rule);
   box-shadow: 0 1px 2px rgb(61 46 30 / .04);
 }
+
+/* 条状文档库：一张张横放的纸条，条与条之间留缝；竖放的小书封带一道书脊，标题用衬线。 */
+:root[data-style='warm'] .document-collection.list { gap: 8px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+:root[data-style='warm'] .list .document-card {
+  min-height: 78px;
+  padding: 11px 18px 11px 12px;
+  gap: 16px;
+  border: 1px solid var(--warm-rule);
+  border-radius: 12px;
+  background-color: var(--surface);
+  box-shadow: 0 1px 2px rgb(61 46 30 / .05), 0 8px 20px -16px rgb(61 46 30 / .3);
+  transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-3) var(--ease-out), translate var(--dur-3) var(--ease-out), background-color var(--dur-2) var(--ease-out);
+}
+:root[data-style='warm'] .list .document-card + .document-card::before { display: none; }
+:root[data-style='warm'] .list .document-card:is(:hover, :focus-visible) {
+  background-color: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 1px 2px rgb(61 46 30 / .06), 0 14px 30px -18px rgb(61 46 30 / .42);
+  translate: 0 -1px;
+}
+:root[data-style='warm'][data-theme='dark'] .list .document-card { box-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 10px 22px -16px rgb(0 0 0 / .75); }
+:root[data-style='warm'][data-theme='dark'] .list .document-card:is(:hover, :focus-visible) { background-color: color-mix(in srgb, var(--surface) 93%, var(--ink)); box-shadow: 0 1px 2px rgb(0 0 0 / .35), 0 16px 30px -18px rgb(0 0 0 / .85); }
+:root[data-style='warm'] .list .document-cover {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 54px;
+  border-radius: 3px 6px 6px 3px;
+  box-shadow: inset 3px 0 0 rgb(61 46 30 / .16), inset 0 0 0 .5px rgb(61 46 30 / .1), 0 1px 2px rgb(61 46 30 / .12), 0 5px 12px -7px rgb(61 46 30 / .45);
+}
+:root[data-style='warm'][data-theme='dark'] .list .document-cover { box-shadow: inset 3px 0 0 rgb(0 0 0 / .28), inset 0 0 0 .5px rgb(255 240 220 / .08), 0 1px 2px rgb(0 0 0 / .4), 0 5px 12px -7px rgb(0 0 0 / .7); }
+:root[data-style='warm'] .list .document-card-body { grid-template-columns: minmax(0, 1fr) minmax(0, 200px) 180px; padding-right: 80px; }
+:root[data-style='warm'] .list .document-card-title h3 { font-family: var(--font-display); font-size: 15.5px; font-weight: 500; letter-spacing: .005em; }
+:root[data-style='warm'] .list .document-card-title .format-pill { background: none; box-shadow: inset 0 0 0 1px var(--warm-rule); }
+:root[data-style='warm'] .list .document-meta { margin-top: 4px; font-size: 12px; }
+:root[data-style='warm'] .list .document-progress > div { height: 3px; border-radius: 2px; }
 
 :root[data-style='warm'] .document-collection:not(.list) .document-card:hover {
   box-shadow: 0 1px 2px rgb(61 46 30 / .05), 0 12px 28px -14px rgb(61 46 30 / .22);
@@ -750,6 +790,15 @@
   border-color: currentColor;
 }
 
+/* 深色：粉笔不涂满整块（那样是一块刺眼的反色），只描边，里面是深一级的纸。 */
+:root[data-style='sketch'][data-theme='dark'] :is(.primary-button, .settings-footer .primary, .import-button),
+:root[data-style='sketch'][data-theme='dark'] :is(.primary-button, .settings-footer .primary, .import-button):hover:not(:disabled) {
+  background-color: var(--surface-3);
+  color: var(--pencil);
+  box-shadow: 2px 3px 0 rgb(0 0 0 / .35);
+}
+:root[data-style='sketch'][data-theme='dark'] :is(.primary-button, .settings-footer .primary, .import-button):hover:not(:disabled) { background-color: color-mix(in srgb, var(--surface-3) 90%, var(--pencil)); }
+
 /* 阅读助手开关：一张黄色便利贴。 */
 
 /* 封面：像夹在本子里的旧照片。 */
@@ -832,6 +881,7 @@
   rotate: -4deg;
   box-shadow: 1.5px 2px 0 rgb(46 45 42 / .25);
 }
+:root[data-style='sketch'][data-theme='dark'] .brand-symbol { background: #141311; box-shadow: inset 0 0 0 1.5px var(--pencil-soft), 1.5px 2px 0 rgb(0 0 0 / .35); }
 
 :root[data-style='sketch'] .brand > span:last-child {
   font-family: 'Long Cang', cursive;
@@ -940,7 +990,21 @@
 
 :root[data-style='sketch'] .app-topbar > :not(.file-tabs) { align-self: center; }
 :root[data-style='sketch'] .file-tabs { align-self: stretch; align-items: flex-end; }
-:root[data-style='sketch'] .tab-strip { align-self: flex-end; overflow: visible; }
+/* 标签多了先像浏览器那样压窄，再放不下就在条里横向滚动（两头淡出，见 refine.css），不再压到右边的按钮上。
+   滚动会裁切：上下各把内边距撑出去、再用负外边距抵回，标签位置不变，高出一截的选中纸片和阴影都还在框里。 */
+:root[data-style='sketch'] .tab-strip {
+  align-self: flex-end;
+  height: 63px;
+  margin-block: -14px -9px;
+  padding-block: 16px 11px;
+  /* 底色仍只铺在原来那 40px 高的一条上，不随撑出去的内边距变大。 */
+  background: linear-gradient(var(--fill-4), var(--fill-4)) 0 14px / 100% 40px no-repeat;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+:root[data-style='sketch'] .tab-strip > .file-tab { flex: 0 1 auto; width: 172px; min-width: 90px; }
+/* 写成 width 而不是 flex-basis：标签条量自身宽度时才按 172px 算，放得下时不会被提前压窄。 */
+@media (max-width: 1100px) { :root[data-style='sketch'] .tab-strip > .file-tab { width: 146px; } }
 :root[data-style='sketch'] .tab-strip > .liquid-indicator { display: none; }
 :root[data-style='sketch'] .tab-strip > .file-tab::before { display: none; }
 

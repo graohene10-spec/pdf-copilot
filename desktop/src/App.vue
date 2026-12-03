@@ -15,6 +15,7 @@ import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shor
 import { retainReaderEntries } from './reader/cache-policy.mjs'
 import { installGlassContrast } from './ui/glass-contrast'
 import { restoreLeavingPanel } from './ui/panel-transition'
+import { watchGridReflow } from './ui/grid-reflow'
 import BookmarkRail from './components/BookmarkRail.vue'
 import ClaudeBurst from './components/ClaudeBurst.vue'
 import { nudgeGlassMotion } from './ui/glass-motion'
@@ -342,6 +343,8 @@ function beginArrange() {
   notify('已改为手动排序，可在排序菜单里改回。')
 }
 const collection = ref<HTMLElement>()
+let stopGridReflow: (() => void) | undefined
+watch(collection, element => { stopGridReflow?.(); stopGridReflow = element ? watchGridReflow(element) : undefined })
 const libraryView = ref<HTMLElement>()
 // 文档库的框选：空白处按住左键拖框选中，Ctrl / Shift 点卡片增减；选中后底部浮出批量操作条。
 const picked = ref(new Set<string>())
@@ -646,7 +649,7 @@ function rememberReader() {
   selectionAction.value = undefined
   window.getSelection()?.removeAllRanges()
 }
-function pauseReader() { dismissCaptureQuick(); rememberReader(); reader.value?.suspend?.(); reader.value = undefined; findPendingDocument = undefined; clearWheelZoom() }
+function pauseReader() { dismissCaptureQuick(); reader.value?.suspend?.(); rememberReader(); reader.value = undefined; findPendingDocument = undefined; clearWheelZoom() }
 // 焦点移到另一栏时，原阅读器仍在屏幕上，只交出键盘与 AI 的焦点，不挂起渲染。
 function leaveFocus() { dismissCaptureQuick(); rememberReader(); reader.value = undefined; findPendingDocument = undefined; clearWheelZoom() }
 function bindReader(id: string, value: any) {
@@ -711,8 +714,8 @@ function suspendLeaving(next: string[]) {
   for (const id of paneIds.value) {
     if (id === active.value?.id || next.includes(id)) continue
     const tab = tabs.value.find(tab => tab.doc.id === id), instance = readerInstances.get(id)
-    if (tab) tab.view = instance?.getViewState?.() || tab.view
     instance?.suspend?.()
+    if (tab) tab.view = instance?.getViewState?.() || tab.view
   }
 }
 async function showDocument(doc: Doc, reload = false) {
@@ -1862,8 +1865,8 @@ function readingProgress(id: string, value: { page: number; pageCount: number; p
   // 排版变了（换页、缩放后重新布局）时，书签在细条上的位置跟着重算。
   if (bookmarks.get(sourceId(id))?.length) bookmarkTick.value++
   const patch = { page: value.page, pageCount: value.pageCount, progress: value.progress }
-  const moved = tab.doc.page !== value.page || tab.doc.pageCount !== value.pageCount
-  tab.doc = { ...tab.doc, ...patch }
+  // 进度不改变标签内容，保留文档对象，标签条就不用重测位置。
+  Object.assign(tab.doc, patch)
   if (active.value?.id === id) active.value = tab.doc
   const local = documents.value.find(doc => doc.id === id)
   if (local) Object.assign(local, patch)
@@ -1931,11 +1934,12 @@ function applyTheme() {
   const selected = appearance.theme
   theme.value = selected === 'system' ? (systemTheme.matches ? 'dark' : 'light') : selected
   const root = document.documentElement
-  root.dataset.theme = theme.value
+  if (root.dataset.theme !== theme.value) root.dataset.theme = theme.value
   // 暖色极简与铅笔草稿不用玻璃：按实色材质处理，玻璃运行时（折射、字色采样、镜面环）随之停下。
   const glass = isGlassStyle(appearance.style)
   // 新液态玻璃沿用液态玻璃的全部样式与运行时，只多一个材质标记。
-  root.dataset.style = glass ? 'glass' : appearance.style
+  const style = glass ? 'glass' : appearance.style
+  if (root.dataset.style !== style) root.dataset.style = style
   root.dataset.material = appearance.style === 'crystal' ? 'crystal' : 'classic'
   root.dataset.glass = !glass || appearance.glassTransparency === 0 ? 'solid' : 'custom'
   root.style.setProperty('--glass-transparency', String(appearance.glassTransparency / 100))
@@ -2313,8 +2317,8 @@ onMounted(async () => {
   void loadCovers()
   await refresh()
   await recoverSession()
-  // 第一次打开阅读助手不用等它的代码现加载：启动后空闲时先载好。
-  const preload = () => { void import('./components/AiPane.vue'); void import('./components/ExplainCard.vue') }
+  // 空闲时载入常用面板的代码和样式，首次打开时只挂载内容。
+  const preload = () => { void import('./components/AiPane.vue'); void import('./components/ExplainCard.vue'); void import('./components/SettingsDialog.vue'); void import('./components/MarkdownReader.vue') }
   if ('requestIdleCallback' in window) requestIdleCallback(preload, { timeout: 4000 }); else setTimeout(preload, 2500)
 })
 // ---- 页面崩溃后的恢复 ----
@@ -2383,7 +2387,7 @@ onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); 
       <Transition name="topbar" @before-enter="paneResizeStart($event, true)" @before-leave="paneResizeStart($event, false)" @after-enter="paneResizeEnd" @after-leave="paneResizeEnd" @enter-cancelled="paneResizeEnd($event, true)" @leave-cancelled="paneResizeEnd($event, true)">
       <header v-show="!chromeCollapsed" class="app-topbar" :class="{ 'with-tabs': tabs.length }" data-glass-interactive="panel">
         <button class="icon-button sidebar-toggle" @click="toggleSidebar" data-tip="显示 / 隐藏侧栏" :data-tip-key="tipKey('sidebar')" aria-label="切换侧栏" :aria-expanded="sidebarOpen"><AppIcon name="panel" :size="18" /></button>
-        <FileTabs v-if="tabs.length" :tabs="fileTabs" :active-id="active?.id" :group="group.length > 1 ? group : []" :visible="paneIds" @select="selectTab" @close="closeTab" @library="toggleLibrary" :library-open="libraryShown" @menu="tabMenu" @drag="tabDrag" @reorder="reorderTabs" />
+        <FileTabs v-if="tabs.length" :tabs="fileTabs" :active-id="active?.id" :group="group" :visible="paneIds" @select="selectTab" @close="closeTab" @library="toggleLibrary" :library-open="libraryShown" @menu="tabMenu" @drag="tabDrag" @reorder="reorderTabs" />
         <button v-else class="breadcrumb breadcrumb-toggle" :class="{ open: libraryShown }" :aria-pressed="libraryShown" :data-tip="libraryShown ? '收起文档库' : '打开文档库'" @click="toggleLibrary"><AppIcon name="library" :size="15" /><b>{{ libraryShown ? currentTitle : '文档库' }}</b></button>
         <div class="topbar-actions">
           <ClockChip :collapsed="chromeCollapsed" />

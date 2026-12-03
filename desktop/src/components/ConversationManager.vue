@@ -740,12 +740,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 
 <style scoped>
 /* 构成主义：红、黑、纸色三样，直角、粗线、斜线。整页盖在应用上面。 */
-.cm-page{--cm-red:#d23f2a;--cm-line:color-mix(in srgb,var(--ink) 58%,transparent);--cm-side:clamp(300px,27vw,430px);position:fixed;inset:0;z-index:75;display:grid;grid-template-columns:minmax(0,1fr) var(--cm-side);background:var(--canvas);color:var(--ink);outline:0;animation:cm-in .3s var(--ease-out)}
+.cm-page{--cm-fill:var(--ink);--cm-on:var(--canvas);--cm-red:#d23f2a;--cm-line:color-mix(in srgb,var(--ink) 58%,transparent);--cm-side:clamp(300px,27vw,430px);position:fixed;inset:0;z-index:75;display:grid;grid-template-columns:minmax(0,1fr) var(--cm-side);background:var(--canvas);color:var(--ink);outline:0;animation:cm-in .3s var(--ease-out)}
 @keyframes cm-in{from{opacity:0}}
 .cm-main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
 .cm-tools{position:absolute;left:20px;top:16px;z-index:4;display:flex;gap:8px}
 .cm-tool{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px 0 9px;border:1.5px solid var(--ink);border-radius:0;background:var(--canvas);box-shadow:none;color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background-color .14s var(--ease-out),color .14s var(--ease-out),opacity .14s}
-.cm-tool:hover:not(:disabled){background:var(--ink);color:var(--canvas)}
+.cm-tool:hover:not(:disabled){background:var(--cm-fill);color:var(--cm-on)}
 .cm-tool:disabled{opacity:.3;cursor:default}
 .cm-find{display:inline-flex;align-items:center;gap:7px;width:220px;height:32px;padding:0 6px 0 9px;border:1.5px solid var(--ink);background:var(--canvas);color:var(--ink);cursor:text;transition:width .2s var(--ease-out),box-shadow .14s var(--ease-out)}
 .cm-find:focus-within{width:300px;box-shadow:4px 4px 0 color-mix(in srgb,var(--cm-red) 30%,transparent)}
@@ -806,7 +806,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-root{position:sticky;top:10px;bottom:10px;z-index:1;flex:none;width:252px}
 .cm-root-open{display:flex;align-items:center;justify-content:flex-start;gap:13px;width:100%;min-height:54px;padding:6px 8px 6px 6px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .cm-seal{display:grid;place-items:center;flex:none;width:40px;height:40px;transition:rotate .3s var(--ease-spring),scale .3s var(--ease-spring)}
-.cm-seal.square{background:var(--ink);color:var(--canvas)}
+.cm-seal.square{background:var(--cm-fill);color:var(--cm-on)}
 .cm-seal.round{border-radius:50%;background:var(--cm-red);color:#fff}
 .cm-seal svg{transition:rotate .3s var(--ease-spring)}
 .cm-root-open:hover .cm-seal.square,.cm-book.drop .cm-seal.square{rotate:45deg}
@@ -826,8 +826,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-act:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 10%,transparent);color:var(--ink)}
 /* 节点右边的小方钮：收起时写着里面有几个，展开后是收回去的箭头。 */
 .cm-knob{width:20px;height:20px;margin-left:8px;border:1.5px solid var(--ink);background:var(--canvas);color:var(--ink);font:inherit;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;transition:background-color .14s var(--ease-out),color .14s var(--ease-out)}
-.cm-knob:hover:not(:disabled){background:var(--ink);color:var(--canvas)}
-.cm-knob.shut{background:var(--ink);color:var(--canvas)}
+.cm-knob:hover:not(:disabled){background:var(--cm-fill);color:var(--cm-on)}
+.cm-knob.shut{background:var(--cm-fill);color:var(--cm-on)}
 .cm-knob.has{border-color:var(--cm-red);color:var(--cm-red)}
 .cm-knob.has.shut,.cm-knob.has:hover:not(:disabled){background:var(--cm-red);color:#fff}
 
@@ -869,7 +869,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-hint,.cm-flash{display:flex;align-items:center;margin:0;font-size:11.5px}
 .cm-hint{color:var(--muted);letter-spacing:.04em;pointer-events:none}
 .cm-hint i{width:1px;height:11px;margin:0 12px;background:var(--cm-line)}
-.cm-flash{gap:14px;height:36px;padding:0 6px 0 14px;border-left:6px solid var(--cm-red);background:var(--ink);color:var(--canvas);font-size:12.5px}
+.cm-flash{gap:14px;height:36px;padding:0 6px 0 14px;border-left:6px solid var(--cm-red);background:var(--cm-fill);color:var(--cm-on);font-size:12.5px}
 .cm-flash button{height:26px;padding:0 10px;border:0;border-radius:0;background:var(--cm-red);box-shadow:none;color:#fff;font:inherit;font-weight:700;cursor:pointer}
 .cm-flash:not(:has(button)){padding-right:14px}
 
@@ -882,12 +882,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-other{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 15px;border:1.5px dashed color-mix(in srgb,var(--canvas) 60%,transparent);transition:border-color .14s,background-color .14s}
 .cm-other.on{border-style:solid;border-color:var(--cm-red);background:var(--cm-red);color:#fff}
 .cm-button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:1.5px solid var(--ink);border-radius:0;background:none;box-shadow:none;color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
-.cm-button:hover{background:var(--ink);color:var(--canvas)}
+.cm-button:hover{background:var(--cm-fill);color:var(--cm-on)}
 .cm-bar .cm-button{border-color:color-mix(in srgb,var(--canvas) 55%,transparent);color:var(--canvas)}
 .cm-bar .cm-button:hover{background:var(--canvas);color:var(--ink)}
 .cm-button.danger,.cm-bar .cm-button.danger{border-color:var(--cm-red);background:var(--cm-red);color:#fff}
 .cm-button.danger:hover,.cm-bar .cm-button.danger:hover{background:color-mix(in srgb,var(--cm-red) 82%,#000);color:#fff}
-.cm-ghost{position:fixed;z-index:9;padding:4px 10px;background:var(--ink);color:var(--canvas);font-size:11.5px;font-weight:600;letter-spacing:.04em;opacity:.5;pointer-events:none;white-space:nowrap;transition:opacity .14s,background-color .14s}
+.cm-ghost{position:fixed;z-index:9;padding:4px 10px;background:var(--cm-fill);color:var(--cm-on);font-size:11.5px;font-weight:600;letter-spacing:.04em;opacity:.5;pointer-events:none;white-space:nowrap;transition:opacity .14s,background-color .14s}
 .cm-ghost.ok{background:var(--cm-red);color:#fff;opacity:1}
 
 /* 右边一栏：一幅构成，下面是现在记着的全部内容。 */
@@ -915,7 +915,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 @media (prefers-reduced-motion:reduce){.cm-spin{animation-duration:2.4s}}
 .cm-organizing{display:flex;align-items:center;gap:7px;margin:0 0 14px;color:var(--muted);font-family:var(--font-formal);font-size:12px}
 .cm-organize{display:flex;align-items:center;gap:8px;width:100%;height:38px;margin-bottom:18px;padding:0 13px;border:1.5px solid var(--ink);border-radius:0;background:none;box-shadow:none;color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
-.cm-organize:hover:not(:disabled){background:var(--ink);color:var(--canvas)}
+.cm-organize:hover:not(:disabled){background:var(--cm-fill);color:var(--cm-on)}
 .cm-organize:disabled{opacity:.6;cursor:default}
 .cm-group{margin-top:18px}
 .cm-group h4{margin:0 0 6px}
@@ -971,14 +971,14 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-peek h5{margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--cm-line);font-size:12.5px;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cm-peek p{display:flex;align-items:flex-start;gap:10px;margin:0;font-size:12.5px;line-height:1.6}
 .cm-peek p+p{margin-top:9px}
-.cm-peek i{display:grid;place-items:center;flex:none;width:19px;height:19px;margin-top:1px;background:var(--ink);color:var(--canvas);font-size:11px;font-style:normal;font-weight:700}
+.cm-peek i{display:grid;place-items:center;flex:none;width:19px;height:19px;margin-top:1px;background:var(--cm-fill);color:var(--cm-on);font-size:11px;font-style:normal;font-weight:700}
 .cm-peek .answer i{background:var(--cm-red);color:#fff}
 .cm-peek span{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .cm-peek .answer span{-webkit-line-clamp:7;color:var(--secondary)}
 
 .cm-menu{position:absolute;z-index:7;display:grid;gap:1px;min-width:200px;padding:5px;border:1.5px solid var(--ink);border-radius:0;background:var(--surface);box-shadow:7px 7px 0 color-mix(in srgb,var(--ink) 18%,transparent)}
 .cm-menu button{display:flex;align-items:center;justify-content:flex-start;gap:9px;height:31px;padding:0 10px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:inherit;font-size:12.5px;text-align:left;white-space:nowrap;cursor:pointer}
-.cm-menu button:hover:not(:disabled){background:var(--ink);color:var(--canvas)}
+.cm-menu button:hover:not(:disabled){background:var(--cm-fill);color:var(--cm-on)}
 .cm-menu button:disabled{opacity:.4;cursor:default}
 .cm-menu button.danger{color:var(--cm-red)}
 .cm-menu button.danger:hover{background:var(--cm-red);color:#fff}
@@ -988,7 +988,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-move input{height:32px;padding:0 10px;border:1.5px solid var(--ink);border-radius:0;background:var(--canvas);color:var(--ink);font:inherit;font-size:13px;outline:0}
 .cm-targets{flex:1;min-height:0;overflow:auto;display:grid;gap:1px}
 .cm-targets button{display:flex;align-items:center;justify-content:flex-start;gap:9px;height:32px;padding:0 9px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer}
-.cm-targets button:hover{background:var(--ink);color:var(--canvas)}
+.cm-targets button:hover{background:var(--cm-fill);color:var(--cm-on)}
 .cm-move .cm-button{align-self:flex-end}
 .cm-move .cm-empty{margin:14px 0;font-weight:400}
 .cm-pop-enter-active{transition:opacity .14s var(--ease-out)}
@@ -1005,4 +1005,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 :root[data-style='sketch'] .cm-root-open,:root[data-style='sketch'] .cm-talk-open,:root[data-style='sketch'] .cm-act,:root[data-style='sketch'] .cm-tool,:root[data-style='sketch'] .cm-button,:root[data-style='sketch'] .cm-organize,:root[data-style='sketch'] .cm-menu button,:root[data-style='sketch'] .cm-targets button,:root[data-style='sketch'] .cm-flash button{border-radius:0}
 :root[data-style='sketch'] .cm-root-open:hover,:root[data-style='sketch'] .cm-talk-open:hover{background:none}
 .kind-tag{flex:none;margin-right:6px;padding:1px 5px;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);border-radius:5px;color:var(--accent);font-size:11px;font-style:normal;line-height:1.3}
+/* 深色：墨色填满会反成一块白，换成亮一级的深色块；底部操作条同理（条里的字用回浅色）。 */
+:root[data-theme='dark'] .cm-page{--cm-fill:color-mix(in srgb,var(--ink) 16%,var(--canvas));--cm-on:var(--ink);--cm-light:var(--ink);--cm-dark:color-mix(in srgb,var(--ink) 12%,var(--canvas))}
+:root[data-theme='dark'] .cm-bar{--ink:var(--cm-dark);--canvas:var(--cm-light);box-shadow:8px 8px 0 rgb(0 0 0 / .35)}
+:root[data-theme='dark'] .cm-bar .cm-button:hover{background:color-mix(in srgb,var(--canvas) 16%,transparent);color:var(--canvas)}
 </style>

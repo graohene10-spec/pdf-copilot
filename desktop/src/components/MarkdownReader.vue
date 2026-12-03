@@ -88,7 +88,7 @@ function scrolled() {
 let blockCache: HTMLElement[] | undefined
 function sourceBlocks() { return blockCache ||= [...(body.value?.querySelectorAll<HTMLElement>('[data-source-line]') || [])] }
 function progress() {
-  if (!active || !scroll.value) return
+  if (!active || !rendered || !scroll.value) return
   const max = scroll.value.scrollHeight - scroll.value.clientHeight
   const blocks = sourceBlocks()
   const top = scroll.value.getBoundingClientRect().top + 20
@@ -274,7 +274,7 @@ const inkPage = ref(1)
 function inkViewer() {
   const article = body.value, view = scroll.value
   const views = new Map<number, { number: number; slot: HTMLElement }>()
-  if (!article || !view || raw.value || !rendered) return { views, sizes: { get: () => undefined } }
+  if (!article || !view || raw.value || !rendered || (!ink.state.enabled && !ink.state.pageHasInk)) return { views, sizes: { get: () => undefined } }
   const bounds = view.getBoundingClientRect(), reach = bounds.height * 1.5
   for (const block of article.querySelectorAll<HTMLElement>(':scope > div > [data-source-line]')) {
     const line = Number(block.dataset.sourceLine)
@@ -327,13 +327,13 @@ function measureBlocks() {
     if (!active) return
     const until = performance.now() + 6, scale = zoom.value || 1
     while (index < blocks.length && performance.now() < until) {
-      const batch = blocks.slice(index, index + 16)
+      const batch = blocks.slice(index, index + 4)
       index += batch.length
       // 量的时候让块照常排版，但仍旧各自成一个排版单元：和它平时被跳过、被画出来时的高度是同一个算法。
       for (const block of batch) { block.style.contentVisibility = 'visible'; block.style.contain = 'layout' }
       // 记的是内容区的高度（内边距和边框浏览器会另外加上）。
       const heights = batch.map(block => { const style = getComputedStyle(block); return block.getBoundingClientRect().height / scale - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) })
-      batch.forEach((block, at) => { block.style.contentVisibility = ''; block.style.contain = ''; if (heights[at]! >= 0) block.style.containIntrinsicBlockSize = 'auto ' + Math.round(heights[at]! * 100) / 100 + 'px' })
+      batch.forEach((block, at) => { block.style.contentVisibility = ''; block.style.contain = ''; if (heights[at]! >= 0) block.style.containIntrinsicBlockSize = 'auto ' + heights[at] + 'px' })
     }
     if (index < blocks.length) requestIdleCallback(step, { timeout: 120 })
     else { measurePending = false; blockCache = undefined; inkSchedule(); progress() }
@@ -378,6 +378,7 @@ async function focusSearch() { if (active) { await nextTick(); searchControl.val
 async function renderDocument() {
   const targetProgress = rendered ? getViewState().progress : cachedProgress
   const current = ++epoch
+  ++measureRun
   rendered = false
   blockCache = undefined
   searchIndex = undefined
@@ -388,12 +389,12 @@ async function renderDocument() {
   const text = new TextDecoder().decode(props.data)
   sourceText = text
   totalLines = text.split('\n').length
-  heavy.value = !raw.value && text.length > HEAVY_TEXT
   headings.value = []
   const tokens = markdown.parse(text, {})
-  let headingCount = 0
+  let headingCount = 0, blocks = 0
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
+    if (token.block && token.level === 0 && token.nesting !== -1) blocks++
     if (token.map && token.type !== 'inline' && token.nesting !== -1) token.attrSet('data-source-line', String(token.map[0] + 1))
     if (token.type === 'heading_open') {
       const id = `heading-${++headingCount}`
@@ -420,14 +421,31 @@ async function renderDocument() {
     }
   }
   if (epoch !== current) return
-  content.value = raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})
+  // 公式和代码多的文档即使字数少，逐块排版也很重。
+  heavy.value = !raw.value && (text.length > HEAVY_TEXT || blocks > 64)
+  if (heavy.value) {
+    let html = '', start = 0, depth = 0, began = performance.now()
+    const env = {}
+    for (let end = 1; end <= tokens.length; end++) {
+      depth += tokens[end - 1]!.nesting
+      if (depth !== 0) continue
+      html += markdown.renderer.render(tokens.slice(start, end), markdown.options, env)
+      start = end
+      if (end < tokens.length && performance.now() - began > 6) {
+        await new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 80 }))
+        if (current !== epoch) return
+        began = performance.now()
+      }
+    }
+    content.value = html
+  } else content.value = raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})
   blockCache = undefined
   if (active) { emit('ready', { text, headings: headings.value }); emit('text', text) }
   await nextTick()
   if (epoch !== current) return
   // 文档里的 ui 代码块（总结文档里的图解、可交互界面）：先画出来再恢复滚动位置，它们会撑开高度。
   if (body.value && !raw.value && text.includes('```ui')) mountIntelligentUi(body.value)
-  const first = !keepLine && heavy.value && startLine > 0
+  const first = !keepLine && heavy.value && startLine > 0 && (startLine > 1 || startPart > 0 || targetProgress > 0)
   // 库里只存了比例、行号还停在开头的：按比例折成行号，仍旧不用高度比例。
   const begin = first && startLine <= 1 && targetProgress > 0 ? Math.round(targetProgress * (totalLines - 1)) + 1 : startLine
   const line = keepLine || (first ? begin : 0), part = first ? startPart : 0
@@ -440,7 +458,8 @@ async function renderDocument() {
     }
     cachedProgress = room ? view.scrollTop / room : 0
   } else {
-    if (active && scroll.value) scroll.value.scrollTop = Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * targetProgress
+    if (active && scroll.value) scroll.value.scrollTop = targetProgress ? Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * targetProgress : 0
+    else if (line) { cachedLine = line; cachedPart = part }
     cachedProgress = targetProgress
   }
   rendered = true
@@ -495,8 +514,7 @@ onBeforeUnmount(() => { cancelAnimationFrame(progressFrame); cancelAnimationFram
 function getViewState() { return { progress: active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress, raw: raw.value, outlineOpen: outlineOpen.value, fontSize: displayFontSize.value, zoom: zoom.value, line: active ? currentLine : cachedLine, part: active ? currentPart : cachedPart, search: { query: searchQuery.value, current: searchCurrent.value } } }
 function suspend() {
   if (!active) return
-  cachedProgress = getViewState().progress
-  cachedLine = currentLine; cachedPart = currentPart
+  if (rendered) { cachedProgress = getViewState().progress; cachedLine = currentLine; cachedPart = currentPart }
   active = false; ++activation
   if (searchTimer) { clearTimeout(searchTimer); searchTimer = undefined; searchPending = true }
   searchBusy.value = false
@@ -512,7 +530,8 @@ async function resume() {
   if (!active || visible !== activation) return
   if (error.value) { emit('error', error.value); return }
   if (!rendered || !scroll.value) return
-  if (heavy.value && !raw.value && cachedLine > 0) scrollToLine(cachedLine, cachedPart)
+  // 块已量完且版心没变时，按原比例能连段间留白一起恢复。
+  if (heavy.value && !raw.value && cachedLine > 0 && cachedProgress > 0 && (measurePending || layoutKey() !== measuredKey)) scrollToLine(cachedLine, cachedPart)
   else scroll.value.scrollTop = Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * cachedProgress
   if (measurePending) measureBlocks()
   if (searchPending) runSearch(true, false)

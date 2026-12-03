@@ -80,7 +80,7 @@ export function installLiquidGlass(root: HTMLElement): () => void {
     for (const [element, state] of next) {
       const pending = releasing.get(element)
       if (pending) { clearTimeout(pending); releasing.delete(element) }
-      element.dataset.glassLive = state.kind
+      if (element.dataset.glassLive !== state.kind) element.dataset.glassLive = state.kind
       element.style.setProperty('--glass-x', `${state.x.toFixed(1)}%`)
       element.style.setProperty('--glass-y', `${state.y.toFixed(1)}%`)
       element.style.setProperty('--glass-active', String(state.strength))
@@ -108,12 +108,15 @@ export function installLiquidGlass(root: HTMLElement): () => void {
   function key(event: KeyboardEvent) {
     if (['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) keyboard = true
   }
-  function down() { keyboard = false; focus = null; schedule() }
+  function down() { keyboard = false; focusOut() }
   function focusIn(event: FocusEvent) {
-    focus = event.target instanceof Element && (keyboard || event.target.matches(':focus-visible')) ? event.target : null
+    const next = event.target instanceof Element && (keyboard || event.target.matches(':focus-visible')) ? event.target : null
+    // 鼠标点击没有切换键盘高光，不必再量一遍面板。
+    if (next === focus) return
+    focus = next
     schedule()
   }
-  function focusOut() { focus = null; schedule() }
+  function focusOut() { if (focus) { focus = null; schedule() } }
   function blur() { pointer = null; focus = null; schedule() }
   function visibility() { if (owner.hidden) blur() }
   function preferences() {

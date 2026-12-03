@@ -338,4 +338,5 @@ watch(tab, () => void nextTick(locate))
 :root[data-style='sketch'] .cp-alarms b{font-size:16px;font-weight:500}
 :root[data-style='sketch'] .cp-alarms li > svg{color:var(--red-pencil,#c8553d)}
 @media(prefers-reduced-motion:reduce){.clock-chip.ringing,.cc-bell,.cp-face.shake{animation:none}.cp-second{display:none}}
+:root[data-style='sketch'][data-theme='dark'] .cp-go,:root[data-style='sketch'][data-theme='dark'] .cp-go:hover:not(:disabled){background:var(--surface-3);border-color:var(--pencil-soft);color:var(--pencil);box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
 </style>

@@ -67,6 +67,9 @@
   background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .42) 50%, transparent 62%);
 }
 :root:not([data-style='sketch']) .document-card:hover .document-cover::after { translate: 130% 0; transition: translate .8s var(--ease-out, ease-out); }
+/* 条状列表里封面只是个小图标、没有自己的定位框，光会扫过整行（深色下是一道白光）：列表里不扫。深色封面上光也淡一些。 */
+:root:not([data-style='sketch']) .document-collection.list .document-cover::after { display: none; }
+:root[data-theme='dark']:not([data-style='sketch']) .document-cover::after { background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .14) 50%, transparent 62%); }
 
 /* 收藏：星星弹一下，外面荡开一圈细线。 */
 .card-star.is-starred { animation: star-ring .55s var(--ease-out, ease-out) 1; }
@@ -208,14 +211,11 @@
 @keyframes edge-a-in { to { --edge-a: var(--edge-size); } }
 @keyframes edge-b-out { from { --edge-b: var(--edge-size); } }
 @supports (animation-timeline: scroll()) {
-  /* 草稿风格的标签是伸出去的索引签，标签条本身不滚动，不加。 */
-  :is(:root:not([data-style='sketch']) .tab-strip, .model-chips, .tp-targets) {
+  :is(.tab-strip, .model-chips, .tp-targets) {
     --edge-size: 22px;
     scroll-padding-inline: var(--edge-size);
-    mask:
-      linear-gradient(#000, #000) no-clip subtract,
-      linear-gradient(to right, #000, transparent) 0 0 / var(--edge-a) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, #000) 100% 0 / var(--edge-b) 100% no-repeat no-clip;
+    /* 一张渐变就够：三层相减的遮罩在侧栏收放这类整块重绘时要多合成两层。 */
+    mask: linear-gradient(to right, transparent, #000 var(--edge-a), #000 calc(100% - var(--edge-b)), transparent);
     animation: edge-a-in linear both, edge-b-out linear both;
     animation-timeline: scroll(self inline);
     animation-range: 0 var(--edge-size), calc(100% - var(--edge-size)) 100%;
@@ -223,10 +223,7 @@
   :is(.history-list, .mark-nav) {
     --edge-size: 18px;
     scroll-padding-block: var(--edge-size);
-    mask:
-      linear-gradient(#000, #000) no-clip subtract,
-      linear-gradient(to bottom, #000, transparent) 0 0 / 100% var(--edge-a) no-repeat no-clip,
-      linear-gradient(to bottom, transparent, #000) 0 100% / 100% var(--edge-b) no-repeat no-clip;
+    mask: linear-gradient(to bottom, transparent, #000 var(--edge-a), #000 calc(100% - var(--edge-b)), transparent);
     animation: edge-a-in linear both, edge-b-out linear both;
     animation-timeline: scroll(self block);
     animation-range: 0 var(--edge-size), calc(100% - var(--edge-size)) 100%;

@@ -92,10 +92,11 @@ export const vLiquidSelection: Directive<HTMLElement, Options> = {
     if (typeof binding.value === 'object' && binding.value?.radius) indicator.style.setProperty('--indicator-radius', binding.value.radius)
     group.classList.add('liquid-group')
     group.prepend(indicator)
-    const state: State = { indicator, target: null, key: '', frame: 0, count: 0, selector: selectorOf(binding.value), resize: new ResizeObserver(() => schedule(group, false)) }
+    // 初次显示和尺寸变化都在排版后定位，避开下一帧面板伸缩时的强制排版。
+    const resize = new ResizeObserver(() => { if (!state.frame) place(group, state, false) })
+    const state: State = { indicator, target: null, key: '', frame: 0, count: 0, selector: selectorOf(binding.value), resize }
     states.set(group, state)
     state.resize.observe(group)
-    schedule(group, false)
   },
   updated(group, binding) {
     const state = states.get(group)
@@ -103,8 +104,10 @@ export const vLiquidSelection: Directive<HTMLElement, Options> = {
     const selector = selectorOf(binding.value)
     // Parent re-renders (reading progress, timers) leave most groups untouched:
     // skip the measurement unless the selection or the item set changed.
-    if (selector === state.selector && group.childElementCount === state.count && state.target?.isConnected &&
-        state.target.matches(selector) && group.querySelectorAll(selector).length === 1) return
+    if (selector === state.selector && group.childElementCount === state.count) {
+      const selected = group.querySelectorAll(selector)
+      if (selected.length === 0 ? !state.target : selected.length === 1 && selected[0] === state.target) return
+    }
     state.selector = selector
     schedule(group)
   },

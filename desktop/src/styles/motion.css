@@ -262,6 +262,11 @@
   white-space: nowrap;
 }
 
+/* 侧栏收放时只裁切已经画好的内容，避免随玻璃的圆角边缘反复栅格化。 */
+:root[data-style='glass'] .app-sidebar:is(.sidebar-enter-active, .sidebar-leave-active) > * {
+  will-change: transform;
+}
+
 /* ---- 顶栏：全屏时可以收起成角落的小标签 ------------------------------- */
 
 .topbar-enter-active,

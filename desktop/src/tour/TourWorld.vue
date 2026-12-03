@@ -595,6 +595,11 @@ const files = computed(() => {
 .tw-ul{position:relative;display:inline-block}
 .tw-ul svg{position:absolute;left:0;bottom:1px;width:100%;height:7px;overflow:visible}
 .tw-ul path{stroke:#3b6fe0}
+/* 深色：书页和真实阅读器一样是深色的纸（演示某个浅色风格时仍是白纸）。 */
+.tw-world.dark .tw-page,:root[data-theme='dark'] .tw-world:not(.forced) .tw-page{background:#1f2023;color:#dcdde1;box-shadow:0 1px 2px rgb(0 0 0 / .3),0 14px 40px -18px rgb(0 0 0 / .6)}
+.tw-world.dark .tw-page small,.tw-world.dark .tw-page .tw-by,:root[data-theme='dark'] .tw-world:not(.forced) .tw-page small,:root[data-theme='dark'] .tw-world:not(.forced) .tw-page .tw-by{color:#8f929a}
+.tw-world.dark .tw-hl,:root[data-theme='dark'] .tw-world:not(.forced) .tw-hl{background-image:linear-gradient(rgb(240 196 70 / .4),rgb(240 196 70 / .4))}
+.tw-world.dark .tw-reader.hits .tw-page em,:root[data-theme='dark'] .tw-world:not(.forced) .tw-reader.hits .tw-page em{background:rgb(240 196 70 / .4)}
 /* 书签：夹在页边上，跟着书页走；翻走以后滚动条旁多一道同色的刻度。 */
 .tw-ribbons{position:absolute;left:calc(100% - 5px);top:76px;filter:drop-shadow(0 1px 2px rgb(0 0 0 / .42))}
 .tw-ribbon{display:block;width:46px;height:19px;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 50%,100% 100%,0 100%)}

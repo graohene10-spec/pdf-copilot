@@ -247,4 +247,5 @@ async function copy() {
 :root[data-style='sketch'] .draft-ask input{font-family:var(--font-formal);font-size:14px}
 :root[data-style='sketch'] .draft-ask button:disabled{background:color-mix(in srgb,var(--pencil) 35%,transparent);opacity:1}
 :root[data-style='sketch'] .draft-ask button{border-radius:50%;background:var(--pencil);color:var(--paper)}
+:root[data-style='sketch'][data-theme='dark'] .draft-save,:root[data-style='sketch'][data-theme='dark'] .draft-ask button{background:var(--surface-3);border-color:var(--pencil-soft);color:var(--pencil);box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
 </style>

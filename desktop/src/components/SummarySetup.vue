@@ -278,4 +278,5 @@ button.sum-unfold:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);
 :root[data-style='sketch'] .sum-track :deep(.liquid-indicator){border:1.4px solid var(--pencil);background-color:transparent;background-image:var(--hatch);box-shadow:1.5px 2px 0 color-mix(in srgb,var(--pencil) 18%,transparent)}
 :root[data-style='sketch'] .sum-start{height:36px;padding:0 22px;border:1.5px solid var(--pencil);border-radius:var(--r-control);background:var(--pencil);box-shadow:2px 3px 0 color-mix(in srgb,var(--pencil) 26%,transparent);color:var(--paper);font-family:var(--font);font-size:18px;font-weight:400;letter-spacing:.06em}
 :root[data-style='sketch'] .sum-cancel{font-family:var(--font);font-size:17px}
+:root[data-style='sketch'][data-theme='dark'] .sum-start{background:var(--surface-3);border-color:var(--pencil-soft);color:var(--pencil);box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
 </style>

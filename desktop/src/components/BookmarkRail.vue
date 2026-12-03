@@ -338,6 +338,8 @@ onBeforeUnmount(() => {
 .bookmark.picked.on-page .bookmark-art{outline:2px solid var(--accent);outline-offset:2px}
 :root[data-style='sketch'] .bookmark.picked.on-page .bookmark-art{outline:1.6px dashed var(--red-pencil,#c0392b)}
 .bookmark-label{max-width:150px;height:20px;padding:0 8px;overflow:hidden;border:1px solid rgb(20 24 30 / .26);border-radius:999px;background:rgb(255 255 255 / .86);box-shadow:0 1px 5px rgb(0 0 0 / .28);color:#1d2128;font:600 11px/18px var(--font-ui);white-space:nowrap;text-overflow:ellipsis}
+:root[data-theme='dark'] .bookmark-label{border-color:rgb(255 255 255 / .16);background:rgb(40 42 46 / .9);color:#e6e7ea}
+:root[data-theme='dark'] .bookmark-field{border-color:rgb(255 255 255 / .2);box-shadow:0 8px 20px -10px rgb(0 0 0 / .6)}
 .bookmark-field{width:150px;height:26px;padding:0 9px;border:1px solid rgb(20 24 30 / .3);border-radius:999px;background:var(--surface);color:var(--surface-ink);box-shadow:0 0 12px 1px rgb(255 255 255 / .55),0 8px 20px -10px rgb(0 0 0 / .35);font:12px var(--font-ui);outline:none}
 
 .bookmark-enter-active{transition:opacity var(--dur-2) var(--ease-out),transform var(--dur-3) var(--ease-out)}

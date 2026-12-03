@@ -210,4 +210,5 @@ input::placeholder{color:var(--muted);opacity:.8}
 .outline.glow::after{content:'';position:absolute;inset:0;z-index:4;padding:1.5px;border-radius:inherit;background:conic-gradient(from var(--outline-spin,0deg),transparent 0 55%,color-mix(in srgb,var(--accent) 45%,transparent) 72%,var(--accent) 86%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);pointer-events:none;animation:outline-spin 2.6s linear infinite}
 @keyframes outline-spin{to{--outline-spin:360deg}}
 @media (prefers-reduced-motion:reduce){.outline.adjusting li,.outline.glow::after,.outline-wait li b,.outline-stage.live span,li.current .outline-node>i::after{animation:none}.outline-stage.live span{color:var(--muted);background:none}.outline.glow::after{background:var(--accent)}}
+:root[data-theme='dark'] .outline-accept:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 16%,var(--surface));color:var(--ink)}
 </style>

@@ -4,7 +4,7 @@ import { CLAUDE_PATH } from '../components/assistant-glyphs.ts'
 
 export type Project = (x: number, y: number, z: number) => [number, number, number]
 /** size：模型里 1 个单位在画布中心是多少像素；full：整块桌面（画面的常规区域之外也能画）。 */
-export type Env = { context: CanvasRenderingContext2D; project: Project; t: number; fade: number; ink: string; red: string; paper: string; hand: string; width: number; height: number; size: number; camera: number; full: { x: number; y: number; w: number; h: number }; grid: { size: number; x: number; y: number } }
+export type Env = { context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D; project: Project; t: number; fade: number; ink: string; red: string; paper: string; hand: string; width: number; height: number; size: number; camera: number; full: { x: number; y: number; w: number; h: number }; grid: { size: number; x: number; y: number } }
 export type Painter = (env: Env) => void
 export type Sketch = { id: string; name: string; tilt: number; zoom?: number; camera?: number; facts: string[]; create: () => Painter
   /** 这个画面很重，放到后台线程里画（sketch/scene-worker.ts），不占界面的那条线程；它不用投影，也不在后台线程里写字。 */

@@ -12,7 +12,11 @@ export type MoveOptions = { at?: [number, number]; ms?: number; step?: (k: numbe
 export const WORLD = { width: 1280, height: 800 }
 const CANCEL = Symbol('tour-cancel')
 
-type Job = { elapsed: number; ms: number; step?: (k: number) => void; done: () => void; fail: (reason: unknown) => void }
+type Job = {
+  elapsed: number; ms: number; step?: (k: number) => void
+  done: () => void; fail: (reason: unknown) => void
+  observer?: IntersectionObserver; bounds?: IntersectionObserverEntry
+}
 type Axis = { now: number; goal: number; speed: number }
 
 /* 最小加加速度曲线：起步和收尾都没有速度突变，手移动鼠标大致就是这样。 */
@@ -33,6 +37,7 @@ export function createDirector(parts: { viewport: () => HTMLElement | null; worl
   const camera = { x: axis(WORLD.width / 2), y: axis(WORLD.height / 2), zoom: axis(1) }
   const pointer = { x: WORLD.width * .62, y: WORLD.height + 40, down: false, shown: false }
   let jobs: Job[] = [], frame = 0, last = 0, paused = false, run = 0, base = 1, shown = ''
+  let sampling: Job | undefined
   // 点击的水波纹记的是画布上的位置：镜头还在动的时候，它跟着画面走，不会和鼠标错开。
   let ripples: { node: HTMLElement; x: number; y: number }[] = []
   // 画布按「最近的镜头」的清晰度排一次版（density），之后镜头推拉只是合成层的缩放，不用每帧重画文字。
@@ -75,7 +80,9 @@ export function createDirector(parts: { viewport: () => HTMLElement | null; worl
     for (const job of jobs.slice()) {
       job.elapsed += dt * 1000
       const k = job.ms ? Math.min(1, job.elapsed / job.ms) : 1
+      sampling = k < 1 ? job : undefined
       job.step?.(k)
+      sampling = undefined
       if (k >= 1) { jobs = jobs.filter(item => item !== job); job.done() }
     }
     damp(camera.x, .4, dt); damp(camera.y, .4, dt); damp(camera.zoom, .46, dt)
@@ -91,7 +98,17 @@ export function createDirector(parts: { viewport: () => HTMLElement | null; worl
     if (typeof target !== 'string') return target
     const node = world?.querySelector<HTMLElement>(target)
     if (!world || !node) return { x: pointer.x, y: pointer.y }
-    const frameBox = world.getBoundingClientRect(), box = node.getBoundingClientRect(), scale = frameBox.width / WORLD.width || 1
+    // 途中用排版后的快照跟随展开或滚动的目标，落点再量准一次。
+    const job = sampling, bounds = job?.bounds?.target === node ? job.bounds : undefined
+    if (job) {
+      job.observer ??= new IntersectionObserver(([entry], observer) => {
+        job.bounds = entry
+        observer.disconnect()
+      }, { root: world })
+      job.observer.observe(node)
+    }
+    const frameBox = bounds?.rootBounds ?? world.getBoundingClientRect(), box = bounds?.boundingClientRect ?? node.getBoundingClientRect()
+    const scale = frameBox.width / WORLD.width || 1
     return { x: (box.left - frameBox.left + box.width * at[0]) / scale, y: (box.top - frameBox.top + box.height * at[1]) / scale }
   }
 
@@ -136,7 +153,6 @@ export function createDirector(parts: { viewport: () => HTMLElement | null; worl
       if (options.look) api.look(first, options.look)
       pointer.shown = true
       return schedule(options.ms ?? Math.min(760, 240 + far * .8), raw => {
-        // 目标是界面上的元素时每一帧重新量：面板还在展开、内容还在滚，鼠标也落在它身上。
         const to = typeof target === 'string' ? locate(target, options.at) : first
         const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy)
         const bend = options.step ? 0 : Math.min(46, length * .12) * side

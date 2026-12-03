@@ -6,7 +6,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { manifoldById, nextManifold, buildMesh, THEOREMS, type Mesh, type Note as Knowledge, type Visual, type Vec } from '../sketch/manifolds'
 import { networkById, ML_FACTS, type Graph } from '../sketch/networks'
-import { sketchById, type Painter, type Sketch, resetSprites } from '../sketch/scenes'
+import { sketchById, type Env, type Painter, type Sketch, resetSprites } from '../sketch/scenes'
 
 // preview：设置里悬停时的缩略图——只画一个画面，铺满自己的小框，不写旁注、不轮换。
 // covered：被一整页不透明的界面（管理对话）完全盖住、一点都看不见时为真。这时和窗口藏起来一样不画；时间照走，露出来时画面就在它该在的地方。
@@ -15,6 +15,7 @@ const unseen = () => document.hidden || Boolean(props.covered)
 const backing = ref('')
 
 const canvas = ref<HTMLCanvasElement>()
+let surface: HTMLCanvasElement | OffscreenCanvas
 const current = ref<string>()
 type Note = { key: number; text: string; slot: number; drawn: boolean; leaving: boolean }
 const notes = ref<Note[]>([])
@@ -138,6 +139,7 @@ function choose(id: string | undefined) {
   // Keep the existing interaction hold only for the other background scenes.
   if (other?.offscreen) held = false
   painter = other?.create()
+  if (other?.offscreen && !worker) { startWorker(); postView(true) }
   remote = Boolean(worker && other?.offscreen)
   worker?.postMessage({ type: 'scene', id: remote ? id : null, elapsed: 0 })
   if (remote && !unseen() && !held) worker?.postMessage({ type: 'run' })
@@ -171,8 +173,8 @@ function resize() {
   const side = props.preview ? 0 : SIDEBAR, room = fullWidth - side
   offsetX = props.preview ? 0 : side + room * .06; offsetY = props.preview ? 0 : fullHeight * .04; width = props.preview ? fullWidth : room * .92; height = fullHeight - offsetY
   const pixelsWide = Math.max(1, Math.round(fullWidth * ratio)), pixelsHigh = Math.max(1, Math.round(fullHeight * ratio))
-  if (element.width !== pixelsWide) element.width = pixelsWide
-  if (element.height !== pixelsHigh) element.height = pixelsHigh
+  if (surface.width !== pixelsWide) surface.width = pixelsWide
+  if (surface.height !== pixelsHigh) surface.height = pixelsHigh
   if (changed) invalidateLabel()
   postView()
 }
@@ -201,8 +203,8 @@ const unit = (a: Vec): Vec => scale(a, 1 / (Math.hypot(...a) || 1))
 type Project = (x: number, y: number, z: number) => [number, number, number]
 
 function draw(now: number) {
-  const element = canvas.value, context = element?.getContext('2d')
-  if (!element || !context || !jitter || (!mesh && !graph && !painter)) return
+  const context = surface.getContext('2d')
+  if (!context || !jitter || (!mesh && !graph && !painter)) return
   if (remote && labelSettled && !labelDirty) return
   const angle = reduced.matches ? .6 : ((now - start) / PERIOD) * Math.PI * 2
   const tilt = baseTilt + Math.sin(angle * .5) * .05
@@ -233,7 +235,7 @@ function draw(now: number) {
   if (remote) { labelDirty = false; labelSettled = reveal >= 1 }
 }
 
-function drawMesh(context: CanvasRenderingContext2D, { points, lines, closed }: Mesh, project: Project, reveal: number) {
+function drawMesh(context: Env['context'], { points, lines, closed }: Mesh, project: Project, reveal: number) {
   const count = points.length / 3
   const sx = new Float32Array(count), sy = new Float32Array(count), depth = new Float32Array(count)
   for (let k = 0; k < count; k++) {
@@ -315,7 +317,7 @@ function stepTraining(net: Graph, state: Training) {
   planUpdate(net, state)
 }
 
-function drawNetwork(context: CanvasRenderingContext2D, net: Graph, state: Training, project: Project, reveal: number, now: number) {
+function drawNetwork(context: Env['context'], net: Graph, state: Training, project: Project, reveal: number, now: number) {
   const elapsed = now - drawnAt
   const step = Math.floor(elapsed / (STEP + REST))
   while (state.step < step) stepTraining(net, state)
@@ -405,7 +407,7 @@ function drawNetwork(context: CanvasRenderingContext2D, net: Graph, state: Train
 }
 
 // 左下角的损失曲线：随训练下降、带一点噪声；标上迭代次数。
-function drawLoss(context: CanvasRenderingContext2D, state: Training) {
+function drawLoss(context: Env['context'], state: Training) {
   if (state.losses.length < 2 || props.preview) return
   const w = Math.min(220, width * .26), h = 80, x0 = width * .06, y0 = height * .84
   context.save()
@@ -470,7 +472,7 @@ function principalDirections(f: Surface, domain: Domain, u: number, v: number): 
   const d1 = unit(first)
   return [d1, unit(cross(n, d1))]
 }
-function drawVisual(context: CanvasRenderingContext2D, item: Drawing, now: number, project: Project) {
+function drawVisual(context: Env['context'], item: Drawing, now: number, project: Project) {
   if (!mesh) return
   const fadeIn = Math.min(1, (now - item.born) / 2400)
   const fadeOut = item.fading ? Math.max(0, 1 - (now - item.fading) / 2400) : 1
@@ -688,13 +690,13 @@ function tick(now: number) {
   // GB300 保持原最高目标 60 FPS；其他场景沿用原来的自适应调度。
   const interval = sketch?.offscreen ? 1000 / 60 : cost < (smoothRun ? 10 : 7) ? 1000 / 60 : cost > 16 ? 1000 / 20 : FRAME
   smoothRun = interval < 20
-  if (now - last >= interval - 2) { last = now; const began = performance.now()
+  if (reduced.matches || now - last >= interval - 2) { last = now; const began = performance.now()
     // 某个图案画的时候出了错，不能让整个背景动画就此停住：重起这个图案，下一帧接着画。
     try { draw(now) } catch (error) { console.error(error); painter = sketch?.create() }
     cost += (performance.now() - began - cost) * .1 }
   if (!reduced.matches && (!remote || !labelSettled || labelDirty)) frame = requestAnimationFrame(tick)
 }
-function run() { if (!disposed && !frame && !unseen() && (!remote || !labelSettled || labelDirty)) frame = requestAnimationFrame(tick) }
+function run() { if (fullWidth && !inkFrame && !disposed && !frame && !unseen() && (!remote || !labelSettled || labelDirty)) frame = requestAnimationFrame(tick) }
 function halt() { cancelAnimationFrame(frame); frame = 0 }
 
 // 随机的定理 / 定义：洗好的一袋，抽完再洗；夹几条当前画面自己的。流形上能画的就画在曲面上。
@@ -751,31 +753,38 @@ function nextNote() {
 }
 
 function visibility() { if (unseen()) { halt(); worker?.postMessage({ type: 'halt' }) } else { run(); worker?.postMessage({ type: 'run' }) } }
-const resizer = new ResizeObserver(() => { resize(); if (!frame) draw(performance.now()) })
+const resizer = new ResizeObserver(() => {
+  if (!fullWidth) readInk()
+  resize()
+  if (!frame) draw(performance.now())
+})
 // 图案在任何界面操作时都不暂停（收放面板、拖宽度、弹窗、拖动排列都一样照常画）：只有窗口藏起来时才停。
-const themeWatch = new MutationObserver(records => {
-  if (records.every(record => record.attributeName === 'data-pane-motion' || record.attributeName === 'class')) return
-  readInk(); if (!frame) draw(performance.now())
+let inkFrame = 0
+const themeWatch = new MutationObserver(() => {
+  // 让新主题先排版，再取笔色和画布字体。
+  halt()
+  cancelAnimationFrame(inkFrame)
+  inkFrame = requestAnimationFrame(() => {
+    inkFrame = requestAnimationFrame(() => { inkFrame = 0; readInk(); run() })
+  })
 })
 
 watch(() => props.covered, visibility)
 watch(() => props.shapes.join(','), () => { if (!current.value || !props.shapes.includes(current.value)) choose(nextManifold(props.shapes, undefined)); else scheduleSwitch() })
 
 onMounted(() => {
-  startWorker()
-  readInk()
+  // 仍在主线程画，写画布字体时不用同步计算页面样式。
+  surface = canvas.value!.transferControlToOffscreen?.() ?? canvas.value!
   start = performance.now()
   // 第一次打开开智：先放 RSI；之后照常随机。
   let first = false
   try { first = !localStorage.getItem('kaizhi.firstScene.v1'); localStorage.setItem('kaizhi.firstScene.v1', '1') } catch { /* 存不了就照常随机 */ }
   choose(first && props.shapes.includes('rsi') ? 'rsi' : nextManifold(props.shapes, undefined))
-  resize()
-  draw(performance.now())
   if (canvas.value) resizer.observe(canvas.value)
-  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-style', 'data-pane-motion', 'class'] })
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-style'] })
   document.addEventListener('visibilitychange', visibility)
   // 显卡上下文丢了又回来（画面会白一下）：预先画好的小图全部重画，画布按当前尺寸重新铺一遍。
-  canvas.value?.addEventListener('contextrestored', restored)
+  surface.addEventListener('contextrestored', restored)
   document.fonts.addEventListener('loadingdone', fontsChanged)
   void document.fonts.ready.then(fontsChanged)
   run()
@@ -785,9 +794,10 @@ function fontsChanged() { if (!disposed) invalidateLabel() }
 function restored() { resetSprites(); labelDirty = true; draw(performance.now()); run() }
 onBeforeUnmount(() => {
   disposed = true
+  cancelAnimationFrame(inkFrame)
   cancelAnimationFrame(viewFrame)
   document.fonts.removeEventListener('loadingdone', fontsChanged)
-  canvas.value?.removeEventListener('contextrestored', restored)
+  surface.removeEventListener('contextrestored', restored)
   halt(); clearTimeout(switchTimer); clearTimeout(noteTimer); worker?.terminate(); worker = undefined
   for (const timer of timers) clearTimeout(timer)
   resizer.disconnect(); themeWatch.disconnect()

@@ -67,7 +67,6 @@ onMounted(async () => {
     captureKeys.value = draft.value.assistant.captureQuestions.map(() => ++captureKeySeed)
     baseline = JSON.stringify(draft.value)
     ready.value = true
-    shared.previewAppearance(draft.value.appearance)
   } catch (cause: any) { if (!disposed && !closing) status.value = cause.message || String(cause) }
 })
 // 拖动透明度/模糊滑杆时，设置窗与遮罩几乎完全淡出，直接看到界面实时变化；松手恢复。
@@ -159,19 +158,36 @@ function removeGalleryImage(image: BackgroundImage) {
   draft.value.appearance.gallery = draft.value.appearance.gallery.filter(item => item.dataUrl !== image.dataUrl)
   if (draft.value.appearance.background?.dataUrl === image.dataUrl) draft.value.appearance.background = null
 }
-// Fonts: detect which choices are installed by comparing rendered widths with a fallback.
 const installed = ref<Record<string, boolean>>({})
-function fontInstalled(families: string[]) {
-  if (!families.length) return true
+const fontGroup = ref<HTMLElement>()
+watch(fontGroup, (group, _, cleanup) => {
+  if (!group || Object.keys(installed.value).length) return
   const canvas = document.createElement('canvas').getContext('2d')
-  if (!canvas) return true
+  if (!canvas) return
   const sample = '阅读的乐趣 Reading 123'
-  return families.some(family => ['monospace', 'serif'].some(base => {
-    canvas.font = `20px ${base}`; const plain = canvas.measureText(sample).width
-    canvas.font = `20px '${family}', ${base}`; return Math.abs(canvas.measureText(sample).width - plain) > .5
-  }))
-}
-onMounted(() => { installed.value = Object.fromEntries([...UI_FONTS, ...READING_FONTS].map(item => [item.id, fontInstalled(item.families)])) })
+  const choices = [...new Map([...UI_FONTS, ...READING_FONTS].map(item => [item.id, item])).values()]
+  const widths = new Map<string, number>()
+  const found: Record<string, boolean> = {}
+  // 字体首次测宽较慢，留到空闲时分批测，共用两种后备字体的宽度。
+  let fontIdle = 0
+  const probe = (deadline: IdleDeadline) => {
+    do {
+      const { id, families } = choices.shift()!
+      found[id] = !families.length || families.some(family => ['monospace', 'serif'].some(base => {
+        if (!widths.has(base)) { canvas.font = `20px ${base}`; widths.set(base, canvas.measureText(sample).width) }
+        canvas.font = `20px '${family}', ${base}`
+        return Math.abs(canvas.measureText(sample).width - widths.get(base)!) > .5
+      }))
+    } while (choices.length && deadline.timeRemaining() > 2)
+    if (choices.length) fontIdle = requestIdleCallback(probe)
+    else installed.value = found
+  }
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) { observer.disconnect(); fontIdle = requestIdleCallback(probe) }
+  }, { root: content.value, rootMargin: '200px' })
+  observer.observe(group)
+  cleanup(() => { observer.disconnect(); cancelIdleCallback(fontIdle) })
+})
 const uiFontChoices = computed(() => fontChoices(UI_FONTS, draft.value.appearance.customFonts))
 const readingFontChoices = computed(() => fontChoices(READING_FONTS, draft.value.appearance.customFonts))
 const uiFontStack = computed(() => uiFontChoices.value.find(item => item.id === draft.value.appearance.uiFont)?.stack)
@@ -426,7 +442,7 @@ function failureText(item: RenderFailure) {
             </div>
             </template>
             <h3 class="section-heading">字体</h3>
-            <div class="settings-group">
+            <div ref="fontGroup" class="settings-group">
               <label class="setting-row"><span>界面字体</span><select v-model="draft.appearance.uiFont" :disabled="saving" aria-label="界面字体"><option v-for="item in uiFontChoices" :key="item.id" :value="item.id">{{ item.label }}{{ installed[item.id] === false ? '（未安装）' : '' }}</option></select></label>
               <label class="setting-row"><span>阅读字体</span><select v-model="draft.appearance.readingFont" :disabled="saving" aria-label="阅读字体"><option v-for="item in readingFontChoices" :key="item.id" :value="item.id">{{ item.label }}{{ installed[item.id] === false ? '（未安装）' : '' }}</option></select></label>
               <div class="font-preview"><p :style="{ fontFamily: uiFontStack }">界面：文档库 · 阅读助手 · 设置</p><p :style="{ fontFamily: readingFontStack }">正文：学而不思则罔，思而不学则殆。Reading 1234</p></div>
@@ -650,6 +666,17 @@ button{color:var(--control-ink)}
 .style-sketch .style-art .art-side{transform:rotate(-2deg)}
 .style-sketch .style-art .art-page{transform:rotate(1.4deg);border-width:0;box-shadow:2px 3px 6px -2px rgb(60 50 30 / .4)}
 .style-sketch .style-art .art-pane{transform:rotate(-1deg);background:#fff2a8}
+/* 深色主题下，预览也画成各风格的深色样子。 */
+:root[data-theme='dark'] .style-glass .style-art i{background:rgb(255 255 255 / .12);box-shadow:inset 0 1px 0 rgb(255 255 255 / .22),0 0 0 .5px rgb(255 255 255 / .1),0 4px 10px -4px rgb(0 0 0 / .5)}
+:root[data-theme='dark'] .style-glass .style-art .art-page,:root[data-theme='dark'] .style-crystal .style-art .art-page{background:#1d1d1e}
+:root[data-theme='dark'] .style-crystal .style-art{background:radial-gradient(ellipse 70% 80% at 0% 0%,rgb(70 110 220 / .55),transparent 70%),radial-gradient(ellipse 70% 80% at 100% 100%,rgb(130 90 220 / .5),transparent 72%),radial-gradient(ellipse 50% 60% at 90% 0%,rgb(220 120 100 / .4),transparent 70%),linear-gradient(135deg,#161b2b,#221a2a)}
+:root[data-theme='dark'] .style-crystal .style-art i{background:rgb(255 255 255 / .1);box-shadow:inset 1px 1px 0 rgb(255 255 255 / .35),inset -1px -1px 0 rgb(255 255 255 / .15),0 5px 12px -5px rgb(0 0 0 / .6)}
+:root[data-theme='dark'] .style-warm .style-art{background:#262624}
+:root[data-theme='dark'] .style-warm .style-art i{background:#30302e;border-color:rgb(222 220 209 / .15)}
+:root[data-theme='dark'] .style-sketch .style-art{background-color:#22211e;background-image:linear-gradient(rgb(220 214 196 / .07) 1px,transparent 1px),linear-gradient(90deg,rgb(220 214 196 / .07) 1px,transparent 1px)}
+:root[data-theme='dark'] .style-sketch .style-art i{background:#2e2c28;border-color:#ece6d6;box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
+:root[data-theme='dark'] .style-sketch .style-art .art-page{box-shadow:2px 3px 6px -2px rgb(0 0 0 / .6)}
+:root[data-theme='dark'] .style-sketch .style-art .art-pane{background:#5e5427}
 .style-sketch .style-art .art-side::before{content:'';position:absolute;top:-4px;left:28%;width:44%;height:7px;background:rgb(226 206 140 / .85);transform:rotate(-4deg)}
 .style-name{font-size:13px;font-weight:600;white-space:nowrap}
 .style-card small{font-size:11.5px;color:var(--surface-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -755,4 +782,5 @@ button{color:var(--control-ink)}
 .scene-peek figcaption{position:absolute;left:10px;bottom:7px;font-size:11.5px;color:var(--surface-muted)}
 .scene-peek-enter-active{transition:opacity var(--dur-2) var(--ease-out),scale var(--dur-2) var(--ease-out)}
 .scene-peek-enter-from{opacity:0;scale:.96}
+:root[data-theme='dark'] .scene-accept{background:color-mix(in srgb,var(--surface-ink) 18%,var(--surface));color:var(--surface-ink)}
 </style>

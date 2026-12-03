@@ -11,6 +11,8 @@
  * 关闭「光线折射」、实底玻璃、减少透明度或高对比度时整个效果撤掉，玻璃退回普通的模糊。
  */
 
+import { installGlassMotion } from './glass-motion.ts'
+
 const SELECTOR = [
   '.app-sidebar', '.app-topbar', '.library-search', '.document-card', '.reader-tools', '.document-outline', '.reading-pill',
   '.selection-context', '.document-details', '.answer-notice', '.toast-message', '.confirm-dialog', '.selection-ask',
@@ -48,16 +50,19 @@ export function refractionMap(shape: LensShape, bezel = bezelFor(shape), resolut
   const halfWidth = width / 2, halfHeight = height / 2
   for (let row = 0; row < rows; row++) {
     const y = (row + .5) / rows * height - halfHeight
+    const qy = Math.abs(y) - (halfHeight - radius)
     for (let column = 0; column < columns; column++) {
       const x = (column + .5) / columns * width - halfWidth
       const index = (row * columns + column) * 4
       data[index] = 128; data[index + 1] = 128; data[index + 3] = 255
-      // Signed distance to the rounded rectangle and its outward normal.
-      const qx = Math.abs(x) - (halfWidth - radius), qy = Math.abs(y) - (halfHeight - radius)
-      const distance = -(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius)
+      // 只有圆角要算欧氏距离，直边直接取轴向距离。
+      const qx = Math.abs(x) - (halfWidth - radius)
+      const corner = qx > 0 && qy > 0
+      const length = corner ? Math.hypot(qx, qy) : Math.max(qx, qy)
+      const distance = radius - length
       if (distance < 0 || distance >= bezel) continue
       let nx = 0, ny = 0
-      if (qx > 0 && qy > 0) { const length = Math.hypot(qx, qy) || 1; nx = qx / length * Math.sign(x); ny = qy / length * Math.sign(y) }
+      if (corner) { nx = qx / length * Math.sign(x); ny = qy / length * Math.sign(y) }
       else if (qx > qy) nx = Math.sign(x)
       else ny = Math.sign(y)
       // 凸透镜的边：越靠外缘弯折越强，向内平滑地衰减到零（smoothstep，两端都没有折痕）。
@@ -129,6 +134,15 @@ export function installRefraction(root: HTMLElement): () => void {
   const maps = new Map<string, string>()
   // 每块玻璃当前使用的滤镜（null：已在观察尺寸，但太小或隐藏，暂不折射）。
   const assigned = new Map<HTMLElement, string | null>()
+  let moving = false
+  // 滚动只切换正在用的透镜，免得正文跟着整页重算样式。
+  const stopMotion = installGlassMotion(value => {
+    moving = value
+    for (const [element, key] of assigned) if (key) {
+      if (moving) element.style.removeProperty('--refraction')
+      else element.style.setProperty('--refraction', `url(#${filters.get(key)!.id})`)
+    }
+  })
   const pending = new Map<HTMLElement, ReturnType<typeof setTimeout>>()
   let sequence = 0, frame = 0, disposed = false, idleClock = 0, everything = true
   const holder = document.createElementNS(NS, 'svg')
@@ -142,8 +156,7 @@ export function installRefraction(root: HTMLElement): () => void {
     return data.refraction !== 'off' && data.glass !== 'solid' && data.contrast !== 'high' && !transparency.matches && !contrast.matches
   }
 
-  function filterFor(shape: LensShape, material: LensMaterial) {
-    const key = lensKey(shape, material)
+  function filterFor(key: string, shape: LensShape, material: LensMaterial) {
     let entry = filters.get(key)
     if (!entry) {
       const bezel = bezelFor(shape)
@@ -169,7 +182,7 @@ export function installRefraction(root: HTMLElement): () => void {
       entry = { id, node, users: 0, idle: 0 }
       filters.set(key, entry)
     }
-    return { key, entry }
+    return entry
   }
 
   function drop(key: string | null | undefined) {
@@ -191,32 +204,40 @@ export function installRefraction(root: HTMLElement): () => void {
     for (const [key, entry] of idle.slice(0, Math.max(0, idle.length - SPARE_FILTERS))) { entry.node.remove(); filters.delete(key) }
   }
 
-  function assign(element: HTMLElement) {
-    if (!assigned.has(element)) { assigned.set(element, null); resize.observe(element) }
-    const style = win.getComputedStyle(element)
-    // 样式里撤掉了实时模糊的玻璃（预设底板上的大面板）不做折射。
-    const shape = style.backdropFilter === 'none' ? null : shapeOf(element, style)
-    const material = materialOf(style)
-    const key = shape ? lensKey(shape, material) : null
-    const current = assigned.get(element)
-    if (current === key) return
-    drop(current)
-    if (!shape) { assigned.set(element, null); element.style.removeProperty('--refraction'); return }
-    const { entry } = filterFor(shape, material)
-    entry.users++
-    assigned.set(element, key)
-    element.style.setProperty('--refraction', `url(#${entry.id})`)
+  function assign(elements: Iterable<HTMLElement>) {
+    const changes: { element: HTMLElement; shape: LensShape | null; material: LensMaterial; key: string | null }[] = []
+    for (const element of elements) {
+      if (!assigned.has(element)) { assigned.set(element, null); resize.observe(element) }
+      const style = win.getComputedStyle(element)
+      const shape = style.backdropFilter === 'none' ? null : shapeOf(element, style)
+      const current = assigned.get(element)
+      if (!shape && !current) continue
+      const material = materialOf(style)
+      const key = shape ? lensKey(shape, material) : null
+      if (current !== key) changes.push({ element, shape, material, key })
+    }
+    // 先量完同一批玻璃，再改滤镜，避免下一块读尺寸时强制排版。
+    for (const { element, shape, material, key } of changes) {
+      drop(assigned.get(element))
+      assigned.set(element, key)
+      if (!shape || !key) { element.style.removeProperty('--refraction'); continue }
+      const entry = filterFor(key, shape, material)
+      entry.users++
+      if (!moving) element.style.setProperty('--refraction', `url(#${entry.id})`)
+    }
   }
 
   const resize = new ResizeObserver(entries => {
+    const fresh: HTMLElement[] = []
     for (const { target } of entries) {
       const element = target as HTMLElement
       if (!assigned.has(element)) continue
       // 刚显示出来的弹层（提示、菜单）立即配上透镜；已有透镜的玻璃改变尺寸时才延后重算。
-      if (assigned.get(element) === null) { assign(element); continue }
+      if (assigned.get(element) === null) { fresh.push(element); continue }
       // 拖动缩放面板时不逐帧重画位移图：旧图会随元素拉伸，停下片刻后再按新尺寸生成。
       later(element)
     }
+    assign(fresh)
   })
   // 侧栏、顶栏或面板正在弹簧伸缩时（Ctrl + B），玻璃每一帧都在变宽；这时生成位移图会让动画一顿一顿。
   // 动画期间玻璃本来就换成了轻量的模糊，等它停下再按最终尺寸生成一次。
@@ -227,7 +248,7 @@ export function installRefraction(root: HTMLElement): () => void {
       pending.delete(element)
       if (disposed || !assigned.has(element) || !element.isConnected) return
       if (document.querySelector(MOVING)) { later(element, 120); return }
-      assign(element); prune()
+      assign([element]); prune()
     }, delay))
   }
 
@@ -243,7 +264,7 @@ export function installRefraction(root: HTMLElement): () => void {
     for (const element of [...assigned.keys()]) if (!found.has(element) || !element.isConnected) release(element)
     // 主题、透明度或模糊程度变化时，已有的玻璃也按新的模糊与饱和度重建滤镜。
     // 新出现的玻璃（侧栏、助手）立刻配上透镜，弹出时和弹出后是同一块材质；只有尺寸变化的重建才等动画停下。
-    for (const element of found) if (all || !assigned.has(element)) assign(element)
+    assign(all ? found : [...found].filter(element => !assigned.has(element)))
     prune()
   }
   const schedule = () => { if (!disposed && !frame) frame = win.requestAnimationFrame(scan) }
@@ -264,6 +285,7 @@ export function installRefraction(root: HTMLElement): () => void {
     disposed = true
     if (frame) win.cancelAnimationFrame(frame)
     mutations.disconnect(); appearance.disconnect(); resize.disconnect()
+    stopMotion()
     for (const query of [transparency, contrast]) query.removeEventListener('change', scheduleAll)
     for (const element of [...assigned.keys()]) release(element)
     holder.remove(); filters.clear(); maps.clear()

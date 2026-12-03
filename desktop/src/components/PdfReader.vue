@@ -994,6 +994,8 @@ async function resume() {
   if (container.value && props.documentId) restoreCards(container.value, props.documentId)
   if (indexedText.size) emit('text', collectedText())
   if (cachedView?.scale != null && Math.abs(cachedView.scale - viewer.displayScale) > .000001) await renderZoom(cachedView.scale, true)
+  // 缓存页已经就位，等它先画出来，再按新栏宽适配和预取邻页。
+  await new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 80 }))
   if (!active || visible !== activation) return
   pendingPanelFit = props.sidebarFitEnabled && (readingWidth() < lastAvailableWidth - .5 || wantedScale !== null)
   await refreshLayout()

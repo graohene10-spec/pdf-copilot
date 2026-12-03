@@ -178,6 +178,7 @@ onBeforeUnmount(() => { alive = false; ++session; document.removeEventListener('
 .tour.mini .tour-view{border-radius:12px}
 .tour.mini .tour-cursor{width:11px;height:15px}
 .tour-tag{position:absolute;left:7px;bottom:7px;display:flex;align-items:center;gap:5px;height:22px;padding:0 9px 0 7px;border-radius:999px;background:color-mix(in srgb,var(--ink) 82%,transparent);color:var(--surface);font-size:11px;font-weight:600;pointer-events:none}
+:root[data-theme='dark'] .tour-tag{background:rgb(20 20 22 / .82);color:#ececee;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .12)}
 .tour-dismiss{position:absolute;right:6px;top:6px;display:grid;place-items:center;width:20px;height:20px;min-height:0;padding:0;border:0;border-radius:50%;background:color-mix(in srgb,var(--surface) 88%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent);color:var(--surface-ink,var(--ink));opacity:0;transition:opacity .15s}
 .tour.mini:hover .tour-dismiss,.tour-dismiss:focus-visible{opacity:1}
 :root[data-style='sketch'] .tour.mini .tour-dialog{box-shadow:0 0 0 1.5px var(--pencil,#2e2d2a),3px 4px 0 color-mix(in srgb,var(--pencil,#2e2d2a) 18%,transparent)}
@@ -290,4 +291,6 @@ onBeforeUnmount(() => { alive = false; ++session; document.removeEventListener('
 :root[data-style='sketch'] .tour.full .tour-view{border-width:1.5px;border-radius:14px 18px 15px 19px / 18px 14px 19px 15px}
 :root[data-style='sketch'] .tour-caption{border-width:1.4px;border-radius:14px 18px 15px 17px;box-shadow:2px 3px 0 color-mix(in srgb,var(--pencil,#2e2d2a) 22%,transparent)}
 @media(max-width:860px){.tour-list{display:none}}
+/* 深色：主按钮不反成白块。 */
+:root[data-theme='dark'] .tour-all button.primary,:root[data-theme='dark'] .tour-confirm,:root[data-theme='dark'] .tour-confirm:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 16%,var(--surface));color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent),0 10px 26px -14px rgb(0 0 0 / .6)}
 </style>

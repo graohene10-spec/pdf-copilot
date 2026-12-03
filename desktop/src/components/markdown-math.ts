@@ -64,6 +64,15 @@ export function installMarkdownMath(md: MarkdownIt): void {
     state.line = nextLine
     return true
   }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] })
-  md.renderer.rules.math_inline = (tokens, index) => renderFormula(tokens[index].content, Boolean(tokens[index].meta?.display))
-  md.renderer.rules.math_block = (tokens, index) => `<div class="markdown-math" data-source-line="${(tokens[index].map?.[0] || 0) + 1}">${renderFormula(tokens[index].content, true)}</div>\n`
+  // 同一次排版里，相同公式只生成一份 KaTeX 标记。
+  function formula(source: string, display: boolean, env: { formulas?: Map<string, string> }) {
+    const cache = env.formulas ??= new Map(), key = (display ? 'D' : 'I') + source
+    const previous = cache.get(key)
+    if (previous !== undefined) return previous
+    const html = renderFormula(source, display)
+    cache.set(key, html)
+    return html
+  }
+  md.renderer.rules.math_inline = (tokens, index, _options, env) => formula(tokens[index].content, Boolean(tokens[index].meta?.display), env)
+  md.renderer.rules.math_block = (tokens, index, _options, env) => `<div class="markdown-math" data-source-line="${(tokens[index].map?.[0] || 0) + 1}">${formula(tokens[index].content, true, env)}</div>\n`
 }

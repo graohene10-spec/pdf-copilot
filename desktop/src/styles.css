@@ -1584,15 +1584,16 @@ kbd {
 
 .list .document-card:active { scale: .995; }
 
+/* 封面自己裁切：PDF 首页缩略图、扫光都只在这一小块里，不铺满整行。 */
 .list .document-cover {
-  position: static;
+  position: relative;
   flex: 0 0 36px;
   width: 36px;
   height: 42px;
   margin: 0;
   gap: 0;
   border-radius: 10px;
-  overflow: visible;
+  overflow: hidden;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
   background: color-mix(in srgb, var(--accent) 11%, var(--surface));
 }

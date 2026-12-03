@@ -255,4 +255,6 @@ defineExpose({ focus })
 /* 栏窄的时候：标题只留图标，按钮收紧；再窄语言可以横向滑动，右边的清空、关闭始终在。 */
 @container tp (max-width:360px){.tp-title span{display:none}.tp-targets button{padding:0 6px}.tp-header{padding-left:10px}}
 @media(prefers-reduced-motion:reduce){.tp-card,.tp-dot{animation:none}}
+/* 深色：墨色按钮不反成白块。 */
+:root[data-theme='dark'] .tp-keys button,:root[data-theme='dark'] .tp-send{background:color-mix(in srgb,var(--surface-ink) 18%,var(--surface));color:var(--surface-ink)}
 </style>

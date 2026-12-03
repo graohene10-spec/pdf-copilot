@@ -47,8 +47,13 @@ markdown.renderer.rules.link_open = (tokens, index, options, env, self) => {
 markdown.renderer.rules.table_open = () => '<div class="answer-table"><table>'
 markdown.renderer.rules.table_close = () => '</table></div>'
 
-export function renderMarkdown(source: string): string {
-  return markdown.render(String(source || ''))
+const finishedAnswers = new WeakMap<object, { source: string; html: string }>()
+export function renderMarkdown(source: string, message?: object): string {
+  const cached = message && finishedAnswers.get(message)
+  if (cached && cached.source === source) return cached.html
+  const html = markdown.render(String(source || ''))
+  if (message) finishedAnswers.set(message, { source, html })
+  return html
 }
 
 let mermaidModule: Promise<any> | undefined

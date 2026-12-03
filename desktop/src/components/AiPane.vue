@@ -503,13 +503,13 @@ function renderAnswer(element: HTMLElement, message: Message) {
   const unfolded = [...element.querySelectorAll('details')].map(item => item.open)
   // 总结对话：文档正文在草稿面板里，这里只留一枚小牌子。
   // 学习对话还在写时，最后一行若是刚起头的围栏（``` 或 ```learn-q），先不画：不然会闪出一个空代码框。
-  element.innerHTML = renderMarkdown(state.value.summary ? summaryChat(message.content) : state.value.learning ? normalizeLearning(message.finishedAt ? message.content : message.content.replace(/(^|\n) {0,3}`{1,3}[\w-]*$/, '$1')) : message.content)
+  element.innerHTML = renderMarkdown(state.value.summary ? summaryChat(message.content) : state.value.learning ? normalizeLearning(message.finishedAt ? message.content : message.content.replace(/(^|\n) {0,3}`{1,3}[\w-]*$/, '$1')) : message.content, message.finishedAt ? message : undefined)
   // 读者让它调整大纲时，回答可能只有一张路线图：补一句，免得大纲收起时什么回应都看不到。
   if (state.value.learning && message.finishedAt && !element.textContent?.trim() && /```learn-plan/i.test(message.content)) element.textContent = '大纲已更新。'
   if (unfolded.includes(true)) element.querySelectorAll('details').forEach((item, index) => { if (unfolded[index]) item.open = true })
   // 模型有时引用前几轮回答里的来源，甚至写出不存在的编号：先在整场对话的来源里找，找不到就把编号去掉，绝不把 [S…] 原样留在正文里。
-  const sourceMap = new Map([...messages.value.flatMap(item => item.sources || []), ...message.sources].map(source => [source.sourceId, source]))
-  {
+  if (/[[【]\s*S[a-zA-Z0-9]+-/.test(element.textContent || '')) {
+    const sourceMap = new Map([...messages.value.flatMap(item => item.sources || []), ...message.sources].map(source => [source.sourceId, source]))
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), nodes: Node[] = []
     while (walker.nextNode()) if (!(walker.currentNode.parentElement?.closest('pre,code,.katex,button'))) nodes.push(walker.currentNode)
     for (const node of nodes) {
@@ -581,7 +581,7 @@ async function copy(text: string) {
 // ---- Scrolling and the question navigator ---------------------------------
 let renderFrame = 0
 function restoreScroll() { if (messageList.value) messageList.value.scrollTop = state.value.scrollTop }
-function rememberScroll() { if (messageList.value) state.value.scrollTop = messageList.value.scrollTop; updateThumb() }
+function rememberScroll() { if (messageList.value) state.value.scrollTop = messageList.value.scrollTop }
 function nearBottom() { const list = messageList.value; return !list || list.scrollHeight - list.scrollTop - list.clientHeight < 80 }
 let follow = true
 function scroll() { void nextTick(() => { if (messageList.value && follow) messageList.value.scrollTop = messageList.value.scrollHeight; updateRail() }) }
@@ -601,7 +601,7 @@ function grabHeader(event: PointerEvent) {
 }
 function onScroll() {
   if (scrollFrame) return
-  scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; follow = nearBottom(); rememberScroll() })
+  scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; follow = nearBottom(); rememberScroll(); updateThumb() })
 }
 type Mark = { id: string; top: number; text: string; answer: string; current: boolean; pinned: boolean }
 const marks = ref<Mark[]>([])
@@ -1199,10 +1199,10 @@ onMounted(() => {
     setTimeout(() => revealRest(() => void nextTick(place)), 260)
   })
   // 输入框变高（多行、贴图）时消息区变矮：把滚动位置补上，原来看到的最后一行不被挡住。
-  let listHeight = messageList.value?.clientHeight || 0
-  observer = new ResizeObserver(() => {
+  let listHeight = 0
+  observer = new ResizeObserver(([entry]) => {
     const list = messageList.value
-    if (list) { const now = list.clientHeight; if (listHeight && now < listHeight) list.scrollTop += listHeight - now; listHeight = now }
+    if (list) { const now = entry.borderBoxSize[0].blockSize; if (listHeight && now < listHeight) list.scrollTop += listHeight - now; listHeight = now }
     updateRail()
   })
   if (messageList.value) observer.observe(messageList.value)

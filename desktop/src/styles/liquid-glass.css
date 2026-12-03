@@ -26,8 +26,8 @@
 }
 
 /* 实色玻璃、关闭折射或高对比度时立刻撤掉透镜（运行时随后再清理掉滤镜），不必等下一帧。
-   图片底板上身后内容正在滚动或流式输出时（data-glass-motion，见 glass-motion.ts）也临时撤掉，模糊照旧。 */
-:root:is([data-glass='solid'], [data-refraction='off'], [data-contrast='high'], [data-glass-motion]) * {
+   身后内容正在滚动或流式输出时的临时撤透镜由 refraction.ts 逐块处理（见 glass-motion.ts），不在这里整页重算。 */
+:root:is([data-glass='solid'], [data-refraction='off'], [data-contrast='high']) * {
   --refraction: initial !important;
 }
 
