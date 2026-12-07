@@ -1937,14 +1937,30 @@ function indexText(id: string, text: string) {
   indexTimers.set(id, setTimeout(() => { indexTimers.delete(id); void library.index(id, text.slice(0, 2000000)).catch(error => notify(`正文搜索更新失败：${reason(error)}`)) }, 1200))
 }
 function clearSelection() { dismissCaptureQuick(); selection.value = undefined; selectionAction.value = undefined; if (currentTab.value) currentTab.value.selection = undefined; window.getSelection()?.removeAllRanges(); reader.value?.clearSelection?.() }
+/** 清掉某一栏自己的选区或截图（阅读助手里换掉、留住、删掉截图时）。并排时那一栏不一定是焦点：只动它自己，不碰焦点那一栏。 */
+function clearPaneSelection(id: string) {
+  if (active.value?.id === id) { clearSelection(); return }
+  const tab = tabs.value.find(tab => tab.doc.id === id)
+  if (!tab) return
+  tab.selection = undefined
+  readerInstances.get(id)?.clearSelection?.()
+}
 function consumeSelection(value: { documentId: string; selection: any }) {
   // 助手按原编号报告，选区可能来自同书的任一份。
   const tab = tabs.value.find(tab => (tab.doc.id === value.documentId || sourceId(tab.doc.id) === value.documentId) && toRaw(tab.selection) === toRaw(value.selection))
   if (!tab) return
+  if (active.value?.id !== tab.doc.id) { clearPaneSelection(tab.doc.id); return }
   tab.selection = undefined
-  if (active.value?.id === tab.doc.id && toRaw(selection.value) === toRaw(value.selection)) clearSelection()
+  if (toRaw(selection.value) === toRaw(value.selection)) clearSelection()
 }
-function jump(value: { page?: number; rect?: any; line?: number }) { if (active.value?.kind === 'markdown') reader.value?.goToPage?.(value.line || value.page || 1); else if (value.page) reader.value?.goToPage?.(value.page, value.rect) }
+/** 阅读助手里的引用、参考原文、大纲节点：跳的是助手所属那一栏（并排时不一定是焦点那栏），「跳转前」也记在那一栏上。
+ *  和点书签一样，焦点随之移到那一栏，紧接着按 Alt + ← 就回到这本书跳转前的地方。 */
+function jump(value: { page?: number; rect?: any; line?: number }, id = active.value?.id) {
+  if (!id) return
+  if (active.value?.id !== id && paneVisible(id)) focusPane(id)
+  const target = active.value?.id === id ? reader.value : readerInstances.get(id)
+  if (tabDoc(id)?.kind === 'markdown') target?.goToPage?.(value.line || value.page || 1); else if (value.page) target?.goToPage?.(value.page, value.rect, true)
+}
 async function addTag() {
   const value = tagInput.value.trim().slice(0, 40)
   const doc = detailsDoc.value
@@ -2526,7 +2542,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
             <section v-for="id in (multiPanel ? paneIds.filter(id => !readerCache.some(entry => entry.id === id)) : [])" :key="`pending:${id}`" class="reader-pane pending" :style="{ order: panelOrder(`doc:${id}`) }"><div class="reader-overlay"><GeoLoader /><p>正在打开 {{ tabDoc(id)?.name }}…</p></div></section>
             <section v-for="panel in stageAi" :key="panel.key" class="ai-panel" :class="{ lifted: draggingPanel === panel.key, 'with-side': (panel.side || 0) > 0, 'side-animating': sideAnimating.has(panel.key) }" :style="{ order: panelOrder(panel.key), width: `${panel.width + (panel.side || 0)}px`, '--panel-width': `${panel.width + (panel.side || 0)}px` }" :data-panel-key="panel.key">
               <div class="panel-resizer" :data-edge="panelOrder(panel.key) === 0 && multiPanel ? 'right' : 'left'" role="separator" aria-orientation="vertical" aria-label="拖动调整阅读助手宽度" data-tip="拖动调整宽度，双击恢复" @pointerdown.stop="startWidthDrag($event, panel.key)" @pointermove="moveWidthDrag" @pointerup="endWidthDrag" @pointercancel="endWidthDrag" @dblclick="resetPanelWidth(panel)" />
-              <AiPane v-if="aiDocument(panel)" :ref="value => bindAi(panel.key, value)" data-glass-interactive="panel" :document="aiDocument(panel)!" :context="aiContext(panel)" :conversation-id="panel.conversation" :draggable="multiPanel" :get-outline="outlineOf" :draft-open="!!draft && draft.documentId === aiDocument(panel)!.id" @draft="value => toggleDraft(aiDocument(panel)!.id, value)" :send-shortcut="preferences.shortcuts.aiSend ? shortcut('aiSend') : ''" :consume-capture="consumeSelection" @settings="openSettings('ai')" @manage="managerOpen = true" @close="closeAiPanel(panel.key)" @jump="jump" @clear-selection="clearSelection" @conversation="id => setPanelConversation(panel.key, id)" @grab="startPanelDrag($event, panel.key)" :alternatives="aiAlternatives(panel)" :library="libraryIndex" @switch-document="id => switchAiDocument(panel, id)" @open-conversation="openConversationAt" @side="width => setPanelSide(panel.key, width)" @motion-start="paneResizeStart" @motion-end="paneResizeEnd" />
+              <AiPane v-if="aiDocument(panel)" :ref="value => bindAi(panel.key, value)" data-glass-interactive="panel" :document="aiDocument(panel)!" :context="aiContext(panel)" :conversation-id="panel.conversation" :draggable="multiPanel" :get-outline="outlineOf" :draft-open="!!draft && draft.documentId === aiDocument(panel)!.id" @draft="value => toggleDraft(aiDocument(panel)!.id, value)" :send-shortcut="preferences.shortcuts.aiSend ? shortcut('aiSend') : ''" :consume-capture="consumeSelection" @settings="openSettings('ai')" @manage="managerOpen = true" @close="closeAiPanel(panel.key)" @jump="value => jump(value, followedId(panel))" @clear-selection="clearPaneSelection(followedId(panel))" @conversation="id => setPanelConversation(panel.key, id)" @grab="startPanelDrag($event, panel.key)" :alternatives="aiAlternatives(panel)" :library="libraryIndex" @switch-document="id => switchAiDocument(panel, id)" @open-conversation="openConversationAt" @side="width => setPanelSide(panel.key, width)" @motion-start="paneResizeStart" @motion-end="paneResizeEnd" />
             </section>
             <SummaryDraft v-if="draft && paneIds.some(id => sourceId(id) === draft!.documentId)" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documents.find(item => item.id === draft!.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
           </TransitionGroup>
