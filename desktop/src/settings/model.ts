@@ -121,7 +121,7 @@ export interface AppPreferences {
   appearance: { theme: ThemePreference; style: UiStyle; sketchAnswerFont: string; manifold: ManifoldPreferences; libraryView: 'grid' | 'list'; glassTransparency: number; glassBlur: number; glassHighlight: number; glassRefraction: boolean; glassLegibility: GlassLegibility; glassCompensation: number; glassTint: GlassTint; backdrop: BackdropPreset; background: BackgroundImage | null; gallery: BackgroundImage[]; uiFont: string; readingFont: string; customFonts: CustomFont[] }
   pdf: { initialZoom: 'fit-width' | number; zoomStep: number; fitOnPanelOverflow: boolean; openAssistantOnCapture: boolean; quickAskOnCapture: boolean; pageLayout: 'single' | 'spread'; coverAlone: boolean }
   markdown: { fontSize: number; contentWidth: number }
-  assistant: { quickPrompts: QuickPrompts; captureQuestions: QuickPrompt[]; avatar: AssistantAvatar; greeting: AssistantGreeting; predictQuestions: boolean; predictLevel: PredictLevel; explainVisual: boolean; /** 对话到多少千 token 自动压缩。 */ compactK: number }
+  assistant: { quickPrompts: QuickPrompts; captureQuestions: QuickPrompt[]; avatar: AssistantAvatar; greeting: AssistantGreeting; predictQuestions: boolean; predictLevel: PredictLevel; explainVisual: boolean; /** 对话到多少千 token 自动压缩。 */ compactK: number; /** 读者已在「使用 Antigravity」的确认里选了继续使用：不再问。 */ antigravityAccepted: boolean }
   updates: UpdatePreferences
   shortcuts: Record<ShortcutAction, string>
 }
@@ -160,7 +160,7 @@ export const MAX_GALLERY = 6
 export function defaultPreferences(): AppPreferences {
   return { version: 3, appearance: { theme: 'system', style: 'sketch', sketchAnswerFont: 'mashanzheng', manifold: defaultManifold(), libraryView: 'grid', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] },
     pdf: { initialZoom: 'fit-width', zoomStep: 15, fitOnPanelOverflow: true, openAssistantOnCapture: true, quickAskOnCapture: true, pageLayout: 'single', coverAlone: false },
-    markdown: { fontSize: 17, contentWidth: 840 }, assistant: { quickPrompts: defaultQuickPrompts(), captureQuestions: defaultCaptureQuestions(), avatar: { kind: 'crab', image: null }, greeting: { style: 'mixed', custom: '' }, predictQuestions: true, predictLevel: 'deep', explainVisual: false, compactK: 200 }, updates: { autoCheck: true, prerelease: false }, shortcuts: { ...DEFAULT_SHORTCUTS } }
+    markdown: { fontSize: 17, contentWidth: 840 }, assistant: { quickPrompts: defaultQuickPrompts(), captureQuestions: defaultCaptureQuestions(), avatar: { kind: 'crab', image: null }, greeting: { style: 'mixed', custom: '' }, predictQuestions: true, predictLevel: 'deep', explainVisual: false, compactK: 200, antigravityAccepted: false }, updates: { autoCheck: true, prerelease: false }, shortcuts: { ...DEFAULT_SHORTCUTS } }
 }
 const modifierOrder = ['Ctrl', 'Alt', 'Shift', 'Meta']
 const aliases: Record<string, string> = { control: 'Ctrl', ctrl: 'Ctrl', alt: 'Alt', option: 'Alt', shift: 'Shift', meta: 'Meta', cmd: 'Meta', command: 'Meta' }
@@ -227,6 +227,7 @@ export function normalizePreferences(value: unknown, legacyTheme?: string | null
   // 快速解释默认就用可视化讲解（图解）。
   defaults.assistant.explainVisual = record(input.assistant).explainVisual === true
   defaults.assistant.predictLevel = PREDICT_LEVELS.some(item => item.id === record(input.assistant).predictLevel) ? record(input.assistant).predictLevel as PredictLevel : 'deep'
+  defaults.assistant.antigravityAccepted = record(input.assistant).antigravityAccepted === true
   const updates = record(input.updates)
   defaults.updates.autoCheck = typeof updates.autoCheck === 'boolean' ? updates.autoCheck : true
   defaults.updates.prerelease = updates.prerelease === true
@@ -324,6 +325,7 @@ export function preferenceErrors(value: AppPreferences): string[] {
   check('自动压缩大小', value.assistant?.compactK, 8, 400)
   if (!PREDICT_LEVELS.some(item => item.id === value.assistant?.predictLevel)) errors.push('猜你想问的问题水平无效。')
   if (typeof value.assistant?.explainVisual !== 'boolean') errors.push('快速解释选项无效。')
+  if (typeof value.assistant?.antigravityAccepted !== 'boolean') errors.push('Antigravity 确认选项无效。')
   if (value.pdf.initialZoom !== 'fit-width') check('PDF 初始缩放', value.pdf.initialZoom, 25, 400)
   check('缩放步长', value.pdf.zoomStep, 5, 50)
   check('Markdown 字号', value.markdown.fontSize, 13, 28)

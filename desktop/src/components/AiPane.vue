@@ -22,6 +22,9 @@ import { nudgeGlassMotion } from '../ui/glass-motion'
 import { vMarquee } from '../ui/marquee'
 import { loadAiSettings, predictSettings, saveModelChoice, supportsFast } from '../ai/settings.mjs'
 import { warmNative } from '../ai/native.mjs'
+import { ANTIGRAVITY_DISABLED, DEFAULT_APPEAL } from '../ai/antigravity-notice.mjs'
+import { confirmAntigravity, declinedAntigravity, needsAntigravityConsent } from '../ai/antigravity-consent'
+import { openAppealPage } from '../sdk/updater'
 import { useSettings } from '../settings'
 import { searchTalks } from '../ai/conversation-search'
 import AppIcon from './AppIcon.vue'
@@ -107,6 +110,9 @@ function whenSettled(done: () => void) {
 const prompt = computed({ get: () => state.value.draft, set: value => { state.value.draft = value } })
 const busy = computed(() => Boolean(state.value.request))
 const errorText = computed(() => state.value.error ? state.value.status : '')
+// 这个账号的 Antigravity 被停用了：错误后面跟一个「申诉」，在系统浏览器里打开 Google 的申诉页。
+const appealLink = computed(() => errorText.value === ANTIGRAVITY_DISABLED ? state.value.appeal || DEFAULT_APPEAL : '')
+function openAppeal() { void openAppealPage(appealLink.value).catch(() => {}) }
 // 只给读屏软件的进度播报；界面上用思考气泡与回答尾部表达同样的状态。
 const liveStatus = computed(() => {
   if (errorText.value) return errorText.value
@@ -971,7 +977,7 @@ function closeBtw() { btw.value?.controller.abort(); btw.value = null; btwReply.
 // 纸条上接着聊：点「接着聊」出一行输入框，回车发出；之前的问答一起带给模型。
 const btwReply = ref(false), btwDraft = ref(''), btwInput = ref<HTMLInputElement>(), btwBody = ref<HTMLElement>()
 function replyBtw() { btwReply.value = !btwReply.value; if (btwReply.value) void nextTick(() => btwInput.value?.focus()); else focusPrompt() }
-function sendBtwReply() { const text = btwDraft.value.trim(); if (!text || btw.value?.running) return; btwDraft.value = ''; void askBtw(text) }
+function sendBtwReply() { const text = btwDraft.value.trim(); if (!text || btw.value?.running) return; btwDraft.value = ''; void askBtw(text).then(sent => { if (!sent && btw.value && !btwDraft.value) btwDraft.value = text }) }
 // 把纸条上聊的搬走：另起一段主对话、接到当前对话后面，或放进附属对话。
 function adoptBtw(target: 'new' | 'append' | 'side') {
   const turns = btwDone.value
@@ -983,7 +989,9 @@ function adoptBtw(target: 'new' | 'append' | 'side') {
   else if (target === 'side') openSide()
   else { follow = true; scheduleScroll(); focusPrompt() }
 }
-async function askBtw(question: string) {
+/** 返回问出去没有：第一次用 Antigravity 前的确认框里点了取消，就什么都不加、纸条也不打开。 */
+async function askBtw(question: string): Promise<boolean> {
+  if (needsAntigravityConsent(loadAiSettings().provider) && !(await confirmAntigravity())) return false
   if (!btw.value) btw.value = { turns: [], running: false, error: '', controller: new AbortController() }
   const current = btw.value!
   if (current.running) current.controller.abort()
@@ -1005,8 +1013,9 @@ async function askBtw(question: string) {
       earlier && `[这张纸条上已经聊过的]\n${earlier}`,
       `问题：${question}`,
     ].filter(Boolean).join('\n\n') }], onDelta: (_delta, all) => { if (btw.value === current && current.controller === controller) turn.answer = all } })
-  } catch (error: any) { if (btw.value === current && !controller.signal.aborted) current.error = error?.message || String(error) }
+  } catch (error: any) { if (btw.value === current && !controller.signal.aborted && !declinedAntigravity(error)) current.error = error?.message || String(error) }
   finally { if (btw.value === current && current.controller === controller) { current.running = false; turn.finishedAt = Date.now() } }
+  return true
 }
 // /btw 等第一个字时，也像主对话一样走动星标、计时和 Thinking… 动词。
 let btwTicker: ReturnType<typeof setInterval> | undefined
@@ -1033,7 +1042,8 @@ async function runCommand(name: string, args: string) {
   if (name === 'btw') {
     if (!args) { attachNote('在 /btw 后面写上要顺便问的问题。'); prompt.value = '/btw '; return }
     // 纸条开着时再 /btw 是接着聊；想另起话头先关掉纸条。
-    await askBtw(args)
+    // 确认框里点了取消：把命令放回输入框，和主对话取消时留着草稿一样。
+    if (!(await askBtw(args)) && !prompt.value) prompt.value = `/btw ${args}`
   }
 }
 // ---- 学习模式 ----
@@ -1357,7 +1367,7 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
           </template>
         </article>
         <p v-if="compressing" class="thinking live compressing-line"><span class="thinking-star" aria-hidden="true">{{ spinnerFor(state.id)[Math.floor(now / 120) % spinnerFor(state.id).length] }}</span><span class="thinking-label">正在压缩对话…</span><button type="button" class="meta-button" aria-label="取消压缩" data-tip="取消" @click="compressing?.abort()"><AppIcon name="close" :size="12" /></button></p>
-        <p v-if="errorText" class="ai-error">{{ errorText }}</p>
+        <p v-if="errorText" class="ai-error">{{ errorText }}<a v-if="appealLink" class="ai-error-link" :href="appealLink" target="_blank" rel="noopener noreferrer" @click.prevent="openAppeal">申诉</a></p>
         <p class="ai-status" role="status" aria-live="polite">{{ liveStatus }}</p>
       </div>
       <div v-show="thumb.visible" class="scroll-rail" :class="{ marked: marks.length }" aria-label="问题导航" @pointerdown="railDown" @pointermove="railMove" @pointerup="railUp" @pointercancel="railUp">
@@ -1824,6 +1834,8 @@ button:disabled{opacity:.4;cursor:default}
 .meta-flag.error{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
 .ai-status{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .ai-error{margin:0 0 12px;padding:9px 12px;border-radius:var(--r-md);background:color-mix(in srgb,var(--danger) 12%,transparent);border:1px solid color-mix(in srgb,var(--danger) 25%,transparent);font-size:12px;line-height:1.6;color:var(--danger);overflow-wrap:anywhere}
+.ai-error-link{margin-left:6px;color:inherit;font-weight:650;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.ai-error-link:hover{text-decoration-thickness:2px}
 /* 输入栏：一片薄玻璃，只用细边与内高光与底板分开，没有厚重投影。 */
 .ai-composer{flex-shrink:0;padding:6px 10px 10px;container:composer / inline-size}
 /* 消息一直显示到输入框的边线：消息区伸到输入框外圈留白的下面，留白本身是透明的。 */

@@ -71,12 +71,17 @@ function aiVia() { const settings: any = translationSettings(loadAiSettings()); 
 export async function translate(text: string, target = translator.target, fresh = false, options: { quiet?: boolean; onItem?: (item: Translation) => void; /** 选区的截图：公式以图为准（只有 AI 翻译用得上）。 */ image?: string } = {}): Promise<void> {
   const source = tidySource(text).slice(0, 8000)
   if (!source) return
-  if (!options.quiet) translator.open = true
   const engine = translator.engine
   const via = engine === 'ai' ? aiVia() : undefined
   const resolved = resolveTarget(source, target)
   // 同一段文字、同一种语言、同一套服务刚翻过：直接用上次的译文，不再等一次模型。
   const earlier = fresh ? undefined : [...translator.items].reverse().find(old => old.status === 'done' && Boolean(old.result) && !old.fallback && old.source === source && old.target === resolved && old.engine === engine && old.via === via)
+  // 第一次用 Antigravity 翻译前先问（见 antigravity-consent）；取消就当没点过：不打开翻译栏，不添卡片，浮窗也不出。
+  if (!earlier && engine === 'ai' && (translationSettings(loadAiSettings()) as any).provider === 'antigravity') {
+    const { antigravityAllowed } = await import('./antigravity-consent')
+    if (!(await antigravityAllowed(true))) return
+  }
+  if (!options.quiet) translator.open = true
   const item = reactive<Translation>({ id: crypto.randomUUID(), source, result: earlier?.result || '', target: resolved, engine, status: earlier ? 'done' : 'running', at: Date.now(), via, ...(earlier ? { cached: true } : {}) })
   translator.items.push(item)
   options.onItem?.(item)

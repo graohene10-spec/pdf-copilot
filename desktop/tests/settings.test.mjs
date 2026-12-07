@@ -356,3 +356,15 @@ test('unknown font choices fall back to the system and interface fonts', () => {
   assert.equal(preferences.appearance.readingFont, 'wenkai')
   assert.ok(preferenceErrors({ ...preferences, appearance: { ...preferences.appearance, readingFont: 'nope' } }).includes('请选择有效阅读字体。'))
 })
+test('Antigravity risk acceptance defaults to not accepted, survives reloading, and only a real true counts', () => {
+  assert.equal(defaultPreferences().assistant.antigravityAccepted, false)
+  // Older saved preferences (no such field) have not accepted yet: they are asked before their first Antigravity question.
+  const older = defaultPreferences(); delete older.assistant.antigravityAccepted
+  assert.equal(normalizePreferences(older).assistant.antigravityAccepted, false)
+  assert.equal(normalizePreferences({}).assistant.antigravityAccepted, false)
+  const accepted = defaultPreferences(); accepted.assistant.antigravityAccepted = true
+  assert.deepEqual(preferenceErrors(accepted), [])
+  assert.equal(normalizePreferences(JSON.parse(JSON.stringify(accepted))).assistant.antigravityAccepted, true)
+  for (const damaged of ['true', 1, null, {}]) assert.equal(normalizePreferences({ assistant: { antigravityAccepted: damaged } }).assistant.antigravityAccepted, false)
+  assert.ok(preferenceErrors({ ...accepted, assistant: { ...accepted.assistant, antigravityAccepted: 'yes' } }).includes('Antigravity 确认选项无效。'))
+})

@@ -14,6 +14,7 @@ namespace PdfCopilot {
                 Console.WriteLine("{\"decision\":\"deny\",\"reason\":\"This reader allows no tools. Answer from the text you were given.\"}"); return 0;
             }
             if (args.Length > 0 && args[0] == "--fake-app-server") return ProtocolFixture.Run(args.Length > 1 ? args[1] : "normal");
+            if (args.Length == 2 && args[0] == "--fake-agy") return AgyFixture.Run(args[1]);
             if (args.Length > 0 && args[0] == "--self-test") return SelfTest();
             try {
                 string testMode = null, codexPath = null;
@@ -38,7 +39,8 @@ namespace PdfCopilot {
                 }
                 var frames = new NativeFrames(Console.OpenStandardInput(), Console.OpenStandardOutput());
                 using (var client = new CodexClient(codexPath, frames, testMode))
-                using (var agy = new AntigravityClient(Json.Text(config, "antigravityPath"), frames)) {
+                // Under --test-server agy-<mode> the Antigravity side talks to AgyFixture in place of agy.
+                using (var agy = new AntigravityClient(Json.Text(config, "antigravityPath"), frames, testMode != null && testMode.StartsWith("agy-", StringComparison.Ordinal) ? testMode.Substring(4) : null)) {
                     if (verifyIsolation) {
                         client.VerifyIsolation(verifyDocumentTools); Console.WriteLine("Codex ephemeral/read-only/no-environment" + (verifyDocumentTools ? "/PDF-tools" : "") + " handshake passed; no inference was started."); return 0;
                     }
@@ -221,6 +223,9 @@ namespace PdfCopilot {
                 foreach (object bad in new object[] { null, "x", new object[0] }) { chat["session"] = bad; MustReject(chat); }
                 foreach (string key in new[] { "fast", "tier", "quickExplain", "pdfLimits" })
                     MustReject(Json.Obj("id", "test", "type", "chat", "engine", "antigravity", "pdfTools", key == "pdfLimits", "text", "test", key, key == "pdfLimits" ? (object)Json.Obj() : key == "tier" ? (object)"" : false));
+                if (AccountNotice.Appeal(AgyFixture.Notice) != "https://antigravity.google.com/appeal" || AccountNotice.Appeal("It has been disabled in this account.") != null || AccountNotice.Appeal("See https://antigravity.google.com/appeal") != null) throw new Exception();
+                foreach (string opening in new[] { "", "\n", "\n\u26a0 ", "\n\u26a0\ufe0f This serv", "this service has been disabled in this account for" }) if (!AccountNotice.MayBe(opening)) throw new Exception();
+                foreach (string opening in new[] { "\u4f60\u597d", "This is", "1. This service", "**This answer**" }) if (AccountNotice.MayBe(opening)) throw new Exception();
                 if (!CodexVersion.IsCompatible("codex-cli 0.159.2-alpha.1+build.7") || !CodexVersion.IsCompatible("codex-cli 0.160.0+windows.1") || CodexVersion.IsCompatible("codex-cli 0.149.1") || CodexVersion.IsCompatible("codex-cli unknown")) throw new Exception();
                 Console.WriteLine("PDF Copilot native helper self-test passed."); return 0;
             } catch { Console.Error.WriteLine("PDF Copilot native helper self-test failed."); return 3; }

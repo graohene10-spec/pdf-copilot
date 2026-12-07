@@ -79,6 +79,8 @@ export async function predictQuestion(context: PredictContext, signal: AbortSign
   const own = settings.predict.share === 'own'
   // 跟着阅读助手、而它用的是 Antigravity：不预判（见 predictSettings）。
   if (!own && settings.provider === 'antigravity') return ''
+  // 自己选了 Antigravity、而读者还没确认过它的风险：预判是后台自己发的，不弹确认框，先不预判。
+  if (settings.provider === 'antigravity') { const { antigravityAllowed } = await import('./antigravity-consent'); if (!(await antigravityAllowed(false))) return '' }
   const apiKey = isNative(settings.provider) ? '' : await loadApiKey(settings.provider)
   if (!isNative(settings.provider) && !apiKey) return ''
   signal.throwIfAborted()

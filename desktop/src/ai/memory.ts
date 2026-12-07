@@ -101,13 +101,13 @@ export function parseRevision(text: string, count: number): { id: number; text: 
   } catch { return null }
 }
 /** 让助手按一句话改记忆。only 给了就只改这本书的。返回改了、删了几条。 */
-export async function reviseMemory(instruction: string, signal: AbortSignal, only?: string) {
+export async function reviseMemory(instruction: string, signal: AbortSignal, only?: string, background = false) {
   await loaded
   const rows: { n: number; id: string; index: number; book: string; text: string }[] = []
   for (const [id, entry] of Object.entries(memory.entries).sort(([, a], [, b]) => b.at - a.at)) if (!only || entry.documentId === only) entry.items.forEach((text, index) => rows.push({ n: rows.length + 1, id, index, book: entry.documentTitle || '已移除的文档', text }))
   if (!rows.length) throw new Error('还没有记忆可以改。')
   const { complete } = await import('./complete')
-  const result = parseRevision(await complete({ kind: 'memory', signal, messages: [{ role: 'user', content: revisePrompt(instruction.slice(0, 500), rows) }] }), rows.length)
+  const result = parseRevision(await complete({ kind: 'memory', signal, background, messages: [{ role: 'user', content: revisePrompt(instruction.slice(0, 500), rows) }] }), rows.length)
   if (!result) throw new Error('助手没有按格式回话，记忆没有动。再试一次，或者换个说法。')
   // 每段对话的条目按助手给的先后重排；没出现的就是删掉了。
   const next = new Map<string, string[]>()
@@ -192,7 +192,7 @@ export async function consolidate(documentId: string, force = false) {
   merging.add(documentId)
   const controller = new AbortController(), limit = window.setTimeout(() => controller.abort(), 90000)
   try {
-    await reviseMemory('把说同一件事的几条合并成一条，说法有出入的以最新的为准（列表里越靠前越新）；类别不同或彼此无关的条目原样保留，不要为了少而硬并。', controller.signal, documentId)
+    await reviseMemory('把说同一件事的几条合并成一条，说法有出入的以最新的为准（列表里越靠前越新）；类别不同或彼此无关的条目原样保留，不要为了少而硬并。', controller.signal, documentId, true)
     stamps[documentId] = Date.now()
     try { localStorage.setItem(MERGE_KEY, JSON.stringify(stamps)) } catch { /* 下次再合并一遍也无妨 */ }
   } catch { /* 没合并成：下次整理时再试 */ }
@@ -217,7 +217,7 @@ export async function memorize(conversation: { id: string; title: string; docume
     const transcript = fresh.map(turn => `${turn.role === 'user' ? '读者' : '助手'}：${turn.content.slice(0, turn.role === 'user' ? 1500 : 500)}`).join('\n\n').slice(-30000)
     const { complete } = await import('./complete')
     const elsewhere = Object.entries(memory.entries).filter(([id, entry]) => id !== conversation.id && entry.documentId === conversation.documentId).flatMap(([, entry]) => entry.items).slice(0, 60)
-    const items = parseMemory(await complete({ kind: 'memory', fast: true, signal: controller.signal, messages: [{ role: 'user', content: memoryPrompt(documentTitle, transcript, current?.items || [], elsewhere) }] }))
+    const items = parseMemory(await complete({ kind: 'memory', fast: true, background: true, signal: controller.signal, messages: [{ role: 'user', content: memoryPrompt(documentTitle, transcript, current?.items || [], elsewhere) }] }))
     const kept = items.length ? items : current?.items || []
     // 整理要等模型回话，这期间读者可能改了设置：按现在的来。
     const mode = memoryMode(conversation)

@@ -139,7 +139,8 @@ function startResize(event: PointerEvent, edge: 'e' | 's' | 'se') {
   handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end)
 }
 // 中键是「解释」：不当作点了外面。
-function outside(event: Event) { if (props.card.pinned || (event as PointerEvent).button === 1) return; if (!box.value?.contains(event.target as Node)) emit('close') }
+// 点在「使用 Antigravity」确认框上不算点到卡片外面：在卡片上换讲法时会先弹它，答完卡片还得在。
+function outside(event: Event) { if (props.card.pinned || (event as PointerEvent).button === 1 || (event.target as Element | null)?.closest?.('[data-antigravity-consent]')) return; if (!box.value?.contains(event.target as Node)) emit('close') }
 // 别处已经用掉的 Esc（例如收起标题里的提问框）不再顺带关掉卡片。
 function key(event: KeyboardEvent) { if (event.key === 'Escape' && !event.defaultPrevented && !props.card.pinned) emit('close') }
 onMounted(() => {

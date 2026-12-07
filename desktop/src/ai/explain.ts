@@ -5,7 +5,8 @@
 import { createApp, reactive, ref, shallowReactive, watch, type App } from 'vue'
 import { looksMathy, selectionImage } from '../reader/selection-image'
 import { IMAGE_NOTE } from './translate'
-import { complete } from './complete'
+import { complete, completeNeedsConsent } from './complete'
+import { confirmAntigravity } from './antigravity-consent'
 import { UI_INSTRUCTIONS } from './intelligent-ui'
 import { library } from '../sdk'
 import { useSettings } from '../settings'
@@ -58,9 +59,17 @@ export function startExplain(term: string, context: string, mode: ExplainMode = 
   run(item)
   return item
 }
-export function rerunExplain(item: Explain, mode: Exclude<ExplainMode, 'ask'>) { const previous = item.text; item.mode = mode; item.question = undefined; run(item, previous) }
+/**
+ * 这种讲法要用 Antigravity、而读者还没确认过：先弹确认框，确认了再做；取消就什么都不做（不建卡片，已有的卡片原样不动）。
+ * 不用 Antigravity 或早已确认过的，照旧马上做。
+ */
+function withConsent(mode: ExplainMode, go: () => void) {
+  if (!completeNeedsConsent({ kind: 'explain', visual: mode === 'visual', ask: mode === 'ask' })) return go()
+  void confirmAntigravity().then(ok => { if (ok) go() })
+}
+export function rerunExplain(item: Explain, mode: Exclude<ExplainMode, 'ask'>) { withConsent(mode, () => { const previous = item.text; item.mode = mode; item.question = undefined; run(item, previous) }) }
 /** 双击卡片标题问的一句话：回答写在同一张卡片上。 */
-export function askExplain(item: Explain, question: string) { const previous = item.text; item.mode = 'ask'; item.question = question.trim().slice(0, 400); run(item, previous) }
+export function askExplain(item: Explain, question: string) { withConsent('ask', () => { const previous = item.text; item.mode = 'ask'; item.question = question.trim().slice(0, 400); run(item, previous) }) }
 export function stopExplain(item: Explain) { controllers.get(item.id)?.abort(); controllers.delete(item.id); if (item.status === 'running') { item.status = 'error'; item.error = '已停止' } }
 
 const squeeze = (text: string) => text.replace(/\s+/g, ' ').trim()
@@ -231,9 +240,12 @@ export function restoreNotes(paper: HTMLElement, doc: string) {
 
 export function runExplain(target: ExplainTarget, x: number, y: number, from?: string, visual = false) {
   // Shift + 中键，或设置里打开了「默认用可视化讲解」：直接出图。
-  const item = startExplain(target.term, target.context, visual || useSettings().preferences.value.assistant.explainVisual ? 'visual' : 'plain', target.image)
-  if (target.block?.isConnected) { insertNote(target.block, item, false); return }
-  closeLooseCards()
-  explainCards.push(reactive({ id: item.id, item, x, y, pinned: false, follow: 'page', anchor: target.anchor, doc: target.doc, page: target.page, from }) as ExplainCardState)
+  const mode = visual || useSettings().preferences.value.assistant.explainVisual ? 'visual' : 'plain'
+  withConsent(mode, () => {
+    const item = startExplain(target.term, target.context, mode, target.image)
+    if (target.block?.isConnected) { insertNote(target.block, item, false); return }
+    closeLooseCards()
+    explainCards.push(reactive({ id: item.id, item, x, y, pinned: false, follow: 'page', anchor: target.anchor, doc: target.doc, page: target.page, from }) as ExplainCardState)
+  })
 }
 

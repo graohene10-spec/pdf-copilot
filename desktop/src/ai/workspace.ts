@@ -4,6 +4,7 @@ import { RequestScheduler } from './request-scheduler.mjs'
 import { library } from '../sdk'
 import { recordUsage } from './usage'
 import { isNative } from './native-models'
+import { confirmAntigravity, declinedAntigravity, needsAntigravityConsent } from './antigravity-consent'
 import { limitFor, compactionPrompt, estimateTokens, fullness, handoff, liveTokens, splitForCompaction } from './compaction'
 export { estimateTokens }
 import { SUMMARY_READING, summaryDraft, summaryInstructions, summaryContinues, lastSummaryOptions, readSwitches, MAX_SUMMARY_ROUNDS, type SummaryState, type SummaryOptions } from './summary'
@@ -40,6 +41,8 @@ type Request = { controller: AbortController; phase: string }
 export type ChatState = {
   id: string; documentId: string; title: string; createdAt: number; updatedAt: number
   messages: Message[]; draft: string; status: string; error: boolean; includeDocument: boolean; includeSelection: boolean; request: Request | null; scrollTop: number
+  /** 出错时一起给出的申诉链接（这个账号的 Antigravity 被 Google 停用了）。不保存。 */
+  appeal?: string
   /** A branch remembers where it split off. */
   branchOf?: { conversationId: string; title: string }
   /** 侧边对话：挂在一段主对话旁边，不出现在对话记录里，跟主对话一起保存、一起删除。 */
@@ -609,6 +612,8 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
   const state = chatState(descriptor.id, sendOptions.conversationId), question = (explicitQuestion ?? state.draft).trim()
   if (!question || state.request) return
   if (question.length > 16000) { state.status = '请将单次问题缩短至 16000 字以内。'; state.error = true; return }
+  // 老版本里就选好了 Antigravity、还没确认过：第一次提问前先确认。取消就不发，输入框里的字原样留着。
+  if (needsAntigravityConsent((loadAiSettings() as any).provider) && (!(await confirmAntigravity()) || state.request)) return
   // Capture all user choices before the first await. No callback reads a
   // subsequently selected tab, page, selection or model configuration.
   const settings: any = loadAiSettings()
@@ -752,9 +757,13 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
     }
   } catch (error: any) {
     if (answer) { answer.failed = true; answer.stopped = signal.aborted }
+    // 账号的 Antigravity 被停用：发来的是停用通知，不是回答，一个字也不留（对话记录、重新生成都带不上它）。
+    const disabled = error?.code === 'ANTIGRAVITY_DISABLED'
+    if (answer && disabled) answer.content = ''
     if (state.request === request && entry.list.includes(state)) {
       state.error = !signal.aborted
       state.status = signal.aborted ? '' : error?.message || String(error)
+      state.appeal = disabled && !signal.aborted ? error.appeal : undefined
     }
   } finally {
     if (answer) {
@@ -816,7 +825,7 @@ export async function compressConversation(descriptor: { id: string; title: stri
   const controller = new AbortController(); compacting.set(conversationId, controller)
   try {
     const { complete } = await import('./complete')
-    const summary = await complete({ kind: 'compress', signal: controller.signal, messages: [{ role: 'user', content: compactionPrompt(descriptor.title, old, instructions) }] })
+    const summary = await complete({ kind: 'compress', background: !manual, signal: controller.signal, messages: [{ role: 'user', content: compactionPrompt(descriptor.title, old, instructions) }] })
     controller.signal.throwIfAborted()
     if (!summary.trim()) throw new Error('没有得到摘要，请稍后再试。')
     for (const message of old) message.compressed = true
@@ -827,6 +836,7 @@ export async function compressConversation(descriptor: { id: string; title: stri
     while (state.messages.length > MAX_MESSAGES && state.messages[0]!.compressed) state.messages.shift()
     schedulePersist(descriptor.id)
   } catch (error) {
-    if (manual && !controller.signal.aborted) throw error
+    // 第一次用 Antigravity 前的确认框里点了取消：什么都没发，也不提示。
+    if (manual && !controller.signal.aborted && !declinedAntigravity(error)) throw error
   } finally { compacting.delete(conversationId) }
 }

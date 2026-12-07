@@ -12,6 +12,7 @@ import { hintLearned, offerSpaced } from '../ui/hints'
 import { library } from '../sdk'
 import { booksReady, conversationBooks, conversationBundle, conversations, deleteConversation, forgetBook, loadConversations, forkPoint, organizeBacklog, organizing, moveConversation, rememberBook, revealTarget, renameConversation, restoreConversations, setConversationMemory, type ChatState } from '../ai/workspace'
 import { editItem, forgetItem, moveItem, replaceMemory, reviseMemory, snapshotMemory, memory, memoryMode, memoryReady, restoreMemory, type MemoryMode } from '../ai/memory'
+import { declinedAntigravity } from '../ai/antigravity-consent'
 
 type Book = { id: string; title: string; kind: string }
 type Root = Book & { gone: boolean; list: ChatState[] }
@@ -458,7 +459,11 @@ async function askMemory() {
     memAsk.value = ''
     if (changed || removed) { record(`修改记忆（改写 ${changed} 条，删除 ${removed} 条）`, () => replaceMemory(before)); noteMemory(`已改写 ${changed} 条，删除 ${removed} 条`, { undo: true }) }
     else noteMemory('没有需要改的记忆')
-  } catch (error: any) { if (memRequest?.signal.aborted) noteMemory('已停止，记忆未改动'); else noteMemory(error?.message || String(error), { bad: true }) }
+  } catch (error: any) {
+    if (memRequest?.signal.aborted) noteMemory('已停止，记忆未改动')
+    // 第一次用 Antigravity 前的确认框里点了取消：什么都没发，输入框里的话留着，不提示。
+    else if (!declinedAntigravity(error)) noteMemory(error?.message || String(error), { bad: true })
+  }
   finally { memBusy.value = false; memRequest = undefined }
 }
 function stopMemory() { memRequest?.abort() }

@@ -383,11 +383,20 @@ fn is_page_under(url: &Url, prefix: &str) -> bool {
 
 fn is_release_page(url: &Url) -> bool { is_page_under(url, RELEASE_PAGES) }
 
+/// Google's appeal page for an account whose Antigravity was disabled. The assistant links it
+/// when the Antigravity CLI reports such an account.
+fn is_appeal_page(url: &Url) -> bool {
+    url.scheme() == "https" && url.port().is_none() && url.username().is_empty() && url.password().is_none()
+        && url.host_str() == Some("antigravity.google.com") && url.query().is_none() && url.fragment().is_none()
+        && (url.path() == "/appeal" || url.path().starts_with("/appeal/"))
+}
+
 /// Opens a page of this repository (release page, or a document linked from
-/// the release notes) in the default browser. Nothing else can be opened.
+/// the release notes), or the Antigravity appeal page, in the default browser.
+/// Nothing else can be opened.
 pub fn open_page(address: &str) -> Result<()> {
     let refused = || "只能打开开智在 GitHub 上的页面".to_string();
-    let url = Url::parse(address).ok().filter(|url| address.len() <= 2048 && is_page_under(url, REPO_PAGES)).ok_or_else(refused)?;
+    let url = Url::parse(address).ok().filter(|url| address.len() <= 2048 && (is_page_under(url, REPO_PAGES) || is_appeal_page(url))).ok_or_else(refused)?;
     let url = url.as_str();
     if url.chars().any(|c| c.is_control() || matches!(c, '"' | '^' | '%' | ' ')) { return Err(refused()); }
     #[cfg(windows)] let mut command = std::process::Command::new("explorer.exe");
@@ -722,6 +731,12 @@ mod tests {
         assert!(!is_release_page(&Url::parse("https://github.com/graohene10-spec/pdf-copilot-evil/releases").unwrap()));
         assert!(!is_release_page(&Url::parse("https://github.com/graohene10-spec/pdf-copilot/releasesx").unwrap()));
         assert!(is_page_under(&Url::parse("https://github.com/graohene10-spec/pdf-copilot/blob/desktop-v0.2.2/desktop/README.md").unwrap(), REPO_PAGES));
+        assert!(is_appeal_page(&Url::parse("https://antigravity.google.com/appeal").unwrap()));
+        assert!(is_appeal_page(&Url::parse("https://antigravity.google.com/appeal/abc").unwrap()));
+        for url in ["http://antigravity.google.com/appeal", "https://antigravity.google.com/appealx", "https://antigravity.google.com/", "https://antigravity.google.com:8443/appeal", "https://antigravity.google.com.evil/appeal", "https://user@antigravity.google.com/appeal", "https://antigravity.google.com/appeal?x=1", "https://antigravity.google.com/appeal#x"] {
+            assert!(!is_appeal_page(&Url::parse(url).unwrap()), "{url}");
+            assert!(open_page(url).is_err(), "{url}");
+        }
         for url in ["file:///C:/Windows/System32/calc.exe", "https://github.com/graohene10-spec/pdf-copilot-evil", "https://github.com/graohene10-spec/pdf-copilot/releases?x=\"&calc", "https://github.com.evil/graohene10-spec/pdf-copilot", "https://github.com/graohene10-spec/pdf-copilot/%22%26calc"] {
             assert!(open_page(url).is_err(), "{url}");
         }

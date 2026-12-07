@@ -33,6 +33,8 @@ export async function saveSettings(value: AppPreferences): Promise<AppPreference
   const errors = preferenceErrors(value)
   if (errors.length) throw new Error(errors.join('\n'))
   const next = normalizePreferences(value)
+  // 确认过使用 Antigravity 就一直算数：设置窗口打开时拷的那份旧设置，保存时不会把它改回去。
+  next.assistant.antigravityAccepted ||= preferences.value.assistant.antigravityAccepted
   await library.setSetting(SETTINGS_KEY, JSON.stringify(next))
   preferences.value = next; loaded.value = true
   return next

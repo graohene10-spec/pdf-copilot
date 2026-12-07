@@ -8,6 +8,7 @@ import { estimateTokens } from './workspace'
 import { recordUsage, type UsageKind } from './usage'
 import { concreteChoice } from './translate-model'
 import { inventoryOf, isNative, loadInventory } from './native-models'
+import { AntigravityDeclined, antigravityAllowed, needsAntigravityConsent } from './antigravity-consent'
 
 /** 翻译一定用具体的模型与强度：Codex 还没读过模型列表就先读一次，不把空模型交给 Codex 的默认配置。 */
 let inventoryRequest: Promise<any[]> | undefined
@@ -48,7 +49,9 @@ export type CompleteOptions = { kind: UsageKind; messages: { role: 'user' | 'ass
   /** 快速解释里的可视化讲解：用「可视化讲解」那一栏选的 AI，并把 Intelligent UI 的写法告诉模型。 */
   visual?: boolean; extraInstructions?: string
   /** 解释卡片上的自由提问：用「自由提问」那一栏选的 AI。 */
-  ask?: boolean }
+  ask?: boolean
+  /** 后台自己发的（整理记忆、自动压缩）：读者没确认过 Antigravity 时不弹确认框，这次就不发。 */
+  background?: boolean }
 
 /** 选中文字时调用：快速解释用的是 Codex 的话，先把下一段会话备好（见 native.mjs 的 warmNativeThread）。 */
 let prewarmedAt = 0, previousKey = ''
@@ -67,13 +70,23 @@ export async function prewarmExplain(visual = false) {
     await warmNativeThread({ model: choice.model || '', quickExplain: true })
   } catch { /* 预热失败不影响之后的提问 */ }
 }
-export async function complete(options: CompleteOptions): Promise<string> {
-  // 翻译有自己的一套（可与阅读助手共用服务商），其余沿用阅读助手的设置。
-  // 可视化讲解、自由提问各有一栏：跟着阅读助手时，就用阅读助手当前的模型和强度。
+/**
+ * 这次调用用哪一栏的设置。翻译有自己的一套（可与阅读助手共用服务商），其余沿用阅读助手的设置。
+ * 可视化讲解、自由提问各有一栏：跟着阅读助手时，就用阅读助手当前的模型和强度。
+ */
+function slotOf(options: Pick<CompleteOptions, 'kind' | 'visual' | 'ask'>) {
   const slot = options.visual ? 'visual' : options.ask ? 'ask' : ''
   const visual: any = slot === 'visual' ? visualSettings(loadAiSettings()) : slot === 'ask' ? askSettings(loadAiSettings()) : null
-  const own = visual ? visual[slot].share === 'own' : options.kind === 'translate' || options.kind === 'explain'
   const settings: any = visual || (options.kind === 'translate' ? translationSettings(loadAiSettings()) : options.kind === 'explain' ? explainSettings(loadAiSettings()) : loadAiSettings())
+  return { slot, visual, settings }
+}
+/** 这次调用会用 Antigravity，而读者还没确认过：先问过再动界面（快速解释、翻译在建卡片之前问）。 */
+export function completeNeedsConsent(options: Pick<CompleteOptions, 'kind' | 'visual' | 'ask'>) { return needsAntigravityConsent(slotOf(options).settings.provider) }
+export async function complete(options: CompleteOptions): Promise<string> {
+  const { slot, visual, settings } = slotOf(options)
+  // 第一次用 Antigravity 前先问，取消了就什么都不发；后台自己发的不弹框，没确认过就不发。
+  if (needsAntigravityConsent(settings.provider) && !(await antigravityAllowed(!options.background))) throw new AntigravityDeclined()
+  const own = visual ? visual[slot].share === 'own' : options.kind === 'translate' || options.kind === 'explain'
   const apiKey = isNative(settings.provider) ? '' : await loadApiKey(settings.provider)
   const keyless = settings.provider === 'custom' && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(settings.baseUrl || '')
   if (!isNative(settings.provider) && !apiKey && !keyless) throw new Error('请先在设置里连接 AI 服务。')

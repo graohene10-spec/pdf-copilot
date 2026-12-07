@@ -53,3 +53,9 @@ export async function openRepoPage(url: string): Promise<void> {
   if (isDesktop) await call('update_open_page', { url })
   else window.open(url, '_blank', 'noopener,noreferrer')
 }
+
+/** Opens Google's Antigravity appeal page in the browser. The desktop side accepts only that page (see open_page in updater.rs). */
+export async function openAppealPage(url: string): Promise<void> {
+  if (isDesktop) await call('update_open_page', { url })
+  else window.open(url, '_blank', 'noopener,noreferrer')
+}

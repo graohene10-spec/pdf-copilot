@@ -11,6 +11,8 @@ namespace PdfCopilot {
     internal sealed class AntigravityClient : IDisposable {
         private readonly NativeFrames frames;
         private readonly string configured;
+        // Test-only fake agy mode (see AgyFixture). Set from the command line, never from a browser message.
+        private readonly string fixture;
         private readonly object setup = new object();
         private string work, activeId, version = "";
         private readonly Stopwatch uptime = Stopwatch.StartNew();
@@ -24,8 +26,8 @@ namespace PdfCopilot {
         private readonly Stopwatch clock = new Stopwatch();
         private const string ToolError = "Antigravity attempted a tool action. PDF Copilot stopped this conversation.";
 
-        internal AntigravityClient(string configured, NativeFrames frames) {
-            this.configured = configured; this.frames = frames;
+        internal AntigravityClient(string configured, NativeFrames frames, string fixture = null) {
+            this.configured = configured; this.frames = frames; this.fixture = fixture;
             expiry = new Timer(ExpireIdle, null, Timeout.Infinite, Timeout.Infinite);
         }
         private static string ExistingExe(string candidate) {
@@ -36,6 +38,7 @@ namespace PdfCopilot {
             return null;
         }
         private string Discover() {
+            if (fixture != null) return Assembly.GetExecutingAssembly().Location;
             if (configured != "") return ExistingExe(configured);
             // The reader is usually launched from Explorer, whose environment predates a PATH entry added by a later
             // install (the agy installer adds one). Also read the PATH stored for the user and the machine.
@@ -125,7 +128,7 @@ namespace PdfCopilot {
                 if (previous != null && !StopConnection(previous)) throw new InvalidOperationException("The previous Antigravity process is still exiting.");
                 EnsureWorkspace();
                 if (exe == null) throw new InvalidOperationException("Antigravity CLI is not installed.");
-                fresh = new Connection(exe, work, frames);
+                fresh = new Connection(exe, work, frames, fixture);
                 var init = fresh.Call("initialize", Json.Obj("protocolVersion", 1, "clientCapabilities", Json.Obj("fs", Json.Obj("readTextFile", false, "writeTextFile", false), "terminal", false), "clientInfo", Json.Obj("name", "pdf_copilot", "version", "0.3.0")));
                 if (!Object.Equals(Json.Get(init, "protocolVersion"), 1)) throw new InvalidOperationException("Unsupported Antigravity ACP version.");
                 lock (setup) {
@@ -252,6 +255,10 @@ namespace PdfCopilot {
             internal string Id, Key, Head, ModelId, RequestId;
             internal Stopwatch Clock;
             internal long FirstMs = -1, AnswerMs = -1, LastUsed;
+            // The answer text of the running prompt (its first AccountNotice.MaxLength characters). Until Passing,
+            // none of it has been forwarded: it could still be agy's account notice.
+            internal readonly StringBuilder Answer = new StringBuilder();
+            internal bool Passing;
             private readonly HashSet<string> modelIds = new HashSet<string>();
             internal readonly List<object> Models = new List<object>();
             internal Session(string sessionId, Dictionary<string, object> result) {
@@ -303,9 +310,10 @@ namespace PdfCopilot {
             private int sequence;
             internal bool Alive { get { lock (gate) return !closed && !child.HasExited; } }
             internal long NextExpiry { get { lock (gate) return idle.Count == 0 ? Int64.MaxValue : idle[0].LastUsed + IdleMs; } }
-            internal Connection(string exe, string work, NativeFrames frames) {
+            internal Connection(string exe, string work, NativeFrames frames, string fixture) {
                 this.frames = frames;
-                var info = new ProcessStartInfo(exe, "acp --sandbox --app-data-dir antigravity-kaizhi --agent kaizhi-reader") { WorkingDirectory = work, UseShellExecute = false, CreateNoWindow = true,
+                string arguments = fixture == null ? "acp --sandbox --app-data-dir antigravity-kaizhi --agent kaizhi-reader" : "--fake-agy " + fixture;
+                var info = new ProcessStartInfo(exe, arguments) { WorkingDirectory = work, UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = new UTF8Encoding(false, true) };
                 // Framework flushes Console.InputEncoding's preamble into redirected stdin before exposing its BaseStream.
                 if (Console.InputEncoding.GetPreamble().Length != 0) Console.InputEncoding = new UTF8Encoding(false);
@@ -404,7 +412,7 @@ namespace PdfCopilot {
                 CleanRecords(id);
             }
             internal object Prompt(Session entry, ClientRequest req, Stopwatch watch, bool reused, ManualResetEvent cancel) {
-                lock (gate) { CheckOpen(); chatting = entry; entry.RequestId = req.Id; entry.Clock = watch; entry.FirstMs = entry.AnswerMs = -1; }
+                lock (gate) { CheckOpen(); chatting = entry; entry.RequestId = req.Id; entry.Clock = watch; entry.FirstMs = entry.AnswerMs = -1; entry.Answer.Length = 0; entry.Passing = false; }
                 if (cancel.WaitOne(0)) throw new OperationCanceledException();
                 if (!reused) {
                     entry.ModelId = entry.ModelFor(req);
@@ -416,13 +424,20 @@ namespace PdfCopilot {
                     int semi = image.IndexOf(';'); prompt.Add(Json.Obj("type", "image", "mimeType", image.Substring(5, semi - 5), "data", image.Substring(image.IndexOf(',') + 1)));
                 }
                 var result = Call("session/prompt", Json.Obj("sessionId", entry.Id, "prompt", prompt), cancel);
+                string answer, held;
                 lock (gate) {
                     while (!closed && deadlines.Count > 0) Monitor.Wait(gate);
                     CheckOpen();
                     entry.RequestId = null;
+                    answer = entry.Answer.ToString(); held = entry.Passing ? "" : answer;
                 }
                 string reason = Json.Text(result, "stopReason");
                 if (reason == "cancelled") throw new OperationCanceledException();
+                // The whole answer was agy's account notice: report it as an error, never as a reply. Failing here also
+                // closes the session, so the notice is not kept in a conversation that a later question would continue.
+                string appeal = AccountNotice.Appeal(answer);
+                if (appeal != null) throw new InvalidOperationException(AccountNotice.Marker + appeal);
+                if (held != "") Forward(req.Id, "agent_message_chunk", held);
                 if (reason != "end_turn") throw new InvalidOperationException("Antigravity stopped: " + (reason == "" ? "missing stopReason" : reason) + ".");
                 return Json.Get(result, "usage");
             }
@@ -469,6 +484,8 @@ namespace PdfCopilot {
                         if (extra == "") extra = Json.Text(Json.Map(data), "message");
                         if (extra != "") message += " " + extra;
                         if (message.Length > 4096) message = message.Substring(0, 4096);
+                        string appeal = AccountNotice.Appeal(message);
+                        if (appeal != null) throw new InvalidOperationException(AccountNotice.Marker + appeal);
                         string detail = message.ToLowerInvariant().Replace('_', ' ').Replace('-', ' ');
                         if (method == "session/new" && (code == "401" || detail == "unauthorized" || Regex.IsMatch(detail,
                             @"\b(401 unauthorized|auth(?:entication)? (?:required|failed)|unauthenticated|not (?:authenticated|logged in|signed in)|(?:log ?in|sign ?in) required|(?:please|must|need to) (?:log ?in|sign ?in)|agy (?:auth )?login)\b"))) throw new LoginRequired();
@@ -552,8 +569,20 @@ namespace PdfCopilot {
                     if (closed || !sessions.TryGetValue(Json.Text(p, "sessionId"), out entry) || entry.RequestId == null || text == "") return;
                     target = entry.RequestId;
                     if (entry.FirstMs < 0) entry.FirstMs = entry.Clock.ElapsedMilliseconds;
-                    if (kind == "agent_message_chunk" && entry.AnswerMs < 0) entry.AnswerMs = entry.Clock.ElapsedMilliseconds;
+                    if (kind == "agent_message_chunk") {
+                        if (entry.AnswerMs < 0) entry.AnswerMs = entry.Clock.ElapsedMilliseconds;
+                        if (entry.Answer.Length <= AccountNotice.MaxLength) entry.Answer.Append(text);
+                        // Hold the opening of the answer back while it could still be agy's account notice, so no part of
+                        // the notice reaches the reader as a reply. Prompt decides once the turn ends.
+                        if (!entry.Passing) {
+                            if (AccountNotice.MayBe(entry.Answer.ToString())) return;
+                            entry.Passing = true; text = entry.Answer.ToString();
+                        }
+                    }
                 }
+                Forward(target, kind, text);
+            }
+            private void Forward(string target, string kind, string text) {
                 for (int at = 0; at < text.Length;) {
                     int count = Math.Min(32768, text.Length - at);
                     if (at + count < text.Length && Char.IsHighSurrogate(text[at + count - 1])) count--;
@@ -583,5 +612,29 @@ namespace PdfCopilot {
         }
         private sealed class LoginRequired : InvalidOperationException { internal LoginRequired() : base("Antigravity requires login.") { } }
         private sealed class SessionMissing : InvalidOperationException { internal SessionMissing(string message) : base(message) { } }
+    }
+
+    // When Google has disabled Antigravity for the signed-in account, agy answers with a fixed notice in place of a
+    // model reply ("This service has been disabled in this account for violation of Terms of Service. ... Submit
+    // Appeal: https://antigravity.google.com/appeal"). The helper reports it as an error that carries the appeal link.
+    internal static class AccountNotice {
+        internal const string Marker = "ANTIGRAVITY_ACCOUNT_DISABLED: ";
+        internal const int MaxLength = 4096;
+        private const string Opening = "this service has been disabled in this account";
+        // True while an answer that has only begun could still turn out to be the notice.
+        internal static bool MayBe(string text) {
+            if (text.Length > MaxLength) return false;
+            int at = 0;
+            while (at < text.Length && !Char.IsLetterOrDigit(text[at])) if (++at > 16) return false;
+            string rest = text.Substring(at);
+            return rest.Length <= Opening.Length ? Opening.StartsWith(rest.ToLowerInvariant(), StringComparison.Ordinal) : rest.StartsWith(Opening, StringComparison.OrdinalIgnoreCase);
+        }
+        // The appeal link when the text is the notice: it says the service has been disabled in this account and links
+        // an appeal page. Null for anything else.
+        internal static string Appeal(string text) {
+            if (String.IsNullOrEmpty(text) || text.Length > MaxLength || text.IndexOf("has been disabled in this account", StringComparison.OrdinalIgnoreCase) < 0) return null;
+            Match link = Regex.Match(text, @"https://[^\s""'<>()\[\]{}]*appeal[^\s""'<>()\[\]{}]*", RegexOptions.IgnoreCase);
+            return link.Success ? link.Value.TrimEnd('.', ',', ';', ':', '!', '?') : null;
+        }
     }
 }

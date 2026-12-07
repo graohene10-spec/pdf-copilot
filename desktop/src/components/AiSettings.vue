@@ -6,6 +6,7 @@ import { PROVIDERS, PROTOCOLS, getProvider } from '../ai/providers.mjs'
 import { nativeModelInventory, codexCheck, checkCodex, antigravityInventory, antigravityCheck, checkAntigravity, isNative } from '../ai/native-models'
 import { loadAiSettings, loadApiKey, saveAiSettings, saveCredential, supportsFast, TRANSLATION_DEFAULTS, EXPLAIN_DEFAULTS, VISUAL_DEFAULTS, ASK_DEFAULTS, PREDICT_DEFAULTS } from '../ai/settings.mjs'
 import { concreteChoice } from '../ai/translate-model'
+import { ANTIGRAVITY_RISK, antigravityAccepted, confirmAntigravity } from '../ai/antigravity-consent'
 import { codexTimings } from '../ai/native.mjs'
 import { DOCUMENT_LIMIT_FIELDS } from '../../../extension/common/document-limits.mjs'
 import { apiOrigin } from '../../../extension/common/settings.js'
@@ -109,6 +110,14 @@ function chooseProvider(slot: Slot, value: string) {
   if (value === 'antigravity' && !antigravityReady.value && (globalThis as any).__TAURI_INTERNALS__) void refreshAntigravity()
   settle(slot)
 }
+// 第一次换成 Antigravity 前先确认（确认过就不再问）；选了取消就留在原来那家，也不算改过设置。
+// 所以这个下拉框的 input / change 不冒泡去标记改动，真换了才标记。
+async function pickProvider(slot: Slot, select: HTMLSelectElement) {
+  const value = select.value, before = following(slot) ? '' : slot.target.provider
+  if (value === 'antigravity' && before !== 'antigravity' && !antigravityAccepted() && !(await confirmAntigravity())) { select.value = before; return }
+  chooseProvider(slot, value)
+  markEdited()
+}
 for (const slot of slots) if (!following(slot)) settle(slot)
 // 打开设置时还没有 Codex 的模型名单（启动时的检查还在跑，或者没跑过）：接着查，不用手点。
 if (!nativeModels.value.length && (globalThis as any).__TAURI_INTERNALS__) void refreshNative()
@@ -155,7 +164,7 @@ defineExpose({ save, hasChanges: () => edited.value })
     <h4 class="step"><i>1</i>连接服务</h4>
     <div class="links">
       <details v-for="item in (PROVIDERS as any[])" :key="item.id" class="link" :class="{ on: connected(item.id) }">
-        <summary><i class="link-dot" aria-hidden="true"></i><b>{{ item.name }}</b><small>{{ item.id === 'codex' ? (codexReady ? '已登录' : refreshing ? '检查中…' : codexCheck.state === 'failed' ? '连接失败' : '未检查') : item.id === 'antigravity' ? (antigravityReady ? '已登录' : antigravityCheck.state === 'checking' ? '检查中…' : antigravityCheck.state === 'failed' ? '连接失败' : '未检查') : keys[item.id] ? '已填 API Key' : local(item.id) ? '本机服务' : '未连接' }}</small></summary>
+        <summary><i class="link-dot" aria-hidden="true"></i><b>{{ item.name }}</b><small>{{ item.id === 'codex' ? (codexReady ? '已登录' : refreshing ? '检查中…' : codexCheck.state === 'failed' ? '连接失败' : '未检查') : item.id === 'antigravity' ? (antigravityReady ? '已登录' : antigravityCheck.state === 'checking' ? '检查中…' : antigravityCheck.state === 'failed' ? '连接失败' : '未检查') : keys[item.id] ? '已填 API Key' : local(item.id) ? '本机服务' : '未连接' }}</small><span v-if="item.id === 'antigravity'" class="link-risk">{{ ANTIGRAVITY_RISK }}</span></summary>
         <template v-if="item.id === 'codex'">
           <button class="secondary-button" :disabled="refreshing" data-tip="使用本机已登录的 Codex 桌面版或 CLI，无需 API Key" @click="refreshNative">{{ refreshing ? '检查中…' : '检查登录并读取模型' }}</button>
           <p v-if="codexStatus" class="settings-note">{{ codexStatus }}</p>
@@ -177,7 +186,7 @@ defineExpose({ save, hasChanges: () => edited.value })
     <div class="slots">
       <div v-for="slot in slots" :key="slot.id" class="slot">
         <p class="slot-name"><b>{{ slot.label }}</b><small>{{ slot.id === 'predict' && following(slot) && main.provider === 'antigravity' ? 'Antigravity 不预判，可另选一家' : slot.note }}</small></p>
-        <label>服务<select :value="following(slot) ? '' : slot.target.provider" :aria-label="`${slot.label}用的服务`" @change="chooseProvider(slot, ($event.target as HTMLSelectElement).value)">
+        <label>服务<select :value="following(slot) ? '' : slot.target.provider" :aria-label="`${slot.label}用的服务`" @input.stop @change.stop="pickProvider(slot, $event.target as HTMLSelectElement)">
           <option v-if="slot.follow" value="">跟阅读助手一样</option>
           <option v-for="item in (PROVIDERS as any[])" :key="item.id" :value="item.id">{{ item.name }}{{ connected(item.id) ? '' : '（未连接）' }}</option>
         </select></label>
@@ -229,12 +238,15 @@ button:disabled{opacity:.5;cursor:wait}
 .step small{font-size:11.5px;font-weight:500;color:var(--muted)}
 .links{display:flex;flex-direction:column;border:1px solid var(--separator);border-radius:var(--r-md);overflow:hidden}
 .link + .link{border-top:1px solid var(--separator)}
-.link summary{display:flex;align-items:center;gap:9px;min-height:38px;padding:4px 12px;cursor:pointer;list-style:none;font-size:12.5px;color:var(--control-ink);transition:background-color var(--dur-1) var(--ease-soft)}
+.link summary{display:flex;flex-wrap:wrap;align-items:center;gap:0 9px;min-height:38px;padding:4px 12px;cursor:pointer;list-style:none;font-size:12.5px;color:var(--control-ink);transition:background-color var(--dur-1) var(--ease-soft)}
 .link summary::-webkit-details-marker{display:none}
 .link summary:hover{background-color:var(--control-hover)}
 .link summary b{flex:1;font-weight:550}
 .link summary small{font-size:11.5px;color:var(--muted)}
 .link.on summary small{color:var(--accent)}
+/* Antigravity 一行下面常驻的风险提示：小号淡色字，和名字左边对齐。 */
+.link summary:has(.link-risk){align-content:center;padding-block:7px}
+.link-risk{flex-basis:100%;margin:2px 0 0 16px;font-size:11px;line-height:1.5;color:var(--muted)}
 .link-dot{flex:none;width:7px;height:7px;border-radius:50%;background:color-mix(in srgb,var(--ink) 22%,transparent)}
 .link.on .link-dot{background:var(--accent);box-shadow:0 0 8px color-mix(in srgb,var(--accent) 70%,transparent)}
 .link[open]{padding-bottom:12px}

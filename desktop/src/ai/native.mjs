@@ -1,4 +1,5 @@
 // Preserve the native host protocol while replacing Chrome Native Messaging with Tauri IPC.
+import { accountDisabledError } from './antigravity-notice.mjs';
 async function openPort() {
   if (!globalThis.__TAURI_INTERNALS__) throw new Error('Codex 本机登录需要 Windows 桌面版。浏览器预览可使用 API 服务。');
   const { invoke, Channel } = await import('@tauri-apps/api/core');
@@ -105,7 +106,7 @@ export async function nativeRequest(type, signal, extra = {}) {
     }
     const abort = () => finish(signal.reason || new DOMException('已取消', 'AbortError'));
     port.onDisconnect.addListener(error => finish(new Error(error)));
-    port.onMessage.addListener(msg => { if (msg.id === id) finish(msg.ok ? null : new Error(msg.error), msg.result, true); });
+    port.onMessage.addListener(msg => { if (msg.id === id) finish(msg.ok ? null : accountDisabledError(msg.error) || new Error(msg.error), msg.result, true); });
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) { abort(); return; }
     port.postMessage({ id, type, ...extra });
@@ -223,7 +224,7 @@ export async function streamNative({ engine = '', model, effort, fast = false, t
         toolQueue.then(() => finish(null, true));
       }
       if (msg.event === 'error' || msg.ok === false) {
-        const error = new Error(msg.error || 'Codex 请求失败。');
+        const error = accountDisabledError(msg.error) || new Error(msg.error || 'Codex 请求失败。');
         if (pdfTools && !received && /PDF_TOOLS_UNAVAILABLE/.test(error.message)) error.code = 'PDF_TOOLS_UNAVAILABLE';
         finish(error);
       }
