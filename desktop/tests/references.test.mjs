@@ -215,3 +215,71 @@ test('finish 可重复调用，更多页面造成歧义时撤回旧链接', () =
   ix.addPage(page(4))
   assert.deepEqual(ix.finish(), first)
 })
+
+// 下面的 f1、f2… 仿 PDF.js 的字体名（g_d0_f1 之类），名字里看不出粗细。
+const font = name => (str, x, y, width = str.length * 6) => item(str, x, y, width, 12, name)
+const linked = (links, page) => (links.get(page) || []).map(l => [l.segments[0].item, l.target]).sort((a, b) => a[0] - b[0])
+
+test('折到行首的引用不和真定义抢编号：汉字旁数字换字体不算醒目，同号时字体醒目的胜出', () => {
+  const [boldHan, boldDigit, han, digit] = ['f1', 'f2', 'f3', 'f4'].map(font)
+  const p = page(1,
+    boldHan('定理', 40, 700, 24), boldDigit('1.5', 64, 700, 18), han('（性质）设 X 为度量空间，则结论成立。', 86, 700, 200),
+    han('这一步的细节可参看', 40, 680),
+    han('定理', 40, 660, 24), digit('1.5', 64, 660, 18), han('。于是结论成立，', 82, 660),
+    han('再往下一行仍是正文，后面接着', 40, 640),
+    han('定理', 40, 620, 24), digit('1.5', 64, 620, 18), han('由此即得所需估计。', 90, 620),
+    han('最后再由定理', 40, 600, 72), digit('1.5', 112, 600, 18), han('可知估计一致。', 130, 600),
+    han('定理', 40, 580, 24), digit('1.5', 64, 580, 18), han('，即得所需估计。', 82, 580))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => [d.label, d.y]), [['定理1.5', 712]])
+  // 第 660、580 行编号后直接是中文句号、逗号，按引用；第 620 行后有空格，先认作定义，再因字体落选，降为引用。
+  assert.deepEqual(linked(links, 1), [4, 8, 11, 14].map(item => [item, definitions[0]]))
+})
+
+test('同号几处都像标题时，粗体的定义胜过正文字体的行首引用，跨种类也按字体', () => {
+  const [plain, bold] = ['f1', 'f2'].map(font)
+  const p = page(1,
+    bold('Theorem 2.2.', 40, 700), plain('Every bounded sequence has a limit point.', 116, 700),
+    plain('The proof of the next result uses an estimate stated in', 40, 680),
+    plain('Theorem 2.3.', 40, 660), plain('Hence the bound is uniform on compact sets.', 116, 660),
+    bold('Theorem 2.3.', 40, 640), plain('Every Cauchy sequence converges.', 116, 640),
+    bold('Theorem 2.4.', 40, 620), plain('Compact sets are closed.', 116, 620),
+    plain('By Theorem 2.3 the series converges, as the estimate in', 40, 600),
+    plain('Lemma 2.3.', 40, 580), plain('Thus the limit exists.', 104, 580))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => [d.label, d.y]), [['Theorem 2.2', 712], ['Theorem 2.3', 652], ['Theorem 2.4', 632]])
+  const real = definitions[1]
+  assert.deepEqual(linked(links, 1), [[3, real], [9, real], [10, real]])
+})
+
+test('字体和标签后文都分不出时，按编号次序：夹在 n−1 与 n+1 之间的是定义', () => {
+  const p = page(1, item('Theorem 2.2. Every bounded sequence has a limit point.', 40, 700),
+    item('Theorem 2.3. Every Cauchy sequence converges.', 40, 680), item('Theorem 2.4. Compact sets are closed.', 40, 660),
+    item('Proof. The estimate in the second step was obtained in', 40, 640),
+    item('Theorem 2.3. Hence the bound is uniform.', 40, 620), item('By Theorem 2.3 the series converges.', 40, 600))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => [d.label, d.y]), [['Theorem 2.2', 712], ['Theorem 2.3', 692], ['Theorem 2.4', 672]])
+  assert.deepEqual(linked(links, 1), [[4, definitions[1]], [5, definitions[1]]])
+})
+
+test('分类编号的不同种类可以同号，标签独占一行无从比字体，简单编号可在没认出的新一节里重来，均不裁掉', () => {
+  const [plain, bold] = ['f1', 'f2'].map(font)
+  const kinds = page(1, bold('Theorem 2.5.', 40, 700), plain('Every Cauchy sequence converges.', 116, 700),
+    bold('Lemma 2.5', 40, 680), plain('Let f be continuous on X.', 104, 680),
+    bold('Proposition 2.5', 40, 660), plain('Every compact metric space is complete.', 40, 640),
+    plain('By Lemma 2.5 and Theorem 2.5 the claim follows, and so does Proposition 2.5.', 40, 620))
+  const { definitions, links } = read([kinds])
+  assert.deepEqual(definitions.map(d => d.label), ['Theorem 2.5', 'Lemma 2.5', 'Proposition 2.5'])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]),
+    [['Lemma 2.5', definitions[1]], ['Theorem 2.5', definitions[0]], ['Proposition 2.5', definitions[2]]])
+  const restart = page(1, item('定义1 设 V 为向量空间。', 45, 700), item('定义2 设 W 为子空间。', 45, 670), item('定义3 设 U 为商空间。', 45, 640),
+    item('定义1 线性映射是保持运算的映射。', 45, 600), item('定义2 核是映到零的向量全体。', 45, 570), item('由定义1可知。', 45, 540))
+  const result = read([restart], { outline: [{ title: '线性代数', page: 1, depth: 0 }] })
+  assert.equal(result.definitions.length, 5)
+  assert.equal(result.links.get(1)[0].target.y, 612)
+})
+
+test('旧规则建的索引（格式 1）不再读用，打开时重建', () => {
+  assert.equal(deserializeReferences(JSON.stringify([1, 'fixture', [], []]), 'fixture', 1), null)
+  assert.deepEqual(deserializeReferences(serializeReferences(new Map(), 'fixture'), 'fixture', 1), new Map())
+})

@@ -30,6 +30,13 @@ const nextNumber = new RegExp(' *(?:and\\b|to\\b|和|与|及|或|至|到|、|[,�
 const endsWithLabel = new RegExp(keyword + ' *$', 'i')
 const sharedCounter = new Set<RefKind>(['theorem', 'lemma', 'proposition', 'corollary'])
 const simple = (number: string) => !number.includes('.')
+/** 汉字、假名、中文标点和全角符号：这类字和数字、西文常是两套字体。 */
+function wide(text: string) {
+  let i = 0
+  while (text.charCodeAt(i) === 32) i++
+  const c = text.charCodeAt(i)
+  return c >= 0x2e80 && (c < 0xd800 || c >= 0xf900)
+}
 
 // 只做等长替换，正则的 UTF-16 下标可直接切回原文。
 function fold(text: string) {
@@ -135,7 +142,9 @@ function boxAt(line: Line, offset: number) {
 }
 
 type Candidate = { kind: RefKind; number: string; label: string; segments: Segment[]; qualified: boolean }
-type Entry = Candidate | RefDefinition
+/** 认作定义的一处。styled：标签字体有别于其后正文（无从比较时为 undefined）；heading：编号后紧跟（、设、：这类标题式写法。落选时按 cite 当引用。 */
+type Claim = { target: RefDefinition; cite: Candidate; styled?: boolean; heading: boolean }
+type Entry = Candidate | Claim
 type Mark = { margin: string; heading: boolean; entries: Entry[] }
 
 // 页边小字可直接排除，其余可疑行保留指纹，待跨页核对。
@@ -166,6 +175,22 @@ function isEquationTag(before: string, x: number, line: Line, col: Column, h: nu
   return /[=≈≡≤≥∑∫∈→+\-]/.test(formula) || /\t *$/.test(before)
 }
 
+// 标签字体和它后面同类字（宽字或窄字）里字数最多的字体不同才算醒目：汉字旁的数字本来就是另一套字体。
+// 行里标签后没有同类字可比时返回 undefined。
+function isStyled(line: Line, b: Box, end: number, page: PageText) {
+  const font = b.font || ''
+  if (/bold|black|heavy/i.test(font + ' ' + (page.styles?.[font]?.fontFamily || ''))) return true
+  const count = new Map<string, number>(), kind = wide(b.str)
+  let body: string | undefined, most = 0
+  for (const [i, other] of line.boxes.entries()) {
+    if (line.offsets[i] < end || !other.str.trim() || wide(other.str) !== kind) continue
+    const n = (count.get(other.font || '') || 0) + other.str.length
+    count.set(other.font || '', n)
+    if (n > most) { most = n; body = other.font || '' }
+  }
+  return body === undefined ? undefined : !!font && body !== font
+}
+
 function scanLine(line: Line, col: Column, h: number, page: PageText, preceding: string): Entry[] {
   const entries: Entry[] = [], text = fold(line.text)
   token.lastIndex = 0
@@ -181,13 +206,12 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
         /^\s+of\s+(?:Ref\.?\s*)?\[\d+\]/i.test(after)) continue
     const { b, x } = boxAt(line, start)
     if (kind === 'table' && word === '表' && /[代列报手秒钟图]/.test(before.slice(-1))) continue
-    const font = b.font || ''
-    const styled = /bold|black|heavy/i.test(font + ' ' + (page.styles?.[font]?.fontFamily || '')) ||
-      (font && line.boxes.some(other => other.x > x && other.str.trim() && other.font && other.font !== font))
     const caption = kind === 'figure' || kind === 'table'
     const atStart = !before.trim() || /\t *$/.test(before)
+    const styled = atStart ? isStyled(line, b, end, page) : undefined
     const leftStart = x <= col.left + 2.25 * h
     const tail = after.trimStart()
+    const heading = !tail || /^[(:【\[.、]/.test(tail) || /^(?:设|若|令)/.test(tail)
     nextNumber.lastIndex = end
     const list = nextNumber.test(text)
     let definition = false
@@ -197,22 +221,24 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
     } else if (atStart && !list) {
       const subpart = (caption || kind === 'exercise') && /^\([a-z\d]\)/i.test(tail)
       const continuation = !before.trim() && /(?:[见由按用]|根据|参照|see|from|using|apply)\s*$/i.test(preceding)
-      if (!subpart && !continuation && !cites.test(tail)) {
+      // 编号后紧跟中文句号、逗号：句子在这里收住，是折到行首的引用。看原文，西文的 . , 不算。
+      const clause = /^[。，]/.test(line.text.slice(end).trimStart())
+      if (!subpart && !continuation && !clause && !cites.test(tail)) {
         // 图注可位于插图下方，通常比正文窄；句中的分图 (a) 不算标题。
         const captionStart = caption && (b.h < h * .93 || (!leftStart && b.right - x < (col.right - col.left) * .65))
-        definition = (leftStart || captionStart) && (!tail || /^[(:【\[.、]/.test(tail) ||
-          /^(?:设|若|令)/.test(tail) || /^\s/.test(after) || !!styled || captionStart)
+        definition = (leftStart || captionStart) && (heading || /^\s/.test(after) || !!styled || captionStart)
         if (!definition) continue
       }
     }
     const qualified = /(?:§\s*[\d.]+|第\s*[\d一二三四五六七八九十]+\s*[章节]|[\d.]+\s*(?:小节|节)|(?:section|chapter)\s+[\d.]+)\s*(?:的|中)?\s*$/i.test(before)
     for (;;) {
       const number = numberOf(printed), label = line.text.slice(start, end).replace(/\t/g, ' ')
+      const cite = { kind, number, label, segments: segmentsOf(line, start, end), qualified: qualified && simple(number) }
       if (definition) {
-        entries.push({ kind, number, label, page: page.page, x, y: b.y + b.h, column: col.span })
+        entries.push({ target: { kind, number, label, page: page.page, x, y: b.y + b.h, column: col.span }, cite, styled, heading })
         break
       }
-      entries.push({ kind, number, label, segments: segmentsOf(line, start, end), qualified: qualified && simple(number) })
+      entries.push(cite)
       nextNumber.lastIndex = end
       const next = nextNumber.exec(text)
       if (!next || (printed.startsWith('(') !== next[1].startsWith('(')) ||
@@ -250,7 +276,47 @@ function scanPage(page: PageText) {
 }
 
 type Site = { target: RefDefinition; scope: number; order: number }
-type Source = { entry: Candidate; page: number; scope: number; order: number }
+type Placed<T> = { entry: T; page: number; scope: number; order: number }
+type Source = Placed<Candidate>
+
+// 同一计数器里一个编号有几处被认作定义（多是折到行首的引用）时择一，其余降为引用。
+// 字体跨种类比；标题式后文和编号次序（前有 n−1、后有 n+1）只比同种类的带点编号：
+// 分类编号的书里不同种类本可同号，简单编号也本可在没认出的新一节里重来。
+function arbitrate(claims: Placed<Claim>[]) {
+  const counter = (kind: RefKind, number: string, scope: number) =>
+    (sharedCounter.has(kind) ? 'shared' : kind) + '/' + number + (simple(number) ? '/' + scope : '')
+  const groups = new Map<string, Placed<Claim>[]>()
+  for (const claim of claims) {
+    const key = counter(claim.entry.target.kind, claim.entry.target.number, claim.scope)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(claim)
+  }
+  const losers = new Set<Placed<Claim>>()
+  const keepBest = (rivals: Placed<Claim>[], score: (claim: Placed<Claim>) => number) => {
+    const best = Math.max(...rivals.map(score))
+    for (const claim of rivals) if (score(claim) < best) losers.add(claim)
+  }
+  const inSequence = (claim: Placed<Claim>) => {
+    const { kind, number } = claim.entry.target, [, head, n] = /^(.*\.)(\d+)$/.exec(number) || []
+    if (!head) return 0
+    const at = (step: number) => groups.get(counter(kind, head + (+n + step), 0)) || []
+    return +at(-1).some(other => other.order < claim.order) + +at(1).some(other => other.order > claim.order)
+  }
+  for (const rivals of groups.values()) {
+    if (rivals.length < 2) continue
+    // 确知与正文同字体的才因字体落选；标签独占一行、无从比较的不算。
+    if (rivals.some(claim => claim.entry.styled)) for (const claim of rivals) if (claim.entry.styled === false) losers.add(claim)
+    if (simple(rivals[0].entry.target.number)) continue
+    const kinds = new Map<RefKind, Placed<Claim>[]>()
+    for (const claim of rivals) {
+      if (losers.has(claim)) continue
+      if (!kinds.has(claim.entry.target.kind)) kinds.set(claim.entry.target.kind, [])
+      kinds.get(claim.entry.target.kind)!.push(claim)
+    }
+    for (const same of kinds.values()) if (same.length > 1) keepBest(same, claim => +claim.entry.heading * 3 + inSequence(claim))
+  }
+  return losers
+}
 
 function resolve(source: Source, exact: Site[], shared: Site[]) {
   const { entry, scope, order } = source
@@ -283,7 +349,7 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
         const keys = new Set(marks.map(m => m.margin).filter(Boolean))
         for (const key of keys) { if (seen.has(key)) repeated.add(key); seen.add(key) }
       }
-      const definitions: RefDefinition[] = [], sources: Source[] = [], links = new Map<number, RefLink[]>()
+      const definitions: RefDefinition[] = [], sources: Source[] = [], claims: Placed<Claim>[] = [], links = new Map<number, RefLink[]>()
       const counters = new Map<string, Site[]>()
       let boundary = 0, scope = 0, nextScope = 0, order = 0
       for (const [page, marks] of [...pages].sort(([a], [b]) => a - b)) {
@@ -305,15 +371,21 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
           if (heading && !uncertain) scope = ++nextScope
           for (const entry of entries) {
             order++
-            if ('segments' in entry) { sources.push({ entry, page, scope, order }); continue }
-            definitions.push(entry)
-            const keys = [entry.kind + '/' + entry.number]
-            if (sharedCounter.has(entry.kind)) keys.push('shared/' + entry.number)
-            for (const key of keys) {
-              if (!counters.has(key)) counters.set(key, [])
-              counters.get(key)!.push({ target: entry, scope, order })
-            }
+            if ('segments' in entry) sources.push({ entry, page, scope, order })
+            else claims.push({ entry, page, scope, order })
           }
+        }
+      }
+      const losers = arbitrate(claims)
+      for (const claim of claims) {
+        const { target, cite } = claim.entry
+        if (losers.has(claim)) { sources.push({ ...claim, entry: cite }); continue }
+        definitions.push(target)
+        const keys = [target.kind + '/' + target.number]
+        if (sharedCounter.has(target.kind)) keys.push('shared/' + target.number)
+        for (const key of keys) {
+          if (!counters.has(key)) counters.set(key, [])
+          counters.get(key)!.push({ target, scope: claim.scope, order: claim.order })
         }
       }
       for (const source of sources) {
