@@ -94,7 +94,7 @@ test('capture focus with quick questions is on by default; older stored defaults
       assert.equal(restored.pdf.quickAskOnCapture, true)
       assert.equal(restored.pdf.openAssistantOnCapture, false)
       assert.equal(restored.pdf.zoomStep, 24)
-      assert.equal(restored.version, 3)
+      assert.equal(restored.version, 4)
       assert.equal(preferenceErrors(restored).length, 0)
     }
   }
@@ -304,7 +304,7 @@ test('the old unchanged keyboard zoom pair migrates while customized and disable
 
 test('version two and later deliberate keyboard zoom choices survive saving and reloading', () => {
   const preferences = defaultPreferences()
-  assert.equal(preferences.version, 3)
+  assert.equal(preferences.version, 4)
   assert.equal(normalizePreferences({ version: 2, shortcuts: { zoomIn: 'Ctrl+Equal', zoomOut: 'Ctrl+Minus' } }).shortcuts.zoomIn, 'Ctrl+Equal')
   preferences.shortcuts.zoomIn = 'Ctrl+Equal'; preferences.shortcuts.zoomOut = 'Ctrl+Minus'
   assert.equal(preferenceErrors(preferences).length, 0)
@@ -316,7 +316,7 @@ test('version two and later deliberate keyboard zoom choices survive saving and 
   assert.equal(matchWheelShortcut(wheel(120, { ctrlKey: true }), restored), null)
   for (const version of [undefined, 1]) {
     const old = normalizePreferences({ version, shortcuts: { zoomIn: 'Ctrl+Equal', zoomOut: 'Ctrl+Minus' } })
-    assert.equal(old.version, 3); assert.equal(old.shortcuts.zoomIn, 'Ctrl+WheelUp'); assert.equal(old.shortcuts.zoomOut, 'Ctrl+WheelDown')
+    assert.equal(old.version, 4); assert.equal(old.shortcuts.zoomIn, 'Ctrl+WheelUp'); assert.equal(old.shortcuts.zoomOut, 'Ctrl+WheelDown')
   }
 })
 
@@ -355,6 +355,11 @@ test('unknown font choices fall back to the system and interface fonts', () => {
   assert.equal(preferences.appearance.uiFont, 'system')
   assert.equal(preferences.appearance.readingFont, 'wenkai')
   assert.ok(preferenceErrors({ ...preferences, appearance: { ...preferences.appearance, readingFont: 'nope' } }).includes('请选择有效阅读字体。'))
+})
+test('the old 40k auto-compaction default upgrades to 200k once; other choices stay', () => {
+  assert.equal(normalizePreferences({ version: 3, assistant: { compactK: 40 } }).assistant.compactK, 200)
+  assert.equal(normalizePreferences({ version: 3, assistant: { compactK: 64 } }).assistant.compactK, 64)
+  assert.equal(normalizePreferences({ version: 4, assistant: { compactK: 40 } }).assistant.compactK, 40)
 })
 test('Antigravity risk acceptance defaults to not accepted, survives reloading, and only a real true counts', () => {
   assert.equal(defaultPreferences().assistant.antigravityAccepted, false)
