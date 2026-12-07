@@ -227,6 +227,10 @@ const OUTLINE_SIDE = 'kaizhi.learn.outline.side', OUTLINE_WIDTH = 'kaizhi.learn.
 const outlineSide = ref<'left' | 'right'>(localStorage.getItem(OUTLINE_SIDE) === 'left' ? 'left' : 'right')
 const outlineWidth = ref(Math.min(420, Math.max(200, Number(localStorage.getItem(OUTLINE_WIDTH)) || 264)))
 const outlineHidden = ref(false)
+// 大纲的 Teleport 落点 #learn-outline-slot 在阅读区里。关掉全部文档后再打开时，阅读区和助手在同一次渲染里新建，
+// 那一刻阅读区还没插进页面：Teleport 找不到落点就不挂里面的内容，之后助手每次重绘都报错，把整个界面卡在半途。挂到页面上以后再放 Teleport。
+const outlineSlotReady = ref(false)
+onMounted(() => { outlineSlotReady.value = true })
 const adjusting = ref(false)
 function moveOutline() { outlineSide.value = outlineSide.value === 'left' ? 'right' : 'left'; localStorage.setItem(OUTLINE_SIDE, outlineSide.value) }
 function resizeOutline(width: number) { outlineWidth.value = width; localStorage.setItem(OUTLINE_WIDTH, String(width)) }
@@ -1257,11 +1261,13 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
 
     <div ref="columns" class="ai-columns" :class="{ 'with-side': sideOpen }">
     <!-- 两边各一个固定的位置：换边时旧的在原处退场、新的在另一边进场。只用一个 Teleport 切 disabled 的话，它会先把整块（连同要退场的）瞬间搬过去。 -->
+    <template v-if="outlineSlotReady">
     <Teleport v-for="place in ['left', 'right']" :key="place" to="#learn-outline-slot" :disabled="place !== 'left'">
       <Transition name="outline-col" appear :css="outlineAnimated()" @before-enter="outlineMotion($event, true)" @before-leave="outlineMotion($event, false)" @after-enter="outlineSettled($event)" @after-leave="outlineSettled($event)" @enter-cancelled="outlineSettled($event, true)" @leave-cancelled="outlineSettled($event, true)">
         <LearningPlan v-if="outlineOn && outlineSide === place" :ref="place === 'left' ? bindLeftOutline : undefined" v-model:adjusting="adjusting" :style="{ '--outline-width': `${outlineWidth}px` }" :learning="state.learning!" :busy="busy" :pdf="document.kind === 'pdf'" :side="outlineSide" :width="outlineWidth" @node="planNode" @accept="startPlan" :revising="revising" @move="moveOutline" @resize="resizeOutline" @edit="edit => editPlan(document.id, state.id, edit)" @ask="adjustOutline" />
       </Transition>
     </Teleport>
+    </template>
     <div class="ai-main">
     <header v-if="side" class="ai-header side-header">
       <span class="side-badge"><AppIcon name="branch" :size="13" />附属对话</span>

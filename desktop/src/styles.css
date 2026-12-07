@@ -767,6 +767,11 @@ kbd {
   gap: 10px;
 }
 
+/* 书页预览小窗的落点：不生成盒子，小窗的层级与直接挂在 .app-main 上一样。 */
+.peek-layer {
+  display: contents;
+}
+
 /* 顶栏是一枚完整的胶囊；工具按钮合并在同一块玻璃分组里。 */
 .app-topbar {
   height: 58px;

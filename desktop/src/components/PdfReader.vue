@@ -559,7 +559,8 @@ const peekScroll = new Map<number, number>()
 watch(peeks, list => { for (const id of peekScroll.keys()) if (!list.some(item => item.id === id)) peekScroll.delete(id) })
 // 小窗挂在工作区（.app-main）这一层，靠 --z-peek 压在书页、面板上面，工作区里的下拉、弹出层（--z-popover）下面；
 // 外壳里的对话框、提示条和 body 上的浮层整个在工作区上面。挂到外壳或 body 上，工作区里的菜单就被关在它下面了。
-const peekLayer = document.querySelector<HTMLElement>('.app-main') || 'body'
+// 落点是 .app-main 里专门的 .peek-layer（不生成盒子），不直接挂进 .app-main：见 App.vue 里那一层的注释。
+const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
 let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
 const LINKS = '.ref-link, button.pdf-link'
 function linkOver(event: PointerEvent) {

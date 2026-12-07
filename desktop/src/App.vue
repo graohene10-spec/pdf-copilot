@@ -2553,6 +2553,9 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         </Transition>
       </div>
       </Transition>
+      <!-- 书页预览小窗（PdfReader 用 Teleport 送来）的落点。单独一层，不跟阅读区并列在 main 里：
+           Teleport 的占位节点若紧跟在阅读区后面，一次关掉几份文档时 Vue 会拿它当插入位置，可它已随阅读器一起拆掉，阅读区从此再挂不上。 -->
+      <div class="peek-layer"></div>
     </main>
 
     <ContextMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y" :items="contextMenu.items" @close="contextMenu = undefined" />
