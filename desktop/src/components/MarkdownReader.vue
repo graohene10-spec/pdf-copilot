@@ -867,7 +867,7 @@ defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title:
       <div class="reader-zoom"><button @click="zoomOut()" data-tip="缩小" aria-label="缩小" :data-tip-key="shortcuts?.zoomOut" :disabled="zoom <= .5">−</button><ZoomChip :label="`${Math.round(zoom * 100)}%`" :percent="zoom * 100" :min="50" :max="300" :step="zoomStep * 100" tip="恢复 100%" @tap="resetZoom" @set="queueZoom($event / 100)" @step="emit('zoomStep', $event)" /><button @click="zoomIn()" data-tip="放大" aria-label="放大" :data-tip-key="shortcuts?.zoomIn" :disabled="zoom >= 3">＋</button></div>
       <button class="quiet-button crop-toggle" :class="{ active: capture }" @click="toggleCapture" data-tip="框选公式、图表或段落，发给阅读助手" :data-tip-key="shortcuts?.capture"><AppIcon name="crop" :size="17" />{{ capture ? '拖动框选' : '框选' }}</button>
       <InkButton :active="ink.state.enabled" :tip-key="shortcuts?.inkPen" @click="toggleInk" />
-      <button class="quiet-button" :class="{ active: raw }" @click="raw = !raw">{{ raw ? '阅读视图' : '查看源码' }}</button>
+      <button class="quiet-button" :class="{ active: raw }" :aria-pressed="raw" :aria-label="raw ? '阅读视图' : '查看源码'" :data-tip="raw ? '阅读视图' : '查看源码'" @click="raw = !raw"><AppIcon name="code" :size="17" /></button>
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCurrent" :total="searchTotal" :status="searchStatus" :shortcut="props.findShortcut" @next="moveSearch(1)" @previous="moveSearch(-1)" @clear="clearSearch" />
     </div>
     <div class="reader-engine-body">
