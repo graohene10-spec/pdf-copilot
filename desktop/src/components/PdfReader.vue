@@ -737,12 +737,15 @@ function getCaptureFrame(selection: { page: number; image?: string; imagePending
 /* Freeze before Vue changes the panel layout, then commit one fitted frame. */
 // 面板（侧栏、顶栏、阅读助手）弹簧伸缩或拖动助手宽度时，阅读区每一帧跟着变：适应宽度时整摞页面按实时宽度缩放，
 // 阅读位置钉在视口顶端；动画结束后按最终宽度排版、重画一次。不再先冻住画面、结束时再跳过去。
-let follow: { observer: ResizeObserver; origin: number; overflow: string } | undefined
+let follow: { observer: ResizeObserver; origin: number; overflow: string; width?: number } | undefined
 // ResizeObserver 在每一帧排版之后、绘制之前回调：缩放和面板宽度在同一帧生效，不会落后一帧来回抖。
 function followLayout() {
   const stack = viewer?.stack as HTMLElement | undefined
   if (!follow || !stack || !viewer?.displayScale || !active) return
-  const ratio = fitMode ? viewer.getFitScale(readingWidth()) / viewer.displayScale : 1
+  const width = readingWidth()
+  if (follow.width === width) return
+  follow.width = width
+  const ratio = fitMode ? viewer.getFitScale(width) / viewer.displayScale : 1
   if (Math.abs(ratio - 1) <= .0005) { stack.style.transform = ''; return }
   // 页面在整摞里居中，整摞又至少和阅读区一样宽：以当前页的左缘为原点缩放，再把它平移到最终排版时的位置
   // （比阅读区窄就居中，否则贴着左内边距），结束时提交真正的排版不会横向跳。
@@ -1033,13 +1036,17 @@ function bookmarkPlace(position: { page?: number; fraction?: number }) {
   const slot = view.querySelector<HTMLElement>(`.page-slot[data-page="${index + 1}"]`)
   if (!slot) return null
   const stack = viewer.stack as HTMLElement, row = bookmarkRow(index + 1, slot)
-  const base = -view.getBoundingClientRect().left - view.clientLeft + view.scrollLeft
+  // 书签的尺寸回调可能先到，先让页栈跟上这次宽度，再读缩放后的页边。
+  if (follow) followLayout()
+  const frame = view.getBoundingClientRect(), box = slot.getBoundingClientRect()
+  const base = -frame.left - view.clientLeft + view.scrollLeft
+  const origin = view.scrollTop - frame.top - view.clientTop
   return {
     host: view, scroller: view, shift: 0,
-    top: stack.offsetTop + viewer.offsets[index] + (position.fraction || 0) * viewer.heights[index],
+    top: origin + box.top + (position.fraction || 0) * box.height,
     left: row[row.length - 1]!.getBoundingClientRect().right + base,
     edge: row[0]!.getBoundingClientRect().left + base,
-    width: Math.max(view.clientWidth, stack.offsetLeft + stack.offsetWidth + 30), height: stack.offsetTop + stack.offsetHeight + 24,
+    width: Math.max(view.clientWidth, stack.offsetLeft + stack.offsetWidth + 30), height: origin + stack.getBoundingClientRect().bottom + 24,
   }
 }
 // 和这一页并排的那几页（单页时只有它自己），从左到右。
