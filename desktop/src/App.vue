@@ -241,6 +241,7 @@ const tagInput = ref('')
 // 没加成的半截标签不带到下一份文档的详情里。
 watch(detailsId, () => { tagInput.value = '' })
 const toast = ref('')
+const toastAction = shallowRef<{ label: string; run: () => void }>()
 const search = ref<HTMLInputElement>()
 let focusSearchPending = false
 let findPendingDocument: string | undefined
@@ -427,7 +428,8 @@ watch(active, value => { if (value) { clearPicked(); batchTag.value = null } })
 const currentTitle = computed(() => currentGroup.value?.name || tagFilter.value || (category.value === 'starred' ? '我的收藏' : category.value === 'recent' ? '最近阅读' : category.value === 'learn' ? '学习进度' : '文档库'))
 const totalPages = computed(() => documents.value.filter(doc => doc.kind === 'pdf' && doc.lastOpenedAt).reduce((sum, doc) => sum + (doc.pageCount || 0), 0))
 
-function notify(message: string) { toast.value = message; clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.value = '', 4800) }
+/** 提示条；带 action 时右边多一个按钮（点了就做、提示收起）。 */
+function notify(message: string, action?: { label: string; run: () => void }) { toast.value = message; toastAction.value = action; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.value = ''; toastAction.value = undefined }, action ? 7000 : 4800) }
 const { fullscreen, fullscreenPending, toggleFullscreen, exitFullscreen } = useFullscreen(isDesktop, notify)
 watch(fullscreen, value => { if (!value && chromeCollapsed.value) expandChrome() })
 // 放映：PDF 阅读器进入一屏一页时，这里全屏、收起顶栏和侧栏；退出时还原成进去之前的样子。
@@ -1553,10 +1555,25 @@ async function openNotice(notice: Notice) {
   dismissNotice(notice.id)
   await openConversationAt(notice)
 }
+// 右键按下后拖了一段：开了「右键拖动截图」的书里是截图（菜单由框选那边拦下）；没开的书里松手时 Windows 照样弹右键菜单，
+// 这时换成一条提示，可以一键开启。只算在页面上（PDF 页、Markdown 正文）拖的；工具条等别处照常是右键菜单。
+let rightGesture: { x: number; y: number; moved: boolean; pane?: string } | undefined
+function rightDown(event: PointerEvent) {
+  const target = event.target as Element
+  rightGesture = event.button === 2 ? { x: event.clientX, y: event.clientY, moved: false, pane: target.closest('.page-slot, .markdown-paper') ? target.closest<HTMLElement>('.reader-pane[data-pane-id]')?.dataset.paneId : undefined } : undefined
+}
+function rightMove(event: PointerEvent) { if (rightGesture && !rightGesture.moved && event.buttons & 2 && Math.hypot(event.clientX - rightGesture.x, event.clientY - rightGesture.y) >= 6) rightGesture.moved = true }
 function appContextMenu(event: MouseEvent) {
   if (event.defaultPrevented) return
   event.preventDefault()
   const target = event.target as HTMLElement
+  const pane = rightGesture?.moved ? rightGesture.pane : undefined
+  rightGesture = undefined
+  if (pane && !rightCaptureDocs.value.has(sourceId(pane))) {
+    const id = sourceId(pane)
+    notify('这本书还没开启右键拖动截图。', { label: '开启', run: () => { if (!rightCaptureDocs.value.has(id)) toggleRightCapture(id) } })
+    return
+  }
   const items: MenuItem[] = []
   const field = target.closest<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])')
   const text = window.getSelection()?.toString() || ''
@@ -2287,6 +2304,8 @@ onMounted(async () => {
   glassContrast.setBackground(appliedBackground ?? null)
   document.addEventListener('keydown', keydown)
   document.addEventListener('contextmenu', appContextMenu)
+  document.addEventListener('pointerdown', rightDown, true)
+  document.addEventListener('pointermove', rightMove, true)
   document.addEventListener('mouseup', autoTranslate)
   document.addEventListener('mousedown', middleDown)
   document.addEventListener('auxclick', middleClick)
@@ -2339,7 +2358,7 @@ async function recoverSession() {
   for (const id of ids) { const doc = documents.value.find(item => item.id === id); if (doc) await openDocument(doc) }
   notify(ids.length ? '页面出错后已重新载入，文档已重新打开。' : '页面出错后已重新载入。')
 }
-onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); document.removeEventListener('mousedown', middleDown); document.removeEventListener('auxclick', middleClick); document.removeEventListener('mouseup', hintOnSelection); document.removeEventListener('mouseup', prewarmOnSelection); document.removeEventListener('pointerdown', sideOutside, true); window.removeEventListener('kaizhi:open-ai-settings', openAiSettings); window.removeEventListener('kaizhi:explain-menu', explainMenu as EventListener); closeLooseCards(); stopAutoCheck(); clearTimeout(enteringTimer); disposed = true; ++openEpoch; dismissCaptureQuick(); stopDropListening?.(); clearWheelZoom(); readerInstances.clear(); glassContrast?.dispose(); document.removeEventListener('keydown', keydown); document.removeEventListener('contextmenu', appContextMenu); document.removeEventListener('wheel', wheel, true); document.removeEventListener('dragenter', dragEnter); document.removeEventListener('dragover', dragOver); document.removeEventListener('dragleave', dragLeave); document.removeEventListener('drop', fileDrop); document.removeEventListener('selectionchange', selectionChanged); document.removeEventListener('scroll', dismissSelectionAction, true); document.removeEventListener('scroll', captureViewportChanged, true); window.removeEventListener('resize', dismissSelectionAction); window.removeEventListener('resize', captureViewportChanged); closeAllChats(); forgetAllPasswords(); systemTheme.removeEventListener('change', applyTheme); flushProgress(); for (const timer of indexTimers.values()) clearTimeout(timer); clearTimeout(queryTimer); clearTimeout(toastTimer) })
+onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, true); document.removeEventListener('pointermove', rightMove, true); document.removeEventListener('mouseup', autoTranslate); document.removeEventListener('mousedown', middleDown); document.removeEventListener('auxclick', middleClick); document.removeEventListener('mouseup', hintOnSelection); document.removeEventListener('mouseup', prewarmOnSelection); document.removeEventListener('pointerdown', sideOutside, true); window.removeEventListener('kaizhi:open-ai-settings', openAiSettings); window.removeEventListener('kaizhi:explain-menu', explainMenu as EventListener); closeLooseCards(); stopAutoCheck(); clearTimeout(enteringTimer); disposed = true; ++openEpoch; dismissCaptureQuick(); stopDropListening?.(); clearWheelZoom(); readerInstances.clear(); glassContrast?.dispose(); document.removeEventListener('keydown', keydown); document.removeEventListener('contextmenu', appContextMenu); document.removeEventListener('wheel', wheel, true); document.removeEventListener('dragenter', dragEnter); document.removeEventListener('dragover', dragOver); document.removeEventListener('dragleave', dragLeave); document.removeEventListener('drop', fileDrop); document.removeEventListener('selectionchange', selectionChanged); document.removeEventListener('scroll', dismissSelectionAction, true); document.removeEventListener('scroll', captureViewportChanged, true); window.removeEventListener('resize', dismissSelectionAction); window.removeEventListener('resize', captureViewportChanged); closeAllChats(); forgetAllPasswords(); systemTheme.removeEventListener('change', applyTheme); flushProgress(); for (const timer of indexTimers.values()) clearTimeout(timer); clearTimeout(queryTimer); clearTimeout(toastTimer) })
 </script>
 
 <template>
@@ -2496,7 +2515,7 @@ onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); 
       </div>
     </TransitionGroup>
     <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" type="button" class="gesture-hint" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
-    <Transition name="toast"><div v-if="toast" class="toast-message" role="status"><span>{{ toast }}</span><button @click="toast = ''" data-tip="关闭提示" aria-label="关闭提示"><AppIcon name="close" :size="15" /></button></div></Transition>
+    <Transition name="toast"><div v-if="toast" class="toast-message" role="status"><span>{{ toast }}</span><button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = undefined">{{ toastAction.label }}</button><button @click="toast = ''" data-tip="关闭提示" aria-label="关闭提示"><AppIcon name="close" :size="15" /></button></div></Transition>
     <Transition name="dialog">
       <div v-if="detailsDoc" class="dialog-backdrop" @click.self="detailsId = ''"><aside v-trap="'.add-tag input'" class="document-details as-dialog" role="dialog" aria-modal="true" aria-label="文档详情" tabindex="-1"><div class="details-heading"><h3>文档详情</h3><button class="icon-button" @click="detailsId = ''" data-tip="关闭" aria-label="关闭文档详情"><AppIcon name="close" :size="17" /></button></div><div class="detail-icon"><AppIcon :name="detailsDoc.kind === 'pdf' ? 'file' : 'markdown'" :size="30" /></div><h4>{{ detailsDoc.name }}</h4><dl><dt>格式</dt><dd>{{ detailsDoc.kind === 'pdf' ? 'PDF' : 'Markdown' }}</dd><dt>文件大小</dt><dd>{{ size(detailsDoc.size) }}</dd><dt>加入时间</dt><dd>{{ date(detailsDoc.addedAt) }}</dd><dt>文件位置</dt><dd class="detail-path">{{ detailsDoc.path }}</dd></dl><p class="eyebrow">标签</p><div class="editable-tags"><span v-for="tag in detailsDoc.tags" :key="tag">{{ tag }}<button @click="removeTag(tag)" :data-tip="`移除标签 ${tag}`" :aria-label="`移除标签 ${tag}`"><AppIcon name="close" :size="12" /></button></span></div><form class="add-tag" @submit.prevent="addTag"><input v-model="tagInput" placeholder="添加标签" maxlength="40" /><button :disabled="!tagInput.trim()" data-tip="添加标签" aria-label="添加标签"><AppIcon name="plus" :size="16" /></button></form><button class="remove-document" @click="removeTarget = detailsDoc; detailsId = ''"><AppIcon name="trash" :size="16" />从文档库移除</button></aside></div>
     </Transition>

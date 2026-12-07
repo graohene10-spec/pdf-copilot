@@ -3401,6 +3401,16 @@ kbd {
   color: var(--control-ink);
 }
 
+/* 提示条里的操作按钮（如「开启」）：比关闭按钮宽，带强调色。 */
+.toast-message .toast-action {
+  width: auto;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .toast-enter-active {
   transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-bounce) var(--spring-bouncy);
 }
