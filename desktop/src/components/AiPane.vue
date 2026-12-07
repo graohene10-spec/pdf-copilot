@@ -1314,6 +1314,8 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
       <button class="header-button close-assistant" data-tip="关闭阅读助手" aria-label="关闭阅读助手" @click="emit('close')"><AppIcon name="close" :size="15" /></button>
     </header>
     <div class="ai-body">
+      <!-- 上沿淡出的遮罩只罩住对话、滚动条和问题刻度：问题预览放在遮罩外面，不被遮罩自成的那一层关住，才压得住钉住的页面预览。 -->
+      <div class="ai-fade">
       <div ref="messageList" class="ai-messages" data-glass-still @scroll.passive="onScroll" @click="answerClick">
         <LearningSetup v-if="!messages.length && state.learning?.phase === 'setup' && !side" :title="document.title" :options="state.learning.options" :outline="getOutline?.(document.id)" :has-selection="Boolean(context?.selection?.text || context?.selection?.image)" @start="startLearn" @cancel="cancelLearning(document.id, state.id)" />
         <SummarySetup v-else-if="!messages.length && state.summary && !state.summary.started && !side" :title="document.title" :options="state.summary.options" :outline="getOutline?.(document.id)" :has-selection="Boolean(context?.selection?.text || context?.selection?.image)" @start="startSummary" @cancel="cancelSetup" />
@@ -1406,6 +1408,7 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
       </div>
       <div v-if="marks.length" ref="tickColumn" class="rail-ticks" :class="{ hovering: tickPointer !== null }" :style="{ '--slot': `${tickSlot}px` }" aria-label="问题导航" @pointermove="tickHover" @pointerleave="tickLeave" @keydown.esc="previewEscape">
         <button v-for="(mark, index) in marks" :key="mark.id" class="rail-mark" :data-id="mark.id" :class="{ current: mark.current, hot: hoverMark?.id === mark.id, pinned: mark.pinned }" :style="{ '--grow': tickGrow(index) }" :aria-label="`跳到问题：${mark.text.slice(0, 30)}`" @click="goToMark(mark)" @focus="tickFocus(mark, $event)" @blur="hidePreviewSoon" />
+      </div>
       </div>
       <Transition name="rail-pop"><div v-if="hoverMark" ref="previewEl" class="rail-preview" :style="{ top: `clamp(56px, ${hoverTop}px, calc(100% - 56px))` }" @pointerenter="keepPreview" @pointerleave="hidePreviewSoon" @focusin="keepPreview" @focusout="hidePreviewSoon" @keydown.esc="previewEscape">
         <button type="button" class="rail-pin" :class="{ on: hoverMark.pinned }" :aria-pressed="hoverMark.pinned" :aria-label="hoverMark.pinned ? '取消钉住' : '钉住这一问'" :data-tip="hoverMark.pinned ? '取消钉住' : '钉住这一问'" @click="togglePin(hoverMark)"><AppIcon name="pin" :size="13" /></button>
@@ -1544,7 +1547,10 @@ button:disabled{opacity:.4;cursor:default}
 /* 弹出的对话记录与问题预览：更厚的弹层玻璃。 */
 /* 对话记录用实底（和提问预览卡一样），不透出后面的对话文字。 */
 .history-menu{--ink:var(--surface-ink);--control-ink:var(--surface-ink);--secondary:var(--surface-secondary);--muted:var(--surface-muted);background:var(--surface);border:1px solid var(--line-soft);box-shadow:0 18px 44px -18px rgb(0 0 0 / .36),0 2px 6px rgb(0 0 0 / .08);color:var(--ink)}
-.history-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:30;width:min(300px,calc(100vw - 40px));max-height:min(420px,60vh);display:flex;flex-direction:column;padding:6px;border-radius:var(--r-lg);transform-origin:20px 0}
+/* 工作区里的弹出层都用 --z-popover，压在钉住的页面预览上面。对话记录关在头部（z-index 8）的叠放上下文里，
+   只能连头部一起抬：打开时头部抬到弹出层那一层。 */
+.ai-header:has(.history-menu){z-index:var(--z-popover)}
+.history-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:var(--z-popover);width:min(300px,calc(100vw - 40px));max-height:min(420px,60vh);display:flex;flex-direction:column;padding:6px;border-radius:var(--r-lg);transform-origin:20px 0}
 .history-new{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:0;border-radius:var(--r-control);background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:none;font-size:13px;font-weight:600}
 .history-top{display:flex;gap:6px}
 .history-top .history-new{flex:1}
@@ -1610,7 +1616,7 @@ button:disabled{opacity:.4;cursor:default}
 .btw-pop-leave-active{transition:opacity var(--dur-1) var(--ease-soft)}
 .btw-pop-enter-from{opacity:0;translate:0 10px}.btw-pop-leave-to{opacity:0}
 .ai-composer{position:relative}
-.command-menu{position:absolute;left:12px;right:12px;bottom:calc(100% - 4px);z-index:20;display:grid;gap:2px;padding:5px;border-radius:12px;background:color-mix(in srgb,var(--surface) 95%,transparent);background-image:var(--popup-sheen,none);-webkit-backdrop-filter:blur(var(--popup-blur,18px)) saturate(var(--glass-sat,1.4));backdrop-filter:blur(var(--popup-blur,18px)) saturate(var(--glass-sat,1.4));border:1px solid var(--glass-outline);box-shadow:0 16px 36px -16px rgb(0 0 0 / .35)}
+.command-menu{position:absolute;left:12px;right:12px;bottom:calc(100% - 4px);z-index:var(--z-popover);display:grid;gap:2px;padding:5px;border-radius:12px;background:color-mix(in srgb,var(--surface) 95%,transparent);background-image:var(--popup-sheen,none);-webkit-backdrop-filter:blur(var(--popup-blur,18px)) saturate(var(--glass-sat,1.4));backdrop-filter:blur(var(--popup-blur,18px)) saturate(var(--glass-sat,1.4));border:1px solid var(--glass-outline);box-shadow:0 16px 36px -16px rgb(0 0 0 / .35)}
 .command-menu button{display:grid;grid-template-columns:auto auto 1fr;align-items:baseline;column-gap:8px;padding:7px 10px;border:0;border-radius:9px;background:none;box-shadow:none;text-align:left}
 .command-menu button.on{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .command-menu b{font:600 12.5px var(--font-mono,ui-monospace,monospace)}
@@ -1667,9 +1673,11 @@ button:disabled{opacity:.4;cursor:default}
 .quote-pop-enter-active{transition:opacity var(--dur-1) var(--ease-soft),scale var(--dur-2) var(--spring-snappy)}
 .quote-pop-leave-active{transition:opacity var(--dur-1) var(--ease-soft)}
 .quote-pop-enter-from{opacity:0;scale:.92}.quote-pop-leave-to{opacity:0}
-.ai-body{position:relative;flex:1;min-height:0;display:flex;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px);mask-image:linear-gradient(180deg,transparent 0,#000 14px)}
-/* 上下沿的淡出遮罩挂在外层 .ai-body 上，而不是滚动容器本身。对话列表单独成一层（will-change）：
-   半透明玻璃上的文字默认不走合成滚动，滚轮每动一帧都要把整屏文字重新栅格化，长回答里就一顿一顿的。 */
+.ai-body{position:relative;flex:1;min-height:0}
+/* 上沿的淡出遮罩挂在滚动容器外面一层 .ai-fade 上（铺满 .ai-body），而不是滚动容器本身。对话列表单独成一层（will-change）：
+   半透明玻璃上的文字默认不走合成滚动，滚轮每动一帧都要把整屏文字重新栅格化，长回答里就一顿一顿的。
+   遮罩会自成一层叠放上下文，问题预览（弹出层）因此放在 .ai-fade 外面。 */
+.ai-fade{position:absolute;inset:0;display:flex;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px);mask-image:linear-gradient(180deg,transparent 0,#000 14px)}
 .ai-messages{flex:1;min-width:0;overflow:auto;overscroll-behavior:contain;padding:18px 26px 8px 18px;scrollbar-width:none;will-change:transform}
 .ai-messages::-webkit-scrollbar{display:none}
 .scroll-rail{position:absolute;right:3px;top:6px;bottom:6px;width:14px;z-index:5;cursor:default;touch-action:none}
@@ -1689,7 +1697,7 @@ button:disabled{opacity:.4;cursor:default}
 .rail-mark.pinned::before{content:'';position:absolute;right:calc(18px + 16px * var(--grow,0));top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:var(--ink);transition:right .18s var(--spring-snappy)}
 .rail-mark.pinned.hot::before{right:38px}
 /* 悬停卡片用实底（浅色主题白、深色主题深灰），不用玻璃。 */
-.rail-preview{position:absolute;right:50px;z-index:7;width:min(300px,calc(100% - 64px));padding:12px 38px 12px 14px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line-soft);box-shadow:0 18px 44px -18px rgb(0 0 0 / .32),0 2px 6px rgb(0 0 0 / .06);color:var(--surface-ink);--ink:var(--surface-ink);--muted:var(--surface-muted);transform:translateY(-50%)}
+.rail-preview{position:absolute;right:50px;z-index:var(--z-popover);width:min(300px,calc(100% - 64px));padding:12px 38px 12px 14px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line-soft);box-shadow:0 18px 44px -18px rgb(0 0 0 / .32),0 2px 6px rgb(0 0 0 / .06);color:var(--surface-ink);--ink:var(--surface-ink);--muted:var(--surface-muted);transform:translateY(-50%)}
 .rail-pin{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;transition:background var(--dur-1) var(--ease-soft),color var(--dur-1) var(--ease-soft)}
 .rail-pin:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
 .rail-pin.on{color:var(--ink);background:color-mix(in srgb,var(--ink) 10%,transparent)}
@@ -1996,7 +2004,7 @@ textarea::placeholder{color:var(--muted);font-family:'Anthropic Serif','Source H
 .composer-drawer:not(.open){visibility:hidden;transition:height var(--dur-spring) var(--spring-snappy),opacity var(--dur-1) var(--ease-out),visibility 0s linear var(--dur-spring)}
 @media(prefers-reduced-motion:reduce){.composer-drawer,.composer-drawer>*{transition:none}}
 @media(prefers-reduced-motion:reduce){.ai-message,.thinking-label,.question-editor,.prompt-ghost{animation:none!important}}
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.ai-body{-webkit-mask-image:none;mask-image:none}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.ai-fade{-webkit-mask-image:none;mask-image:none}}
 /* 对话记录里，带任务的对话标题前的小标记。 */
 .kind-tag{flex:none;margin-right:6px;padding:1px 5px;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);border-radius:5px;color:var(--accent);font-size:11px;font-style:normal;line-height:1.3}
 /* 欢迎页上的两种任务：总结、学习。 */

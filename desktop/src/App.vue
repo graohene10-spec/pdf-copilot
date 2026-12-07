@@ -20,7 +20,7 @@ import { watchGridReflow } from './ui/grid-reflow'
 import BookmarkRail from './components/BookmarkRail.vue'
 import ClaudeBurst from './components/ClaudeBurst.vue'
 import { nudgeGlassMotion } from './ui/glass-motion'
-import { bookmarks, loadBookmarks, addBookmark, removeBookmark, clearBookmarks, restoreBookmarks, renameBookmark, restyleBookmark, neighbour, type BookmarkPosition, placeBookmark } from './library/bookmarks'
+import { bookmarks, loadBookmarks, addBookmark, removeBookmark, clearBookmarks, restoreBookmarks, renameBookmark, restyleBookmark, neighbour, type BookmarkPosition, placeBookmark, anchorBookmarks, addReturnMark, keepReturnMark } from './library/bookmarks'
 import { BOOKMARK_ARTS, artOf, addCustomArt, customArtList, loadCustomArts, removeCustomArt } from './library/bookmark-art'
 import { useFullscreen } from './ui/fullscreen'
 import { vLiquidSelection } from './ui/liquid-selection'
@@ -36,6 +36,7 @@ import SelectionTranslation from './components/SelectionTranslation.vue'
 import { startAutoCheck, stopAutoCheck } from './ui/updater'
 import { registerCustomFonts } from './ui/custom-fonts'
 import { covers, loadCovers, setCover, imageCover, pageCover, type Cover } from './library/covers'
+import { referenceCacheKey } from './reader/reference-cache'
 const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue'))
 const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue'))
 const AiPane = defineAsyncComponent(() => import('./components/AiPane.vue'))
@@ -472,9 +473,16 @@ function dropMarks(pairs: [string, string][]) {
   undoable(pairs.length > 1 ? `已删除 ${pairs.length} 个书签` : '已删除书签', () => { for (const [id, list] of before) restoreBookmarks(id, list); bookmarkTick.value++ })
 }
 // 移出文档库：先从列表里拿掉，过一会儿才真的删记录——这段时间里 Ctrl + Z 能原样拿回来（阅读进度、标签、书签都在）。
-const leaving = new Map<string, number>()
+const leaving = new Map<string, { timer: number; kind: Doc['kind'] }>()
 const REMOVE_AFTER = 30000
-function reallyRemove(id: string) { clearTimeout(leaving.get(id)); if (leaving.delete(id)) void library.remove(id).catch(() => { /* 下次打开它还在，不算丢 */ }) }
+function reallyRemove(id: string) {
+  const entry = leaving.get(id)
+  if (!entry) return
+  clearTimeout(entry.timer)
+  leaving.delete(id)
+  if (entry.kind === 'pdf') void library.setSetting(referenceCacheKey(id), '').catch(() => {})
+  void library.remove(id).catch(() => { /* 下次打开它还在，不算丢 */ })
+}
 window.addEventListener('pagehide', () => { for (const id of [...leaving.keys()]) reallyRemove(id) })
 function size(bytes: number) { return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB` }
 function date(value: number) {
@@ -686,6 +694,8 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: any) {
     text: value => { if (shown()) indexText(entry.id, value) },
     error: message => { if (shown()) { if (focused()) opening.value = false; notify(message) } },
     'font-size-change': value => { if (focused()) setMarkdownFontSize(value) },
+    // 阅读器要知道这一个「跳转前」真的留下了没有（这本书没在显示、书签已满就没留）：直接回它一声。
+    leave: (position: BookmarkPosition, kept: (done: boolean) => void) => { const done = shown() && !!addReturnMark(sourceId(entry.id), position); if (done) bookmarkTick.value++; kept(done) },
   }
   return entry
 }
@@ -976,7 +986,7 @@ watch(() => paneIds.value.join(), () => { for (const id of paneIds.value) void l
 function paneBookmarks(id: string) {
   void bookmarkTick.value
   const instance = readerInstances.get(id), doc = tabDoc(id)
-  return (bookmarks.get(sourceId(id)) || []).map(mark => ({ id: mark.id, name: mark.name, art: artOf(mark), flip: mark.flip, x: mark.x, ratio: instance?.bookmarkRatio?.(mark.position) ?? 0, hint: mark.position.page ? `第 ${mark.position.page} 页` : `${Math.round(Math.min(1, mark.position.progress || 0) * 100)}% 处` }))
+  return (bookmarks.get(sourceId(id)) || []).map(mark => ({ id: mark.id, name: mark.name, art: artOf(mark), flip: mark.flip, x: mark.x, hollow: mark.kind === 'return', ratio: instance?.bookmarkRatio?.(mark.position) ?? 0, hint: mark.position.page ? `第 ${mark.position.page} 页` : `${Math.round(Math.min(1, mark.position.progress || 0) * 100)}% 处` }))
     .filter(() => !!doc)
 }
 function addBookmarkHere(id = active.value?.id) {
@@ -995,13 +1005,19 @@ function jumpBookmark(id: string, markId: string) {
   bookmarkTarget = instance?.bookmarkRatio ? { id, ratio: instance.bookmarkRatio(mark.position), until: performance.now() + 900 } : undefined
   if (active.value?.id !== id && paneVisible(id)) focusPane(id)
   readerInstances.get(id)?.goToBookmark?.(mark.position)
+  if (mark.kind === 'return') { removeBookmark(sourceId(id), markId); bookmarkTick.value++ }
+}
+/** Alt + ←：回到最近一次远距离跳转之前的地方。 */
+function jumpBack() {
+  const id = active.value?.id, mark = id ? (bookmarks.get(sourceId(id)) || []).filter(item => item.kind === 'return').at(-1) : undefined
+  if (id && mark) jumpBookmark(id, mark.id)
 }
 function stepBookmark(direction: 1 | -1) {
   const id = active.value?.id, instance = id ? readerInstances.get(id) : undefined
   if (!id || !instance?.getBookmarkPosition) return
   const here = instance.getBookmarkPosition()
   if (!here) return
-  const list = (bookmarks.get(sourceId(id)) || []).map(mark => ({ id: mark.id, ratio: instance.bookmarkRatio(mark.position) }))
+  const list = (bookmarks.get(sourceId(id)) || []).filter(mark => mark.kind !== 'return').map(mark => ({ id: mark.id, ratio: instance.bookmarkRatio(mark.position) }))
   const moving = bookmarkTarget && bookmarkTarget.id === id && performance.now() < bookmarkTarget.until
   const next = neighbour(list, moving ? bookmarkTarget!.ratio : instance.bookmarkRatio(here), direction)
   if (next) jumpBookmark(id, next.id)
@@ -1009,6 +1025,13 @@ function stepBookmark(direction: 1 | -1) {
 function bookmarkMenu(id: string, markId: string, event: MouseEvent) {
   const source = sourceId(id), count = bookmarks.get(source)?.length || 0
   const x = event.clientX, y = event.clientY
+  if (bookmarks.get(source)?.find(item => item.id === markId)?.kind === 'return') {
+    contextMenu.value = { x, y, items: [
+      { label: '留作书签', icon: 'bookmark', action: () => { keepReturnMark(source, markId); bookmarkTick.value++ } },
+      { label: '删除', icon: 'trash', danger: true, separator: true, action: () => dropMarks([[source, markId]]) },
+    ] }
+    return
+  }
   contextMenu.value = { x, y, items: [
     { label: '命名…', icon: 'edit', action: () => { editingBookmark.value = markId } },
     { label: '换画风…', icon: 'image', action: () => chooseBookmarkArt(source, markId, x, y) },
@@ -1071,7 +1094,7 @@ function markGroupDown(event: PointerEvent, id: string) {
 const bookmarkGroups = computed(() => {
   void bookmarkTick.value
   const rank = new Map(markOrder.value.map((id, index) => [id, index]))
-  return [...documents.value].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)).map(doc => ({ doc, marks: [...(bookmarks.get(doc.id) || [])]
+  return [...documents.value].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)).map(doc => ({ doc, marks: (bookmarks.get(doc.id) || []).filter(mark => mark.kind !== 'return')
     .sort((a, b) => (a.position.page ?? 0) - (b.position.page ?? 0) || (a.position.fraction ?? a.position.progress ?? 0) - (b.position.fraction ?? b.position.progress ?? 0))
     .map(mark => ({ mark, art: artOf(mark), where: mark.position.page ? `第 ${mark.position.page} 页` : `${Math.round(Math.min(1, mark.position.progress || 0) * 100)}% 处` })) }))
     .filter(group => group.marks.length)
@@ -1931,13 +1954,13 @@ async function removeDocuments() {
 /** 撤销移出：还没真删的直接拿回来。已经过了时限的拿不回来，说一声。 */
 async function bringBack(ids: string[]) {
   let back = 0
-  for (const id of ids) if (leaving.has(id)) { clearTimeout(leaving.get(id)); leaving.delete(id); back++ }
+  for (const id of ids) if (leaving.has(id)) { clearTimeout(leaving.get(id)?.timer); leaving.delete(id); back++ }
   await refresh()
   if (back < ids.length) throw new Error(back ? `只恢复了 ${back} 份，其余已彻底移出，可重新加入文档库。` : '已彻底移出，可重新加入文档库。')
 }
 async function removeDocument(quiet = false, target = removeTarget.value) {
   if (!target) return
-  try { if (active.value?.id === target.id) rememberReader(); await flushProgress(); await progressWrites.get(target.id); clearTimeout(indexTimers.get(target.id)); indexTimers.delete(target.id); for (const tab of [...tabs.value]) if (sourceId(tab.doc.id) === target.id) closeTab(tab.doc.id); removeTarget.value = null; const id = target.id; leaving.set(id, window.setTimeout(() => reallyRemove(id), REMOVE_AFTER)); documents.value = documents.value.filter(doc => doc.id !== id); if (!quiet) undoable('已移出文档库，原文件还在', () => bringBack([id])) }
+  try { if (active.value?.id === target.id) rememberReader(); await flushProgress(); await progressWrites.get(target.id); clearTimeout(indexTimers.get(target.id)); indexTimers.delete(target.id); for (const tab of [...tabs.value]) if (sourceId(tab.doc.id) === target.id) closeTab(tab.doc.id); removeTarget.value = null; const id = target.id; leaving.set(id, { kind: target.kind, timer: window.setTimeout(() => reallyRemove(id), REMOVE_AFTER) }); documents.value = documents.value.filter(doc => doc.id !== id); if (!quiet) undoable('已移出文档库，原文件还在', () => bringBack([id])) }
   catch (error) { notify(reason(error)) }
 }
 let appliedBackground: string | undefined
@@ -2178,7 +2201,7 @@ function keydown(event: KeyboardEvent) {
     return
   }
   if (event.repeat && !['zoomIn', 'zoomOut', 'previousPage', 'nextPage'].includes(action)) { event.preventDefault(); return }
-  if (['outline', 'fitWidth', 'zoomOut', 'zoomIn', 'previousPage', 'nextPage', 'capture', 'split', 'inkPen', 'inkHighlighter', 'inkUnderline', 'bookmark', 'bookmarkPrev', 'bookmarkNext'].includes(action) && !active.value) return
+  if (['outline', 'fitWidth', 'zoomOut', 'zoomIn', 'previousPage', 'nextPage', 'capture', 'split', 'inkPen', 'inkHighlighter', 'inkUnderline', 'bookmark', 'bookmarkPrev', 'bookmarkNext', 'jumpBack'].includes(action) && !active.value) return
   if (action === 'fitWidth' && active.value?.kind !== 'pdf') return
   event.preventDefault()
   switch (action) {
@@ -2216,6 +2239,7 @@ function keydown(event: KeyboardEvent) {
     case 'bookmark': addBookmarkHere(); break
     case 'bookmarkPrev': stepBookmark(-1); break
     case 'bookmarkNext': stepBookmark(1); break
+    case 'jumpBack': jumpBack(); break
     case 'inkPen': reader.value?.pickInk?.('pen'); break
     case 'inkHighlighter': reader.value?.pickInk?.('highlighter'); break
     case 'inkUnderline': reader.value?.pickInk?.('underline'); break

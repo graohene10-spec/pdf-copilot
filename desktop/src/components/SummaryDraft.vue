@@ -82,7 +82,8 @@ watch(() => [draft.value.text, draft.value.writing] as const, ([, writing]) => {
 watch(() => props.conversationId, () => { shown = undefined; ask.value = null; void nextTick(render) })
 
 // ---- 划选一段，让助手改 ----
-const ask = ref<{ quote: string; left: number; top: number } | null>(null)
+// 小输入框不放在草稿面板里：面板自成一层（z-index 9），放在里面就被钉住的页面预览压住。挂到面板的父元素上（layer），坐标仍按面板算，加上面板的 left。
+const ask = ref<{ quote: string; left: number; top: number; width: number } | null>(null), layer = ref<HTMLElement>()
 const instruction = ref(''), field = ref<HTMLInputElement>()
 // 输入框一拿到焦点，纸上的选区就没了：用自定义高亮把那一段继续标着，读者看得见自己要改的是哪儿。
 const HIGHLIGHT = 'draft-ask'
@@ -105,7 +106,7 @@ function selected() {
   const below = last.bottom - base.top + 8, above = first.top - base.top - ASK_HEIGHT - 8
   const top = below <= floor ? below : above >= roof ? above : floor
   const anchor = top === above ? first.left - base.left + width / 2 : last.right - base.left
-  ask.value = { quote: text.slice(0, 800), left: Math.max(16, Math.min(base.width - width - 16, anchor - width / 2)), top }
+  ask.value = { quote: text.slice(0, 800), left: Math.max(16, Math.min(base.width - width - 16, anchor - width / 2)), top, width }
   instruction.value = ''
   void nextTick(() => field.value?.focus({ preventScroll: true }))
 }
@@ -127,6 +128,7 @@ onMounted(() => {
   observer = new ResizeObserver(place); mutations = new MutationObserver(watchPanes)
   if (root.value?.parentElement) mutations.observe(root.value.parentElement, { childList: true })
   watchPanes(); render()
+  layer.value = root.value?.parentElement || undefined
   document.addEventListener('pointerdown', away, true)
 })
 onBeforeUnmount(() => { observer?.disconnect(); mutations?.disconnect(); clearTimeout(timer); mark(); document.removeEventListener('pointerdown', away, true) })
@@ -160,10 +162,12 @@ async function copy() {
       </div>
       <article v-show="size" ref="paper" class="markdown-paper draft-paper" @mouseup="selected"></article>
     </div>
-    <form v-if="ask" class="draft-ask" :style="{ left: `${ask.left}px`, top: `${ask.top}px` }" @submit.prevent="send">
+    <Teleport v-if="ask && layer" :to="layer">
+    <form class="draft-ask" :style="{ left: `${box.left + ask.left}px`, top: `${ask.top}px`, width: `${ask.width}px` }" @submit.prevent="send" @keydown.esc.stop="ask = null">
       <input ref="field" v-model="instruction" type="text" maxlength="400" placeholder="这一段怎么改？比如：展开讲、换个例子" aria-label="这一段怎么改" @keydown.enter="($event.isComposing || $event.keyCode === 229) && $event.stopPropagation()" @keydown.esc.prevent.stop="ask = null" />
       <button type="submit" :disabled="!instruction.trim()" aria-label="让助手改" :data-tip="instruction.trim() ? '让助手改这一段' : '先写一句怎么改'"><AppIcon name="arrow-up" :size="14" /></button>
     </form>
+    </Teleport>
   </section>
 </template>
 
@@ -208,7 +212,8 @@ async function copy() {
 .draft-lines i{width:var(--w);height:11px;border-radius:6px;background:color-mix(in srgb,var(--ink) 8%,transparent);animation:draft-line 1.4s ease-in-out 30 alternate;animation-delay:calc(var(--i) * 90ms)}
 @keyframes draft-line{from{opacity:.45}to{opacity:1}}
 /* 划选之后冒出来的小输入框。 */
-.draft-ask{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;box-sizing:border-box;width:min(440px,calc(100% - 32px));height:46px;padding:0 7px 0 16px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:12px;background:var(--surface,var(--canvas));box-shadow:0 12px 30px -12px rgb(0 0 0 / .4);animation:draft-in var(--dur-2) var(--ease-out) both}
+/* 它是弹出层，要压在钉住的页面预览上面（--z-popover）：挂在草稿面板外面、和面板同一个父元素里（见模板里的 Teleport），宽度由脚本按面板算好。 */
+.draft-ask{position:absolute;z-index:var(--z-popover);display:flex;align-items:center;gap:8px;box-sizing:border-box;height:46px;padding:0 7px 0 16px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:12px;background:var(--surface,var(--canvas));box-shadow:0 12px 30px -12px rgb(0 0 0 / .4);animation:draft-in var(--dur-2) var(--ease-out) both}
 .draft-ask input{flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:inherit;font-size:13.5px;outline:0;text-overflow:ellipsis}
 .draft-ask input::placeholder{color:var(--muted)}
 .draft-ask button{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--accent);box-shadow:none;color:var(--accent-on,#fff)}

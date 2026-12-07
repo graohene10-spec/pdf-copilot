@@ -10,7 +10,7 @@ export const PREDICT_LEVELS: { id: PredictLevel; label: string; note: string }[]
   { id: 'deep', label: '深入', note: '追问条件、反例和前后联系' },
   { id: 'expert', label: '拓展', note: '推广、质疑假设、联系别的领域' },
 ]
-export type ShortcutAction = 'import' | 'search' | 'find' | 'fullscreen' | 'settings' | 'sidebar' | 'chrome' | 'ai' | 'outline' | 'capture' | 'fitWidth' | 'zoomOut' | 'zoomIn' | 'previousPage' | 'nextPage' | 'aiSend' | 'aiStop' | 'nextTab' | 'previousTab' | 'closeTab' | 'split' | 'inkPen' | 'inkHighlighter' | 'inkUnderline' | 'bookmark' | 'bookmarkPrev' | 'bookmarkNext' | 'translate'
+export type ShortcutAction = 'import' | 'search' | 'find' | 'fullscreen' | 'settings' | 'sidebar' | 'chrome' | 'ai' | 'outline' | 'capture' | 'fitWidth' | 'zoomOut' | 'zoomIn' | 'previousPage' | 'nextPage' | 'aiSend' | 'aiStop' | 'nextTab' | 'previousTab' | 'closeTab' | 'split' | 'inkPen' | 'inkHighlighter' | 'inkUnderline' | 'bookmark' | 'bookmarkPrev' | 'bookmarkNext' | 'jumpBack' | 'translate'
 /** The assistant's mark on its empty screen: a built-in glyph or the user's own image (GIF/APNG/WebP animate). */
 export type AssistantAvatar = { kind: AvatarKind; image: string | null }
 export type AvatarKind = 'crab' | 'claude' | 'chatgpt' | 'deepseek' | 'custom'
@@ -142,6 +142,7 @@ export const SHORTCUTS: { action: ShortcutAction; label: string }[] = [
   { action: 'split', label: '并排阅读' },
   { action: 'inkPen', label: '标记：钢笔' }, { action: 'inkHighlighter', label: '标记：荧光笔' }, { action: 'inkUnderline', label: '标记：下划线' },
   { action: 'bookmark', label: '在当前位置加书签' }, { action: 'bookmarkPrev', label: '跳到上一个书签' }, { action: 'bookmarkNext', label: '跳到下一个书签' },
+  { action: 'jumpBack', label: '回到跳转前的位置' },
   { action: 'translate', label: '机翻选中的文字 / 打开翻译栏' },
 ]
 export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = Object.freeze({
@@ -152,7 +153,7 @@ export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = Objec
   aiSend: '', aiStop: 'Ctrl+Shift+Enter',
   nextTab: 'Ctrl+Tab', previousTab: 'Ctrl+Shift+Tab', closeTab: 'Ctrl+KeyW', split: 'Ctrl+Backslash',
   inkPen: 'Alt+Digit1', inkHighlighter: 'Alt+Digit2', inkUnderline: 'Alt+Digit3',
-  bookmark: 'Alt+KeyB', bookmarkPrev: 'Ctrl+ArrowUp', bookmarkNext: 'Ctrl+ArrowDown',
+  bookmark: 'Alt+KeyB', bookmarkPrev: 'Ctrl+ArrowUp', bookmarkNext: 'Ctrl+ArrowDown', jumpBack: 'Alt+ArrowLeft',
   translate: 'Ctrl+KeyT',
 })
 const LEGACY_GLASS: Record<string, number> = { clear: 85, balanced: 70, rich: 30, solid: 0 }
@@ -168,7 +169,7 @@ const labels: Record<string, string> = { Comma: ',', Period: '.', Minus: '−', 
 const reserved = new Set([
   'Ctrl+KeyN', 'Ctrl+KeyL', 'Ctrl+KeyR', 'Ctrl+KeyP', 'Ctrl+KeyS', 'Ctrl+KeyH', 'Ctrl+KeyD', 'Ctrl+KeyJ',
   'Ctrl+Shift+KeyT', 'Ctrl+Shift+KeyN', 'Ctrl+Shift+KeyW', 'Ctrl+Shift+KeyI', 'Ctrl+Shift+KeyJ', 'Ctrl+Shift+KeyB', 'Ctrl+Shift+Delete',
-  'Ctrl+PageUp', 'Ctrl+PageDown', 'Ctrl+F4', 'Alt+F4', 'Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+Home',
+  'Ctrl+PageUp', 'Ctrl+PageDown', 'Ctrl+F4', 'Alt+F4', 'Alt+ArrowRight', 'Alt+Home',
   'Meta+KeyL', 'Meta+KeyD',
 ])
 function keyCode(value: string): string | null {

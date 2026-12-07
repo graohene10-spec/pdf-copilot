@@ -198,6 +198,7 @@ export class ContinuousPdfViewer {
       if (annotation.dest) {
         link = document.createElement('button'); link.type = 'button'; link.setAttribute('aria-label', '跳转文档内部链接');
         link.addEventListener('click', () => this.onDestination?.(annotation.dest));
+        link.pdfDest = annotation.dest; // 指上去预览时要知道它去哪儿
       } else {
         try { if (!['http:', 'https:', 'mailto:'].includes(new URL(annotation.url).protocol)) continue; }
         catch { continue; }

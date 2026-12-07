@@ -206,6 +206,9 @@
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'Cascadia Code', Consolas, ui-monospace, monospace;
 
+  /* 叠放次序。工作区（.app-main）自成一层：书页、面板和它们的零件在 1–20；钉住的预览（--z-peek）浮在这些上面；
+     工作区里的下拉、弹出层用 --z-popover，在预览上面。外壳里的对话框、提示条，body 上的浮层，整个都在工作区上面。 */
+  --z-peek: 24;
   --z-drawer: 8;
   --z-popover: 30;
   --z-dialog: 80;

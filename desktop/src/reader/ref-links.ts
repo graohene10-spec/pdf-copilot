@@ -1,0 +1,72 @@
+// 书内超链接：定理、引理、式子这类带编号的引用。后台把整本书的文字读一遍建索引（references.ts），
+// 页面画好后在引用处铺一层透明按钮，带一条淡淡的下划线。原书自带的链接在同一处时让给原书。
+import { pacer } from './pace.mjs'
+import { createReferenceIndex, type RefLink, type RefDefinition } from './references'
+
+export type { RefLink, RefDefinition }
+
+/** 一页一页取文字，取完整本书再配对（引用常常写在被引的那条前面）。stale() 为真就中途放弃。 */
+export async function buildReferenceIndex(pdf: any, outline: { title: string; page: number | null; depth: number }[], stale: () => boolean) {
+  const index = createReferenceIndex({ outline }), pause = pacer(12)
+  for (let number = 1; number <= pdf.numPages; number++) {
+    const page = await pdf.getPage(number)
+    const content = await page.getTextContent()
+    if (stale()) return null
+    index.addPage({ page: number, items: content.items, styles: content.styles, view: page.view })
+    await pause()
+  }
+  return index.finish().links
+}
+
+/** 在一页的链接层里铺引用按钮。位置按页面大小的百分比记：页面先拉伸着等重画时也对得上。 */
+export function drawReferenceLinks(view: any, links: RefLink[] | undefined) {
+  const old = view.links.querySelectorAll('.ref-link')
+  // 先全部量完，最后一次换上：边量边往页面里加按钮，每量一次浏览器都得重排一遍。
+  const buttons = links?.length ? referenceButtons(view, links) : []
+  for (const node of old) node.remove()
+  view.links.append(...buttons)
+}
+
+function referenceButtons(view: any, links: RefLink[]) {
+  const buttons: HTMLElement[] = [], divs: HTMLElement[] | undefined = view.layer?.textDivs
+  if (!divs) return buttons
+  const box = view.links.getBoundingClientRect()
+  if (!box.width || !box.height) return buttons
+  const native = [...view.links.querySelectorAll('.pdf-link')].map((link: Element) => link.getBoundingClientRect())
+  const range = document.createRange()
+  for (const link of links) {
+    const rects: DOMRect[] = []
+    for (const { item, start, end } of link.segments) {
+      const text = divs[item]?.firstChild
+      if (!text || text.nodeType !== Node.TEXT_NODE) continue
+      const length = text.textContent!.length
+      range.setStart(text, Math.min(start, length)); range.setEnd(text, Math.min(end, length))
+      for (const rect of range.getClientRects()) if (rect.width > .5 && rect.height > .5) rects.push(rect)
+    }
+    if (!rects.length || rects.some(rect => native.some(other => overlap(rect, other)))) continue
+    for (const line of lines(rects)) {
+      const button = document.createElement('button') as HTMLButtonElement & { refTarget?: RefDefinition }
+      button.type = 'button'; button.className = 'ref-link'
+      button.setAttribute('aria-label', `跳到${link.target.label}`)
+      button.refTarget = link.target
+      Object.assign(button.style, { left: percent(line.left - box.left, box.width), top: percent(line.top - box.top, box.height), width: percent(line.right - line.left, box.width), height: percent(line.bottom - line.top, box.height) })
+      buttons.push(button)
+    }
+  }
+  return buttons
+}
+
+const percent = (value: number, whole: number) => `${(value / whole * 100).toFixed(3)}%`
+const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+/** 同一行上的几段并成一个按钮：编号常被拆成好几个文字块。 */
+function lines(rects: DOMRect[]) {
+  const out: { left: number; top: number; right: number; bottom: number }[] = []
+  for (const rect of rects) {
+    const middle = (rect.top + rect.bottom) / 2
+    const row = out.find(line => Math.abs((line.top + line.bottom) / 2 - middle) < Math.min(line.bottom - line.top, rect.height) / 2)
+    if (!row) { out.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }); continue }
+    row.left = Math.min(row.left, rect.left); row.right = Math.max(row.right, rect.right)
+    row.top = Math.min(row.top, rect.top); row.bottom = Math.max(row.bottom, rect.bottom)
+  }
+  return out
+}

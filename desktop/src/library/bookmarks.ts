@@ -11,6 +11,7 @@ export type Bookmark = {
   /** 画风（bookmark-art.ts 里的一种）。 */ art?: string
   /** 掉了头：燕尾朝左。贴在书页左边时就是这样。 */ flip?: boolean
   /** 不贴边、自己摆的横向位置：平的那一头在书页宽度上的比例（0 是左边，1 是右边，可以在页外）。没有就是贴边。 */ x?: number
+  /** 「跳转前」：远距离跳转时在原处自动留下的，点它回到原处后就去掉；没有就是自己加的书签。 */ kind?: 'return'
 }
 
 const KEY = (id: string) => `bookmarks.v1.${id}`
@@ -32,7 +33,7 @@ function valid(value: any): value is Bookmark {
 export function loadBookmarks(id: string) {
   if (!loading.has(id)) loading.set(id, (async () => {
     let list: Bookmark[] = []
-    try { const parsed = JSON.parse(await library.getSetting(KEY(id)) || '[]'); if (Array.isArray(parsed)) list = parsed.filter(valid).slice(0, MAX).map(item => ({ ...item, name: item.name.slice(0, 40), art: validArt(item.art) ? item.art : undefined, flip: item.flip === true ? true : undefined, x: typeof item.x === 'number' && Number.isFinite(item.x) ? Math.max(-4, Math.min(5, item.x)) : undefined })) }
+    try { const parsed = JSON.parse(await library.getSetting(KEY(id)) || '[]'); if (Array.isArray(parsed)) list = parsed.filter(valid).slice(0, MAX + 5).map(item => ({ ...item, name: item.name.slice(0, 40), art: validArt(item.art) ? item.art : undefined, kind: item.kind === 'return' ? 'return' as const : undefined, flip: item.flip === true ? true : undefined, x: typeof item.x === 'number' && Number.isFinite(item.x) ? Math.max(-4, Math.min(5, item.x)) : undefined })) }
     catch { /* 没有书签或数据损坏时从空列表开始 */ }
     if (!bookmarks.has(id)) bookmarks.set(id, list)
   })())
@@ -42,7 +43,7 @@ function save(id: string) { void library.setSetting(KEY(id), JSON.stringify(book
 
 export function addBookmark(id: string, position: BookmarkPosition) {
   const list = bookmarks.get(id) || []
-  if (list.length >= MAX) return null
+  if (list.filter(mark => mark.kind !== 'return').length >= MAX) return null
   const mark: Bookmark = { id: crypto.randomUUID(), name: '', position, createdAt: Date.now(), art: pickArt(list) }
   bookmarks.set(id, [...list, mark])
   save(id)
@@ -50,6 +51,31 @@ export function addBookmark(id: string, position: BookmarkPosition) {
 }
 export function removeBookmark(id: string, markId: string) {
   bookmarks.set(id, (bookmarks.get(id) || []).filter(mark => mark.id !== markId))
+  save(id)
+}
+/** 给旧的 Markdown 书签补上原文行号和行首的字（位置别的部分不动）。 */
+export function anchorBookmarks(id: string, anchors: Map<string, { line: number; part: number; offset?: number; dy?: number }>) {
+  if (!anchors.size) return
+  bookmarks.set(id, (bookmarks.get(id) || []).map(mark => anchors.has(mark.id) ? { ...mark, position: { ...mark.position, ...anchors.get(mark.id) } } : mark))
+  save(id)
+}
+// 「跳转前」书签只留最近几个：点目录、链接、搜索结果一路跳下去，最早的那些自然挤掉。
+const RETURN_KEEP = 5
+/** 远距离跳转前在原处留一个「跳转前」书签。和最近那一个在同一处（连着跳了几下）就只挪到最新，不重复留。 */
+export function addReturnMark(id: string, position: BookmarkPosition) {
+  const list = bookmarks.get(id) || []
+  const near = (a: BookmarkPosition, b: BookmarkPosition) => a.page !== undefined ? a.page === b.page && Math.abs((a.fraction ?? 0) - (b.fraction ?? 0)) < .04 : Math.abs((a.progress ?? 0) - (b.progress ?? 0)) < .004
+  const others = list.filter(mark => mark.kind !== 'return'), returns = list.filter(mark => mark.kind === 'return' && !near(mark.position, position))
+  if (others.length >= MAX) return null
+  const mark: Bookmark = { id: crypto.randomUUID(), name: '', position, createdAt: Date.now(), kind: 'return' }
+  bookmarks.set(id, [...others, ...[...returns, mark].slice(-RETURN_KEEP)])
+  save(id)
+  return mark
+}
+/** 「留作书签」：把一个「跳转前」变成普通书签（配一幅画），以后不会自动消失。 */
+export function keepReturnMark(id: string, markId: string) {
+  const list = bookmarks.get(id) || []
+  bookmarks.set(id, list.map(mark => mark.id === markId ? { ...mark, kind: undefined, art: pickArt(list.filter(other => other.kind !== 'return')) } : mark))
   save(id)
 }
 /** 撤销用：把一份文档的书签整个放回去。 */

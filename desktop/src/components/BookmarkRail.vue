@@ -8,9 +8,12 @@
 // 按住书页上的小书签（长按，或者按着拖开）可以挪位置：竖向挪到哪儿它就标记哪儿；横向靠近书页右边会吸上去，
 // 靠近左边也会吸上去并且掉头（燕尾朝左），这也是给书签掉头的办法；两边都不靠就停在松手的地方。
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import type { FunctionalComponent } from 'vue'
 import type { BookmarkArt } from '../library/bookmark-art'
 
-type Mark = { id: string; name: string; ratio: number; hint: string; art: BookmarkArt; flip?: boolean; x?: number }
+/** hollow：「跳转前」书签，空心、没有画。 */
+type Mark = { id: string; name: string; ratio: number; hint: string; art: BookmarkArt; flip?: boolean; x?: number; hollow?: boolean }
+const HOLLOW = '<path d="M.75 .75H43.25L36.5 9 43.25 17.25H.75Z"/>'
 /** left / edge：那一页的右边和左边。 */
 type Place = { host: HTMLElement; scroller: HTMLElement; shift: number; top: number; left: number; edge: number; width: number; height: number }
 type Dock = 'right' | 'left' | 'free'
@@ -21,9 +24,9 @@ const props = defineProps<{ marks: Mark[]; editing?: string | null; place?: (id:
 const emit = defineEmits<{ move: [id: string, to: { top: number; left: number; dock: Dock; flip: boolean }]; jump: [id: string]; menu: [id: string, event: MouseEvent]; batch: [ids: string[], event: MouseEvent]; rename: [id: string, name: string]; remove: [id: string]; removeMany: [ids: string[]]; cancel: [] }>()
 const layer = ref<HTMLElement>(), field = ref<HTMLInputElement[]>()
 const draft = ref(''), paneHeight = ref(0)
-const spots = reactive(new Map<string, Spot>()), away = reactive(new Set<string>()), picked = reactive(new Set<string>())
+const spots = reactive(new Map<string, Spot>()), picked = reactive(new Set<string>())
 const host = shallowRef<HTMLElement | null>(null), sheet = ref({ width: 0, height: 0 })
-let scroller: HTMLElement | null = null, shift = 0
+let scroller: HTMLElement | null = null
 const band = ref<{ left: number; top: number; width: number; height: number } | null>(null)
 
 watch(() => props.editing, async id => {
@@ -70,7 +73,7 @@ function relayout() {
   for (const id of [...spots.keys()]) if (!seen.has(id)) spots.delete(id)
   if (first) {
     if (host.value !== first.host) host.value = first.host
-    scroller = first.scroller; shift = first.shift
+    scroller = first.scroller
     const box = layer.value?.getBoundingClientRect(), view = scroller.getBoundingClientRect()
     if (box) {
       const next = { top: Math.round(view.top - box.top), height: scroller.clientHeight, right: Math.max(4, Math.round(box.right - (view.left + scroller.clientLeft + scroller.clientWidth))) }
@@ -78,20 +81,10 @@ function relayout() {
     }
     if (sheet.value.width !== first.width || sheet.value.height !== first.height) sheet.value = { width: first.width, height: first.height }
   } else if (!props.marks.length || !props.place) host.value = null
-  rescan()
 }
-/* 滚动时只判断每个书签在不在视野里（不在的，右侧补一条细线）；位置不用动，书签本来就跟着书页滚。 */
-function rescan() {
-  const top = scroller?.scrollTop ?? 0, height = scroller?.clientHeight ?? 0
-  for (const mark of props.marks) {
-    const spot = spots.get(mark.id), y = spot ? spot.top + shift - top : -1
-    const gone = !spot || y < 6 || y > height - 8
-    if (gone !== away.has(mark.id)) { if (gone) away.add(mark.id); else away.delete(mark.id) }
-  }
-  for (const id of [...away]) if (!props.marks.some(mark => mark.id === id)) away.delete(id)
-}
-let frame = 0, timer: ReturnType<typeof setInterval> | undefined, resize: ResizeObserver | undefined
-function schedule() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; rescan() }) }
+let timer: ReturnType<typeof setInterval> | undefined, resize: ResizeObserver | undefined
+// 正文分批量高时，页签也要在这一帧回到它的文字上。
+watch(host, (next, old) => { if (old) resize?.unobserve(old); if (next) resize?.observe(next) })
 watch(() => props.marks, () => void nextTick(relayout), { deep: false })
 
 // 同一列里挨得太近的书签互相让开：先各就各位，从上往下推开；推出底边就从下往上再收一遍。放不下时间距缩小。
@@ -125,8 +118,14 @@ const tabs = computed(() => {
   }
   const max = Math.max(12, sheet.value.height - 12)
   spread(right, 12, max); spread(left, 12, max)
-  return [...right, ...left, ...loose]
+  return new Map([...right, ...left, ...loose].map(item => [item.key, item]))
 })
+// 位置在页签自己这一层更新；只移动时，动画组不用量每个子元素的前后位置。
+const PageTab: FunctionalComponent<{ id: string }> = ({ id }, { slots }) => {
+  const item = tabs.value.get(id)
+  return item ? slots.default?.(item)[0] : null
+}
+PageTab.props = ['id']
 
 // ---- 按住书页上的小书签挪位置 ----
 const lift = ref<{ id: string; top: number; left: number; flip: boolean; dock: Dock } | null>(null)
@@ -241,30 +240,30 @@ function paneMouseDown(event: MouseEvent) { if (swallow) { event.preventDefault(
 let pane: HTMLElement | null = null
 onMounted(() => {
   pane = layer.value?.parentElement || null
-  pane?.addEventListener('scroll', schedule, true)
   pane?.addEventListener('pointerdown', paneDown, true)
   pane?.addEventListener('mousedown', paneMouseDown, true)
   resize = new ResizeObserver(() => { paneHeight.value = layer.value?.clientHeight || 0; relayout() })
   if (layer.value) resize.observe(layer.value)
   // 缩放、换页面视图会改变书页的位置，隔一会儿重新量一次。
-  timer = setInterval(relayout, 600)
+  timer = setInterval(() => { if (!document.documentElement.hasAttribute('data-panel-drag')) relayout() }, 600)
   relayout()
 })
 onBeforeUnmount(() => {
-  pane?.removeEventListener('scroll', schedule, true); pane?.removeEventListener('pointerdown', paneDown, true); pane?.removeEventListener('mousedown', paneMouseDown, true)
-  resize?.disconnect(); clearInterval(timer); cancelAnimationFrame(frame)
+  pane?.removeEventListener('pointerdown', paneDown, true); pane?.removeEventListener('mousedown', paneMouseDown, true)
+  resize?.disconnect(); clearInterval(timer)
 })
 </script>
 
 <template>
   <div ref="layer" class="bookmark-layer" tabindex="-1" aria-label="书签" @keydown="layerKey">
     <Transition name="bookmark-guide"><i v-if="lines.length" class="bookmark-guide" :style="{ top: `${rail.top}px`, height: `${Math.max(0, rail.height || paneHeight - rail.top)}px`, right: `${rail.right - RAIL_IN}px` }" aria-hidden="true"></i></Transition>
-    <TransitionGroup name="bookmark">
-      <div v-for="item in lines" :key="item.key" class="bookmark" :class="{ picked: picked.has(item.mark.id) }" :data-mark="item.mark.id" :style="{ top: `${item.top}px`, right: `${rail.right}px` }">
-        <button type="button" class="bookmark-hit" :aria-label="item.mark.name ? `书签：${item.mark.name}` : `书签 · ${item.mark.hint}`" :data-tip="`${item.mark.art.name} · ${item.mark.hint}`" @click="click(item.mark, $event)" @keydown.delete.prevent="remove(item.mark)" @contextmenu.prevent.stop="menu(item.mark, $event)">
+    <TransitionGroup v-memo="[marks]" name="bookmark">
+      <div v-for="item in lines" :key="item.key" class="bookmark" :class="{ picked: picked.has(item.mark.id), hollow: item.mark.hollow }" :data-mark="item.mark.id" :style="{ top: `${item.top}px`, right: `${rail.right}px` }">
+        <button type="button" class="bookmark-hit" :aria-label="item.mark.name ? `书签：${item.mark.name}` : `书签 · ${item.mark.hint}`" :data-tip="item.mark.hollow ? `跳转前 · ${item.mark.hint}` : `${item.mark.art.name} · ${item.mark.hint}`" @click="click(item.mark, $event)" @keydown.delete.prevent="remove(item.mark)" @contextmenu.prevent.stop="menu(item.mark, $event)">
           <span v-if="item.mark.name" class="bookmark-label">{{ item.mark.name }}</span>
-          <i class="bookmark-line" :style="{ color: item.mark.art.tint }" aria-hidden="true"></i>
-          <span class="bookmark-art" aria-hidden="true"><svg :key="item.mark.art.id" viewBox="0 0 96 40" preserveAspectRatio="xMaxYMid slice" v-html="item.mark.art.svg" /></span>
+          <!-- 「跳转前」没有画，刻度用强调色（.bookmark-line 的默认色）：画的颜色在有的主题里几乎看不见。 -->
+          <i class="bookmark-line" :style="item.mark.hollow ? undefined : { color: item.mark.art.tint }" aria-hidden="true"></i>
+          <span v-if="!item.mark.hollow" class="bookmark-art" aria-hidden="true"><svg :key="item.mark.art.id" viewBox="0 0 96 40" preserveAspectRatio="xMaxYMid slice" v-html="item.mark.art.svg" /></span>
         </button>
       </div>
     </TransitionGroup>
@@ -272,14 +271,16 @@ onBeforeUnmount(() => {
     <!-- 小书签挂进书页所在的滚动内容里：和书页一层，跟着滚，被上面的工具栏挡住。 -->
     <Teleport v-if="host" :to="host">
       <div class="bookmark-sheet" :style="{ width: `${sheet.width}px`, height: `${sheet.height}px` }">
-        <TransitionGroup name="bookmark-tab">
-          <div v-for="item in tabs" :key="item.key" class="bookmark on-page" :class="{ named: item.mark.name, editing: editing === item.mark.id, picked: picked.has(item.mark.id), inward: item.inward, flip: item.flip, lifted: item.lifted, docked: item.dock !== 'free' }" :data-mark="item.mark.id" :style="{ top: `${item.top}px`, left: `${item.left}px` }">
-            <input v-if="editing === item.mark.id" ref="field" v-model="draft" class="bookmark-field" maxlength="40" placeholder="给书签起个名字" aria-label="书签名称" @keydown="key($event, item.mark.id)" @blur="commit(item.mark.id)" />
-            <button v-else type="button" class="bookmark-hit" :aria-label="item.mark.name ? `书签：${item.mark.name}` : `书签 · ${item.mark.hint}`" :data-tip="item.lifted ? undefined : `${item.mark.art.name} · ${item.mark.hint} · 按住拖动可移动`" @pointerdown="tabDown(item.mark, $event)" @click="click(item.mark, $event)" @keydown.delete.prevent="remove(item.mark)" @contextmenu.prevent.stop="menu(item.mark, $event)">
-              <span class="bookmark-art" aria-hidden="true"><svg :key="item.mark.art.id" viewBox="0 0 96 40" preserveAspectRatio="xMinYMid slice" v-html="item.mark.art.svg" /></span>
-              <span v-if="item.mark.name" class="bookmark-label">{{ item.mark.name }}</span>
-            </button>
-          </div>
+        <TransitionGroup v-memo="[marks]" name="bookmark-tab">
+          <PageTab v-for="mark in marks" :key="mark.id" :id="mark.id" v-slot="item">
+            <div class="bookmark on-page" :class="{ hollow: item.mark.hollow, named: item.mark.name, editing: editing === item.mark.id, picked: picked.has(item.mark.id), inward: item.inward, flip: item.flip, lifted: item.lifted, docked: item.dock !== 'free' }" :data-mark="item.mark.id" :style="{ top: `${item.top}px`, left: `${item.left}px` }">
+              <input v-if="editing === item.mark.id" ref="field" v-model="draft" class="bookmark-field" maxlength="40" placeholder="给书签起个名字" aria-label="书签名称" @keydown="key($event, item.mark.id)" @blur="commit(item.mark.id)" />
+              <button v-else type="button" class="bookmark-hit" :aria-label="item.mark.name ? `书签：${item.mark.name}` : `书签 · ${item.mark.hint}`" :data-tip="item.lifted ? undefined : item.mark.hollow ? `跳转前 · ${item.mark.hint}` : `${item.mark.art.name} · ${item.mark.hint} · 按住拖动可移动`" @pointerdown="tabDown(item.mark, $event)" @click="click(item.mark, $event)" @keydown.delete.prevent="remove(item.mark)" @contextmenu.prevent.stop="menu(item.mark, $event)">
+                <span class="bookmark-art" aria-hidden="true"><svg v-if="item.mark.hollow" class="hollow-art" viewBox="0 0 44 18" preserveAspectRatio="none" v-html="HOLLOW" /><svg v-else :key="item.mark.art.id" viewBox="0 0 96 40" preserveAspectRatio="xMinYMid slice" v-html="item.mark.art.svg" /></span>
+                <span v-if="item.mark.name" class="bookmark-label">{{ item.mark.name }}</span>
+              </button>
+            </div>
+          </PageTab>
         </TransitionGroup>
       </div>
     </Teleport>
@@ -336,6 +337,13 @@ onBeforeUnmount(() => {
 .bookmark.on-page.lifted .bookmark-art,.bookmark.on-page.lifted .bookmark-hit:hover .bookmark-art{width:44px;height:18px;scale:1.16;filter:drop-shadow(0 7px 9px rgb(0 0 0 / .4)) drop-shadow(0 0 3px rgb(255 255 255 / .5))}
 .bookmark.on-page.lifted.docked{transition:left .14s var(--ease-out)}
 .bookmark.picked.on-page .bookmark-art{outline:2px solid var(--accent);outline-offset:2px}
+/* 「跳转前」：和书签一样的形状，只描一圈边、里面空着；没有画可看，指上去也不展开。 */
+.bookmark.hollow .bookmark-line::before{background:var(--canvas,#fff);box-shadow:0 0 0 1.5px currentColor}
+.bookmark.on-page.hollow .bookmark-art,.bookmark.on-page.hollow .bookmark-hit:hover .bookmark-art,.bookmark.on-page.hollow .bookmark-hit:focus-visible .bookmark-art{width:44px;height:18px}
+.bookmark.on-page.hollow .bookmark-art svg{clip-path:none}
+.hollow-art{overflow:visible;fill:color-mix(in srgb,var(--canvas,#fff) 72%,transparent);stroke:var(--accent);stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.hollow-art :deep(path){vector-effect:non-scaling-stroke}
+.bookmark.on-page.hollow .bookmark-hit:hover .hollow-art{fill:color-mix(in srgb,var(--accent) 16%,var(--canvas,#fff))}
 :root[data-style='sketch'] .bookmark.picked.on-page .bookmark-art{outline:1.6px dashed var(--red-pencil,#c0392b)}
 .bookmark-label{max-width:150px;height:20px;padding:0 8px;overflow:hidden;border:1px solid rgb(20 24 30 / .26);border-radius:999px;background:rgb(255 255 255 / .86);box-shadow:0 1px 5px rgb(0 0 0 / .28);color:#1d2128;font:600 11px/18px var(--font-ui);white-space:nowrap;text-overflow:ellipsis}
 :root[data-theme='dark'] .bookmark-label{border-color:rgb(255 255 255 / .16);background:rgb(40 42 46 / .9);color:#e6e7ea}

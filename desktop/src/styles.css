@@ -2237,13 +2237,36 @@ kbd {
   box-shadow: none;
 }
 
+/* 认出来的定理、式子编号引用：一条淡淡的下划线；指上去和原书链接一样铺一层浅底色。 */
+.ref-link {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1.5px color-mix(in srgb, var(--accent) 42%, transparent);
+  transition: none;
+}
+
+.ref-link:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 0;
+  box-shadow: inset 0 -1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
 .capture-mode {
   touch-action: none;
   cursor: url('./assets/capture-cursor.svg') 16 16, crosshair;
 }
 
 .capture-mode .textLayer,
-.capture-mode .link-layer {
+.capture-mode .link-layer,
+.capture-mode .ref-link,
+.capture-mode .pdf-link {
   pointer-events: none;
 }
 
@@ -2271,6 +2294,16 @@ kbd {
   z-index: 4;
   pointer-events: none;
   border-radius: 3px;
+}
+
+/* 跳过去落到的那一行：亮一下就慢慢淡掉。 */
+.citation-highlight.landing {
+  animation: landing-fade 2.4s var(--ease-out) forwards;
+}
+
+@keyframes landing-fade {
+  0%, 45% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 /* 目录：薄玻璃侧板，行为胶囊。 */
@@ -4057,6 +4090,16 @@ kbd {
     z-index: 9;
     box-shadow: var(--shadow-pane);
   }
+
+  /* 窄窗口里助手面板浮在书页上、自成一层，里面的弹出层关在它里面：有弹出层打开时整块抬到弹出层那一层，才压得住钉住的页面预览。 */
+  .ai-pane:has(:is(.history-menu, .command-menu, .rail-preview, .usage-backdrop)) {
+    z-index: var(--z-popover);
+  }
+}
+
+/* 玻璃、水晶换了图片底板时助手面板开实时模糊（backdrop-filter），同样自成一层：有弹出层打开时整块抬起来，理由同上。 */
+:root[data-background='custom'] .ai-pane:has(:is(.history-menu, .command-menu, .rail-preview, .usage-backdrop)) {
+  z-index: var(--z-popover);
 }
 
 /* 带编号的公式：编号跟在式子后面排、空间不够时换到下一行，不再压在长公式上。 */
