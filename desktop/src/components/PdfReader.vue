@@ -657,18 +657,34 @@ function nextPage() { return presenting.value ? turnPage(1) : goToPage(page.valu
 function previousPage() { return presenting.value ? turnPage(-1) : goToPage(page.value - 1) }
 const outlineButton = ref<HTMLButtonElement>()
 const outlinePanel = ref<HTMLElement>()
+// 目录一打开（或带着打开的目录恢复文档）就一下定位到当前章节，放在面板正中；之后读到哪儿不再跟着滚。
+// 页码还在后台解析时当前章节还定不下来，解析完再定；那之前读者自己滚过目录就不动了。
+let centerPending = outlineOpen.value, outlineResolved = false, outlineScroll = 0
+function centerOutline() {
+  const panel = outlinePanel.value
+  if (!centerPending || !active || !panel || !outlineResolved) return
+  centerPending = false
+  const item = panel.querySelector<HTMLElement>('button.current')
+  if (item && !panel.scrollTop) centerInPanel(panel, item)
+}
 async function toggleOutline() {
   // 焦点在目录里时收起：焦点回到「目录」按钮，不掉到页面外面。
   const focused = !!outlinePanel.value?.contains(document.activeElement)
   holdOutlineResize(true)
   outlineOpen.value = !outlineOpen.value
+  centerPending = outlineOpen.value
   if (!outlineOpen.value && focused) outlineButton.value?.focus({ preventScroll: true })
-  if (outlineOpen.value) { await nextTick(); if (outlineOpen.value) requestPanelFit() }
+  if (outlineOpen.value) { await nextTick(); centerOutline(); if (outlineOpen.value) requestPanelFit() }
 }
 function outlineKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.isComposing) return
   event.preventDefault(); event.stopPropagation()
   void toggleOutline()
+}
+/** 把目录里的一项滚到面板正中（一下到位）。面板弹出时带着缩放，量出来的距离按比例还原成滚动像素。 */
+function centerInPanel(panel: HTMLElement, item: HTMLElement) {
+  const box = panel.getBoundingClientRect(), at = item.getBoundingClientRect(), ratio = box.height / panel.offsetHeight || 1
+  panel.scrollTop += (at.top + at.height / 2 - box.top - box.height / 2) / ratio
 }
 // 横向滚动条也能用键盘：方向键挪一点，Home / End 到两头。
 function hscrollKey(event: KeyboardEvent) {
@@ -814,7 +830,7 @@ async function load() {
   stopSearch(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; removeSearchHighlights()
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
-  loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []
+  loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []; outlineResolved = false; centerPending = outlineOpen.value
   references = null; referencesIndexing.value = false; peeks.value = []; searchLeft = false
   releaseViewport()
   releaseCommitWaiters()
@@ -878,6 +894,7 @@ async function load() {
       } catch { /* An unresolved entry simply shows no page number. */ }
       await pause()
     }
+    if (epoch === current) { outlineResolved = true; await nextTick(); centerOutline() }
     // 目录的页码都有了，再在后台读整本书的文字，认出定理、式子的编号引用。
     if (epoch === current) void indexReferences(current, cacheKey, cached)
   } catch (reason: any) {
@@ -1159,6 +1176,8 @@ function suspend() {
   if (presenting.value) { presentListeners(false); emit('present', false) }
   stopFollow()
   cachedView = getViewState()
+  // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
+  outlineScroll = outlinePanel.value?.scrollTop || 0
   stopSearch(); removeSearchHighlights()
   active = false; ++activation; ++renderRevision
   clearTimeout(layoutTimer); observer?.disconnect()
@@ -1194,6 +1213,8 @@ async function resume() {
   const visible = ++activation
   await nextTick()
   if (!active || visible !== activation || !viewer) return
+  if (outlinePanel.value && !centerPending) outlinePanel.value.scrollTop = outlineScroll
+  centerOutline()
   viewer.resume()
   observer?.observe(viewportHost.value!)
   if (loading.value) return
