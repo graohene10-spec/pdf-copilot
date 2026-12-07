@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
 import { nativeModelInventory, registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
-import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, pendingImages, setPendingImages, keepImage, type Message, type ChatState } from '../ai/workspace'
+import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, pendingImages, setPendingImages, keepImage, type Message, type ChatState, type PendingImage, type Stroke } from '../ai/workspace'
 import { renderMarkdown, renderDiagrams } from '../ai/render'
 import { memoryMode, type MemoryMode } from '../ai/memory'
 import { summaryChat, summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
@@ -34,6 +34,7 @@ import { predictQuestion, predictionKey } from '../ai/predict'
 import { cropImageAsync } from '../reader/crop'
 const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
+const ImageViewer = defineAsyncComponent(() => import('./ImageViewer.vue'))
 
 const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。 */ draftOpen?: boolean; /** 取这份文档的目录（总结的表格里按章节选范围用）。是个函数：只在表格显示时才去取。 */ getOutline?: (documentId: string) => { title: string; level: number; page?: number }[]; document: { id: string; title: string; kind: string }; context: any; sendShortcut?: string; consumeCapture?: (value: { documentId: string; selection: any }) => void; conversationId?: string; draggable?: boolean
   /** Other documents on screen beside this one (side-by-side), to switch which one the assistant reads. */
@@ -871,27 +872,53 @@ function keydown(event: KeyboardEvent) {
 // ---- 输入框附图：Ctrl+V 粘贴、拖进输入框，或点「添加图片」；随问题一起发出，发出后清空 ----
 // 这些图片按文档记在外面（workspace）：按住 Shift 截图时，上一张截图也是存到这里。
 const imageKey = computed(() => props.document.id + (props.side ? '#side' : ''))
-const attachments = computed<string[]>({ get: () => pendingImages(imageKey.value), set: value => setPendingImages(imageKey.value, value) })
-// 刚截的图还没确认：再截一张会把它换掉。点一下就留住（加上红框），之后再截图是新增一张。
+const attachments = computed<PendingImage[]>({ get: () => pendingImages(imageKey.value), set: value => setPendingImages(imageKey.value, value) })
+// 刚截的图还没确认，只是临时的：再截一张、粘贴或添加图片都会把它换掉。点一下就留住（加上红框），之后再截图是新增一张。
 // 换一张截图时，新图要等编码好才有：这期间先留着上一张，不让输入栏空一下再回来。
 const heldShot = ref('')
 watch(() => selected.value.image, image => { if (image) heldShot.value = image }, { immediate: true })
 watch(() => [Boolean(props.context?.selection?.image), Boolean(props.context?.selection?.imagePending)], ([image, pending]) => { if (!image && !pending) heldShot.value = '' })
-const freshShot = computed(() => { const image = (selected.value.image || (selected.value.imagePending ? heldShot.value : '')) as string; return image && !attachments.value.includes(image) ? image : '' })
-const shots = computed(() => [...attachments.value.map(image => ({ image, kept: true })), ...(freshShot.value ? [{ image: freshShot.value, kept: false }] : [])])
+const freshShot = computed(() => { const image = (selected.value.image || (selected.value.imagePending ? heldShot.value : '')) as string; return image && !attachments.value.some(item => item.image === image) ? image : '' })
+// 显示次序就是发出去的次序：留住的、粘贴的在前，刚截的在最后。
+// 刚截的那张留住后沿用同一个 key（shotKey），缩略图原地变红框，不重新进场。
+type Shot = { key: string; image: string; kept: boolean; item?: PendingImage }
 const shotKey = (image: string) => `${image.length}:${image.slice(-40)}`
-function keepShot() {
-  const image = freshShot.value
+const shots = computed<Shot[]>(() => [...attachments.value.map(item => ({ key: item.id, image: item.image, kept: true, item })), ...(freshShot.value ? [{ key: shotKey(freshShot.value), image: freshShot.value, kept: false }] : [])])
+function keepShot(image = freshShot.value) {
   if (!image) return
-  if (!keepImage(imageKey.value, image)) { attachNote(`一次最多附 ${MAX_ATTACHMENTS} 张图片。`); return }
+  const kept = keepImage(imageKey.value, image, shotKey(image))
+  if (!kept) { attachNote(`一次最多附 ${MAX_ATTACHMENTS} 张图片。`); return }
   emit('clearSelection')
+  return kept
 }
-function dropShot(shot: { image: string; kept: boolean }) { if (shot.kept) attachments.value = attachments.value.filter(image => image !== shot.image); else emit('clearSelection') }
-// 双击问题里的图片放大看；点一下或按 Esc 收起。
-const zoomed = ref('')
-function zoomKey(event: KeyboardEvent) { if (event.key === 'Escape' && zoomed.value) { event.stopPropagation(); zoomed.value = '' } }
-watch(zoomed, value => { if (value) window.addEventListener('keydown', zoomKey, true); else window.removeEventListener('keydown', zoomKey, true) })
-onBeforeUnmount(() => window.removeEventListener('keydown', zoomKey, true))
+// 单击留住要等一下：双击是放大看，不该顺手把它留住。
+let keepTimer = 0
+function tapShot(shot: Shot) { if (shot.kept) return; clearTimeout(keepTimer); keepTimer = window.setTimeout(() => { if (freshShot.value === shot.image) keepShot() }, 220) }
+onBeforeUnmount(() => clearTimeout(keepTimer))
+function dropShot(shot: Shot) { if (shot.kept) attachments.value = attachments.value.filter(item => item.id !== shot.key); else emit('clearSelection') }
+// ---- 看大图：双击输入框里的缩略图或问题里的图片。输入框里还没发的可以标注，问题里已发出的只能看 ----
+type Viewing = { src: string; entry?: PendingImage; fresh?: boolean; origin: () => Element | null | undefined }
+const viewing = shallowRef<Viewing>()
+function viewShot(shot: Shot) {
+  clearTimeout(keepTimer)
+  viewing.value = { src: shot.image, entry: shot.item, fresh: !shot.kept, origin: () => [...composerField.value?.querySelectorAll<HTMLElement>('.shot') || []].find(element => element.dataset.key === shot.key)?.querySelector('img') }
+}
+function viewSent(image: string, event: MouseEvent) {
+  const element = event.currentTarget as HTMLElement
+  viewing.value = { src: image, origin: () => element }
+}
+// 画了一笔或撤回：刚截的那张先自动留住（之后粘贴就不会把它换掉），记下原图和笔画，再在后台压成成品图给缩略图和发送用。
+async function drawOn(strokes: Stroke[]) {
+  const view = viewing.value!
+  const entry = view.entry || keepShot(view.src)
+  if (!entry) return
+  if (!view.entry) viewing.value = { ...view, entry }
+  entry.base ||= entry.image
+  entry.strokes = markRaw(strokes)
+  const image = strokes.length ? await (await import('./ImageViewer.vue')).flattenStrokes(entry.base, strokes) : entry.base
+  // 编码期间又画了一笔：这张作废，等下一次。
+  if (entry.strokes === strokes) entry.image = image
+}
 const attachInput = ref<HTMLInputElement>()
 const imageFiles = (files?: FileList | null) => [...(files || [])].filter(file => file.type.startsWith('image/'))
 async function imageToDataUrl(file: Blob) {
@@ -920,7 +947,11 @@ onBeforeUnmount(() => clearTimeout(noteTimer))
 async function addImages(files: File[]) {
   for (const file of files) {
     if (attachments.value.length >= MAX_ATTACHMENTS) { attachNote(`一次最多附 ${MAX_ATTACHMENTS} 张图片。`); return }
-    try { attachments.value = [...attachments.value, await imageToDataUrl(file)] }
+    try {
+      attachments.value = [...attachments.value, { id: crypto.randomUUID(), image: await imageToDataUrl(file) }]
+      // 刚截、还没留住的那张是临时的：贴进或添加了图片就把它换掉。
+      if (freshShot.value) emit('clearSelection')
+    }
     catch { attachNote(`无法读取图片「${file.name || '粘贴的图片'}」。`) }
   }
 }
@@ -1158,7 +1189,7 @@ function send(question?: string) {
   return sendChat({ ...props.document }, { ...props.context }, () => { if (id === props.document.id) emit('settings') }, () => {
     // The request can be accepted after this pane closes or switches files.
     if (usesSelection) consumeCapture?.({ documentId: id, selection })
-    if (sentImages.length) setPendingImages(sentKey, pendingImages(sentKey).filter(image => !sentImages.includes(image)))
+    if (sentImages.length) setPendingImages(sentKey, pendingImages(sentKey).filter(item => !sentImages.includes(item)))
   }, question, { conversationId: state.value.id, attachments: sentImages })
 }
 // ---- Predicted next question --------------------------------------------------
@@ -1327,7 +1358,7 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
                 <div class="question-actions"><button v-if="(!side || message.id === lastQuestionId) && !state.learning" class="meta-button" :disabled="busy && message.id === lastQuestionId" aria-label="编辑问题" :data-tip="busy && message.id === lastQuestionId ? '正在回答，答完才能编辑' : '编辑后重新回答；不是最后一问时另开分支'" @click="startEdit(message)"><AppIcon name="edit" :size="13" /></button><button class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制问题'" :data-tip="copiedId === message.id ? '已复制' : '复制问题'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button></div>
                 <div v-if="message.ask?.text || message.images?.length || message.ask?.includeDocument || message.excerpts?.length" class="sent-context" aria-label="随问题发送的上下文">
                   <span v-for="item in message.excerpts || []" :key="item.id" class="sent-quote sent-excerpt" :data-tip="`${excerptLabel(item.from)}：${item.text.slice(0, 300)}`"><AppIcon :name="item.from === 'self' ? 'pin' : 'branch'" :size="10" />{{ item.text.slice(0, 40) }}{{ item.text.length > 40 ? '…' : '' }}</span>
-                  <img v-for="(image, index) in (message.images || []).slice(0, 5)" :key="index" :src="image" alt="随问题发送的图片" data-tip="双击放大" @dblclick="zoomed = image" />
+                  <img v-for="(image, index) in (message.images || []).slice(0, 5)" :key="index" :src="image" alt="随问题发送的图片" data-tip="双击放大" @dblclick="viewSent(image, $event)" />
                   <span v-if="message.ask?.text" class="sent-quote" :title="message.ask.text">“{{ message.ask.text.slice(0, 60) }}{{ message.ask.text.length > 60 ? '…' : '' }}”</span>
                   <span v-if="message.ask?.includeDocument" class="sent-doc"><AppIcon name="book" :size="11" />{{ document.kind === 'pdf' ? `文档 · 第 ${message.ask.page || 1} 页` : '文档' }}</span>
                 </div>
@@ -1427,8 +1458,8 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
         </TransitionGroup>
         <!-- 随问题发出的图片：只有图。留住的带红框；刚截的那张点一下留住，双击放大。 -->
         <TransitionGroup v-if="shots.length" tag="div" name="shot" class="composer-shots" aria-label="随问题发送的图片">
-          <span v-for="(shot, index) in shots" :key="shotKey(shot.image)" class="shot" :class="{ kept: shot.kept }">
-            <img :src="shot.image" :alt="shot.kept ? '已保留的图片' : '刚截的图'" :data-tip="shot.kept ? '双击放大' : '单击保留，双击放大'" draggable="false" @click="shot.kept || keepShot()" @dblclick="zoomed = shot.image" />
+          <span v-for="(shot, index) in shots" :key="shot.key" :data-key="shot.key" class="shot" :class="{ kept: shot.kept }">
+            <img :src="shot.image" :alt="shot.kept ? '已保留的图片' : '刚截的图'" :data-tip="shot.kept ? '双击放大' : '单击保留，双击放大'" draggable="false" @click="tapShot(shot)" @dblclick="viewShot(shot)" />
             <button type="button" class="shot-remove" :aria-label="`移除第 ${index + 1} 张图片`" @click="dropShot(shot)"><AppIcon name="close" :size="10" /></button>
           </span>
         </TransitionGroup>
@@ -1474,7 +1505,7 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
       </div>
     </Transition></Teleport>
   </aside>
-  <Teleport to="body"><div v-if="zoomed" class="image-zoom" role="dialog" aria-label="放大的图片" @click="zoomed = ''"><img :src="zoomed" alt="放大的图片" /></div></Teleport>
+  <ImageViewer v-if="viewing" :src="viewing.entry ? viewing.entry.base || viewing.entry.image : viewing.src" :strokes="viewing.entry?.strokes" :editable="Boolean(viewing.entry || viewing.fresh)" :origin="viewing.origin" @draw="drawOn" @close="viewing = undefined" />
 </template>
 
 <style scoped>
@@ -1820,16 +1851,7 @@ button:disabled{opacity:.4;cursor:default}
 .meta-button:hover:not(:disabled){background:var(--frost);border-color:var(--hairline);color:var(--ink)}
 .meta-time{margin-left:6px;font-variant-numeric:tabular-nums;opacity:0;transition:opacity var(--dur-2) var(--ease-out)}
 .answer-meta:hover .meta-time,.answer-meta:focus-within .meta-time{opacity:1}
-/* 和框选截图一样：周围虚化压暗，图片外一圈白色细线和主色辉光。 */
-.image-zoom{position:fixed;inset:0;z-index:900;display:grid;place-items:center;padding:28px;background:color-mix(in srgb,var(--canvas-deep,#0c101a) 30%,rgb(12 16 26 / .42));-webkit-backdrop-filter:blur(9px) saturate(120%);backdrop-filter:blur(9px) saturate(120%);cursor:zoom-out;animation:zoom-in var(--dur-2) var(--ease-out) both}
-.image-zoom img{max-width:100%;max-height:100%;border-radius:7px;background:#fff;outline:1.5px solid rgb(255 255 255 / .92);box-shadow:0 0 0 1px rgb(0 0 0 / .22),0 0 40px 4px color-mix(in srgb,var(--accent) 45%,transparent)}
-/* 图片从小图的大小弹开。 */
-.image-zoom img{animation:zoom-pop .34s var(--spring-snappy,ease-out) both,zoom-glow 2.6s var(--ease-soft,ease-in-out) .34s 2}
-@keyframes zoom-pop{from{opacity:0;scale:.82}}
-@keyframes zoom-glow{50%{box-shadow:0 0 0 1px rgb(0 0 0 / .22),0 0 60px 8px color-mix(in srgb,var(--accent) 60%,transparent)}}
-@media(prefers-reduced-motion:reduce){.image-zoom img{animation:none}}
 .sent-context img{cursor:zoom-in}
-@keyframes zoom-in{from{opacity:0}}
 .meta-flag{margin-left:4px;padding:1px 7px;border-radius:var(--r-xs);background:var(--frost);font-weight:600}
 .meta-flag.error{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
 .ai-status{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
@@ -1882,11 +1904,9 @@ textarea::placeholder{color:var(--muted);font-family:'Anthropic Serif','Source H
 /* 输入框里的图片：一排小图，没有文字。留住的那些有一圈红框；刚截的那张是虚线框，点一下就留住。 */
 .composer-shots{--shot-red:#e5484d;display:flex;flex-wrap:wrap;gap:14px;padding:14px 15px 2px}
 .shot{position:relative;display:block;flex:none;border-radius:8px;transition:scale .22s var(--spring-snappy,ease-out),rotate .22s var(--spring-snappy,ease-out)}
-/* 刚截的那张带着取景框的光：一圈主色细线和光晕，亮两下；留住后换成红框和淡淡的红晕。 */
-.shot img{display:block;width:60px;height:46px;border-radius:8px;object-fit:cover;background:#fff;outline:1.5px solid color-mix(in srgb,var(--accent) 72%,#fff);outline-offset:2px;box-shadow:0 0 14px 1px color-mix(in srgb,var(--accent) 38%,transparent);cursor:pointer;transition:outline-color .2s,outline-offset .25s var(--spring-snappy,ease-out),box-shadow .25s}
-.shot:not(.kept) img{animation:shot-glow 2.2s var(--ease-soft,ease-in-out) .35s 2}
-@keyframes shot-glow{50%{box-shadow:0 0 24px 4px color-mix(in srgb,var(--accent) 62%,transparent)}}
-.shot:not(.kept):hover img{outline-color:var(--shot-red);box-shadow:0 0 18px 2px color-mix(in srgb,var(--shot-red) 45%,transparent)}
+/* 刚截的那张只是一圈中性虚线，不用主色、不发光：有的底板（暮光）主色太接近红，和留住的红框分不开。留住后换成红框和淡淡的红晕。 */
+.shot img{display:block;width:60px;height:46px;border-radius:8px;object-fit:cover;background:#fff;outline:1.5px dashed var(--muted);outline-offset:2px;box-shadow:none;cursor:pointer;transition:outline-color .2s,outline-offset .25s var(--spring-snappy,ease-out),box-shadow .25s}
+.shot:not(.kept):hover img{outline-color:var(--shot-red)}
 .shot.kept img{outline:2px solid var(--shot-red);outline-offset:1px;box-shadow:0 0 0 4px color-mix(in srgb,var(--shot-red) 14%,transparent),0 0 16px 1px color-mix(in srgb,var(--shot-red) 34%,transparent);cursor:zoom-in}
 .shot.kept{animation:shot-kept .42s var(--spring-snappy,ease-out)}
 .shot:hover{scale:1.05}
@@ -1904,7 +1924,7 @@ textarea::placeholder{color:var(--muted);font-family:'Anthropic Serif','Source H
 /* 草稿主题：小图像一张张贴上去的照片，微微歪着；留住的是红铅笔圈出来的。 */
 :root[data-style='sketch'] .shot{rotate:-1.5deg}
 :root[data-style='sketch'] .shot:nth-child(even){rotate:1.6deg}
-:root[data-style='sketch'] .shot img{border-radius:2px;outline:1.2px dashed var(--pencil-soft,#8a8578);box-shadow:none;animation:none}
+:root[data-style='sketch'] .shot img{border-radius:2px;outline:1.2px dashed var(--pencil-soft,#8a8578);box-shadow:none}
 :root[data-style='sketch'] .shot.kept img{outline:2px solid var(--shot-red);outline-offset:2px;box-shadow:none;filter:none}
 @media(prefers-reduced-motion:reduce){.shot.kept{animation:none}}
 /* 输入框里攒的摘录：一行一枚，和输入框连成一体，悬停看全文。 */

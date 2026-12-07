@@ -17,6 +17,8 @@ import { MEMORY_VERSION, memory, defaultMemoryMode, forgetConversation, memorize
 export type Usage = { input?: number; output?: number; reasoning?: number; estimated: boolean }
 export type Message = {
   id: string; role: 'user' | 'assistant'; content: string; reasoning?: string; sources: any[]; images?: string[]; failed?: boolean
+  /** 和 images 一一对应：每张图是哪来的。重新回答时照样说明，不按位置猜。 */
+  imageFrom?: ImageFrom[]
   /** 应用替读者发的一问（分多次写总结时的「继续」）：照常带给模型，对话栏里不显示。 */
   auto?: boolean
   /** Live progress of an answer: wall-clock timing, token use and the current activity line. */
@@ -34,6 +36,8 @@ export type Message = {
   /** 随这个问题一起发出的摘录（在输入框里攒的引用片段）。 */
   excerpts?: Excerpt[]
 }
+/** framed 读者在文档里框选的截图（留住的也算）；own 读者自己粘贴或添加的图片；page 助手替读者带上的当前页。 */
+export type ImageFrom = 'framed' | 'own' | 'page'
 /** 读者用 Ctrl+↓ / → / ← 从回答里摘出的一段文字，先放进输入框，随下一个问题发出。 */
 export type LearnAnswer = QuizAnswer & { quizOf: string; index: number; correct?: boolean }
 export type Excerpt = { id: string; text: string; from: 'self' | 'main' | 'side' }
@@ -71,15 +75,41 @@ const MAX_STORED_CONVERSATIONS = 40
 const MAX_MESSAGES = 200
 /** 输入框里一次最多附上的图片数。 */
 export const MAX_ATTACHMENTS = 6
+/** 图上的一笔标注，坐标是原图像素：pen 是一串点，rect、arrow 是起点和终点。 */
+export type Stroke = { tool: 'pen' | 'rect' | 'arrow'; points: number[]; width: number; color: string }
+/** 输入框里一张待发的图。framed 是框选的截图，否则是读者粘贴或添加的。
+ *  画过标注的：image 是画好的成品（缩略图、发送都用它），base 是原图，strokes 是一笔笔的标注，撤回就去掉最后一笔。只在内存里。 */
+export type PendingImage = { id: string; image: string; framed?: boolean; base?: string; strokes?: Stroke[] }
 // 输入框里已经确认要发的图片：粘贴、拖进来的，还有点过「留住」的截图。按文档记，发出后清掉。
-const composerImages = reactive(new Map<string, string[]>())
-export function pendingImages(key: string) { return composerImages.get(key) || [] }
-export function setPendingImages(key: string, images: string[]) { if (images.length) composerImages.set(key, images.slice(0, MAX_ATTACHMENTS)); else composerImages.delete(key) }
-/** 留住一张截图：之后再截图是新增一张，不会把它换掉。满了或已经有了返回 false。 */
-export function keepImage(key: string, image: string) {
+const composerImages = reactive(new Map<string, PendingImage[]>())
+export function pendingImages(key: string): PendingImage[] { return composerImages.get(key) || [] }
+export function setPendingImages(key: string, images: PendingImage[]) { if (images.length) composerImages.set(key, images.slice(0, MAX_ATTACHMENTS)); else composerImages.delete(key) }
+/** 留住一张截图：之后再截图是新增一张，不会把它换掉。返回留下的那一项；满了或已经有了返回 undefined。 */
+export function keepImage(key: string, image: string, id: string = crypto.randomUUID()) {
   const list = pendingImages(key)
-  if (!image || list.includes(image) || list.length >= MAX_ATTACHMENTS) return false
-  composerImages.set(key, [...list, image]); return true
+  if (!image || list.some(item => item.image === image) || list.length >= MAX_ATTACHMENTS) return
+  composerImages.set(key, [...list, { id, image, framed: true }])
+  return pendingImages(key).at(-1)
+}
+/** 发给模型的图和每张的来历。次序和输入框里一样：留住的、粘贴的在前，刚截的那张在最后；同一张图只发一次（同一块地方截了两遍）。 */
+export function orderImages(attachments: { image: string; framed?: boolean }[], capture?: string) {
+  const all = [...attachments.slice(0, MAX_ATTACHMENTS), ...(capture ? [{ image: capture, framed: true }] : [])]
+  const unique = all.filter((item, index) => all.findIndex(other => other.image === item.image) === index)
+  return { images: unique.map(item => item.image), from: unique.map((item): ImageFrom => item.framed ? 'framed' : 'own') }
+}
+/** 这一问带的图各是什么：逐张按来历说明，不按位置。
+ *  只写「附上了 N 张图」时，模型会把框选的旧截图当成用户刚贴的那张。 */
+export function imagesNote(from: ImageFrom[], focus: boolean) {
+  const framed = from.flatMap((kind, index) => kind === 'framed' ? [index + 1] : [])
+  const own = from.flatMap((kind, index) => kind === 'framed' ? [] : [index + 1])
+  if (!from.length) return ''
+  if (!own.length) return framed.length === 1 ? focus ? '\n\n[附图是用户在文档里框选的区域，问题针对它]' : '\n\n[附图是用户在文档里框选的区域]' : `\n\n[共 ${framed.length} 张图，都是用户在文档里框选的区域${focus ? '，问题针对它们' : ''}]`
+  if (!framed.length) return `\n\n[用户附上了 ${own.length} 张图片]`
+  return `\n\n[共 ${from.length} 张图：第 ${framed.join('、')} 张是用户在文档里框选的区域；第 ${own.join('、')} 张是用户自己粘贴或添加的图片]`
+}
+/** 重新回答时随问题再发的图：来历照旧。当前页的图不在其中，发送时会重新取。 */
+export function resentImages(message: Message) {
+  return (message.images || []).flatMap((image, index) => message.imageFrom?.[index] === 'page' ? [] : [{ image, framed: message.imageFrom?.[index] === 'framed' }])
 }
 
 function readSummary(value: any): SummaryState | undefined {
@@ -453,7 +483,7 @@ function serialize(entry: DocumentChats) {
   const sides = entry.list.filter(item => item.sideOf && kept.has(item.sideOf) && item.messages.length)
   return JSON.stringify({ activeId: entry.activeId, list: [...mains, ...sides].map(item => ({
     id: item.id, title: item.title, createdAt: item.createdAt, updatedAt: item.updatedAt, branchOf: item.branchOf, sideOf: item.sideOf, inherited: item.inherited, memory: item.memory, summary: item.summary, learning: item.learning,
-    messages: item.messages.filter(message => !message.failed || message.content).slice(-MAX_MESSAGES).map(({ images: _images, activity: _activity, ...message }) => ({ ...message, content: message.content.slice(0, 60000), reasoning: message.reasoning?.slice(0, 20000), sources: message.sources.slice(0, 24).map(source => ({ ...source, text: String(source.text || '').slice(0, 600) })) })),
+    messages: item.messages.filter(message => !message.failed || message.content).slice(-MAX_MESSAGES).map(({ images: _images, imageFrom: _from, activity: _activity, ...message }) => ({ ...message, content: message.content.slice(0, 60000), reasoning: message.reasoning?.slice(0, 20000), sources: message.sources.slice(0, 24).map(source => ({ ...source, text: String(source.text || '').slice(0, 600) })) })),
   })) })
 }
 function flushPersist(documentId: string) {
@@ -525,7 +555,7 @@ function titleFrom(question: string) {
 }
 
 // selectionOnly: a quick capture question sends just the question and the selected region.
-type SendOptions = { /** 学习对话里的一次作答：记在这一问上。 */ learn?: Message['learn']; /** 应用自己替读者发的（分多次写总结时的「继续」）：对话栏里不显示这一问。 */ auto?: boolean; /** 重新回答：新的问答换掉这个问题和它原来的回答，前后的对话不动。 */ replace?: string; conversationId?: string; includeDocument?: boolean; includeSelection?: boolean; selectionOnly?: boolean; images?: string[]; attachments?: string[]; excerpts?: Excerpt[] }
+type SendOptions = { /** 学习对话里的一次作答：记在这一问上。 */ learn?: Message['learn']; /** 应用自己替读者发的（分多次写总结时的「继续」）：对话栏里不显示这一问。 */ auto?: boolean; /** 重新回答：新的问答换掉这个问题和它原来的回答，前后的对话不动。 */ replace?: string; conversationId?: string; includeDocument?: boolean; includeSelection?: boolean; selectionOnly?: boolean; /** 输入框里随问题发的图（framed 是框选的截图）；刚截、还没留住的那张在选区里。 */ attachments?: { image: string; framed?: boolean }[]; excerpts?: Excerpt[] }
 /** 开一段学习对话：先停在设定表上。 */
 export function newLearningConversation(documentId: string): ChatState {
   const entry = chats(documentId)
@@ -626,7 +656,7 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
   // 输入框里攒的摘录随这个问题发出；重新回答时用原问题带过的那几段。
   const excerpts = (sendOptions.excerpts ?? state.excerpts ?? []).map(item => ({ ...item }))
   const pendingExcerpts = sendOptions.excerpts ? [] : excerpts.map(item => item.id)
-  const selection = sendOptions.images?.length ? { image: sendOptions.images[0], page: source?.page, text: source?.selection?.text } : includeSelection ? { ...source?.selection, rect: source?.selection?.rect && { ...source.selection.rect } } : {}
+  const selection = includeSelection ? { ...source?.selection, rect: source?.selection?.rect && { ...source.selection.rect } } : {}
   const context = { page: selection.page || source?.page || 1, selection }
   const request = reactive<Request>({ controller: markRaw(new AbortController()), phase: 'preparing' })
   state.request = request; state.status = ''; state.error = false
@@ -642,10 +672,8 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
     // A local OpenAI-compatible server (Ollama, LM Studio) behind 自定义接口 needs no key.
     const keyless = snapshot.provider === 'custom' && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(snapshot.baseUrl || '')
     if (!isNative(snapshot.provider) && !apiKey && !keyless) { if (valid()) onSettings(); throw new Error('请先连接 AI 服务。') }
-    // 框选截图在前，输入框里粘贴或添加的图片随后。
-    const attached = (sendOptions.attachments || []).slice(0, MAX_ATTACHMENTS)
-    // 同一张图只发一次（同一块地方截了两遍）。
-    const images = [...new Set([...(selection.image ? [selection.image] : []), ...attached])]
+    const attached = sendOptions.attachments || []
+    const { images, from: imageFrom } = orderImages(attached, selection.image)
     if (images.reduce((sum, image) => sum + image.length, 0) > 8 * 1024 * 1024) throw new Error('图片总量太大，请减少几张或换小一点的图片。')
     const cap = limitFor(contextWindow(snapshot.provider, snapshot.model || ''))
     // 以前留下的长对话：发问时就已经到量，这一问照常发，同时在后台压缩。
@@ -654,10 +682,10 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
     const replaced = sendOptions.replace ? state.messages.find(message => message.id === sendOptions.replace) : undefined
     const answered = sendOptions.learn ?? replaced?.learn
     // 重新回答应用替读者补发的那一问（「继续」、催重写块）：新的这一问照样不在对话栏里显示。
-    const user: Message = { id: crypto.randomUUID(), role: 'user', content: question, sources: [], images, ...(sendOptions.auto || replaced?.auto ? { auto: true } : {}), ...(excerpts.length ? { excerpts } : {}), ...(answered ? { learn: answered } : {}), ask: { includeDocument, selectionOnly: sendOptions.selectionOnly, page: context.page, text: selection.text ? String(selection.text).slice(0, 20000) : undefined } }
+    const user: Message = { id: crypto.randomUUID(), role: 'user', content: question, sources: [], images, imageFrom, ...(sendOptions.auto || replaced?.auto ? { auto: true } : {}), ...(excerpts.length ? { excerpts } : {}), ...(answered ? { learn: answered } : {}), ask: { includeDocument, selectionOnly: sendOptions.selectionOnly, page: context.page, text: selection.text ? String(selection.text).slice(0, 20000) : undefined } }
     const wireContent = sendOptions.selectionOnly
-      ? `${question}${excerptText(excerpts)}${selection.text ? '\n\n[用户选中的内容]\n' + selection.text : ''}${selection.image ? '\n\n[附图是用户在文档里框选的区域，问题针对它]' : ''}${attached.length ? `\n\n[用户附上了 ${attached.length} 张图片]` : ''}`
-      : `${question}${excerptText(excerpts)}\n\n[用户当前阅读的文档]\n${descriptor.title}${descriptor.kind === 'pdf' ? ` · 物理 PDF 第 ${context.page} 页` : ' · Markdown 文档'}${selection.text ? '\n\n[用户选中的内容]\n' + selection.text : ''}${attached.length ? `\n\n[用户附上了 ${attached.length} 张图片]` : ''}${state.sideOf ? '\n\n[这是挂在主对话旁边的附属对话（侧边对话）]' : ''}`
+      ? `${question}${excerptText(excerpts)}${selection.text ? '\n\n[用户选中的内容]\n' + selection.text : ''}${imagesNote(imageFrom, true)}`
+      : `${question}${excerptText(excerpts)}\n\n[用户当前阅读的文档]\n${descriptor.title}${descriptor.kind === 'pdf' ? ` · 物理 PDF 第 ${context.page} 页` : ' · Markdown 文档'}${selection.text ? '\n\n[用户选中的内容]\n' + selection.text : ''}${imagesNote(imageFrom, false)}${state.sideOf ? '\n\n[这是挂在主对话旁边的附属对话（侧边对话）]' : ''}`
     const draft = state.summary ? summaryDraft(state.messages).text : ''
     const draftNow = draft ? `\n\n[草稿面板里现在的文档全文；要修改就在它的基础上改]\n${draft.slice(0, 60000)}` : ''
     // 重新回答中间的某一问：只把它之前的对话带给模型。
@@ -726,12 +754,13 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
       }, signal)
       signal.throwIfAborted()
       // 普通提问先把当前页的图带上；总结要读的是整个范围，由助手自己用工具去翻，不带这一页。
-      if (resource.context.pdf && !selection.text && !selection.image && !state.summary && !state.learning) {
+      // 读者自己附了图（粘贴的、留住的截图）就只发那些图，不拿当前页换掉它们。
+      if (resource.context.pdf && !selection.text && !selection.image && !attached.length && !state.summary && !state.learning) {
         if (getModel(snapshot.provider, snapshot.model)?.vision !== false) {
           activity('查看当前页')
           const page = await documentSession.document.tool('pdf_view', { page: documentSession.seed.info.currentPage, block_id: null })
           signal.throwIfAborted()
-          history.at(-1)!.images = [page.dataUrl]; user.images = [page.dataUrl]; asked.images = [page.dataUrl]
+          history.at(-1)!.images = [page.dataUrl]; user.images = asked.images = [page.dataUrl]; user.imageFrom = asked.imageFrom = ['page']
         } else if (documentSession.seed.seed.noTextPages?.length) throw new Error('当前页没有文字层，所选模型不支持图片。请切换图片模型或手动提供文字。')
       }
       let retained = 0
@@ -806,7 +835,7 @@ export function resendQuestion(descriptor: { id: string; title: string; kind: st
   }
   const ask = user.ask
   void sendChat(descriptor, { page: ask?.page || 1, selection: ask?.text ? { text: ask.text, page: ask.page } : {} }, onSettings, undefined, question.trim(), {
-    conversationId: target.id, replace: inPlace ? user.id : undefined, includeDocument: ask?.includeDocument ?? target.includeDocument, includeSelection: Boolean(ask?.text), selectionOnly: ask?.selectionOnly, images: user.images?.length ? [user.images[0]!] : undefined, attachments: user.images?.slice(1), excerpts: user.excerpts || [],
+    conversationId: target.id, replace: inPlace ? user.id : undefined, includeDocument: ask?.includeDocument ?? target.includeDocument, includeSelection: Boolean(ask?.text), selectionOnly: ask?.selectionOnly, attachments: resentImages(user), excerpts: user.excerpts || [],
   })
   return target.id
 }
