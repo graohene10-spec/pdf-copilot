@@ -3587,7 +3587,7 @@ kbd {
   :is(.pdf-scroll, .markdown-scroll):not([data-scrolling])::-webkit-scrollbar-thumb:not(:hover):not(:active) { background: var(--scroll-thumb); background-clip: content-box; }
 }
 .pdf-hscroll { opacity: 0; transition: opacity var(--dur-3) var(--ease-out); }
-.pdf-viewport:has(> .pdf-scroll[data-scrolling]) .pdf-hscroll,
+.pdf-scroll[data-scrolling] + .pdf-hscroll,
 .pdf-hscroll:hover,
 .pdf-hscroll.dragging { opacity: 1; transition-duration: var(--dur-1); }
 
