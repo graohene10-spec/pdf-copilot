@@ -17,7 +17,7 @@ import ReaderSearch from './ReaderSearch.vue'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 
-const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
+const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
 const emit = defineEmits<{
   ready: [value: { text: string; headings: { title: string; id: string; level: number }[] }]
   progress: [value: { page: number; pageCount: number; progress: number }]
@@ -26,10 +26,12 @@ const emit = defineEmits<{
   error: [value: string]
   zoomStep: [value: number]
   fontSizeChange: [value: number]
+  /** 远距离跳转前的位置：外面在这里留一个「跳转前」书签。 */
+  leave: [value: { progress?: number; line?: number; part?: number; offset?: number; dy?: number }, kept: (done: boolean) => void]
 }>()
 /** A framed region in the article's own (unzoomed) CSS pixels. */
 type MarkdownRect = { space: 'markdown'; x: number; y: number; width: number; height: number }
-const content = ref('')
+const sections = ref<string[]>([])
 const error = ref('')
 const body = ref<HTMLElement>()
 const scroll = ref<HTMLElement>()
@@ -56,6 +58,8 @@ const HEAVY_TEXT = 100_000
 const heavy = ref(false)
 let currentPart = 0
 let startLine = props.initialView ? props.initialView.line || 0 : props.initialPage || 0, startPart = props.initialView?.part || 0
+// 再开一份时带来的那一行第一个字（offset）和标记线在那一行里往下几像素（dy）：和书签一样按字落位，不按块里的比例。
+let startOffset = props.initialView?.offset, startDy = props.initialView?.dy
 let cachedLine = 0, cachedPart = 0
 const searchControl = ref<InstanceType<typeof ReaderSearch>>()
 const searchQuery = ref(props.initialView?.search?.query || '')
@@ -66,6 +70,8 @@ const searchStatus = ref('')
 const searchHighlighter = markdownSearchHighlighter()
 let searchRanges: Range[] = []
 let searchTimer: ReturnType<typeof setTimeout> | undefined
+// 这一轮搜索已经留过「跳转前」：在结果之间来回跳不再一个个留，清空搜索后重新算。
+let searchLeft = false
 let searchPending = false
 let searchIndex: ReturnType<typeof markdownTextIndex> | undefined
 const transientMarkers = new Set<() => void>()
@@ -81,30 +87,41 @@ function selectedText() {
 // 滚动事件一帧可能来好几次：读位置的活合到下一帧做一次。
 let progressFrame = 0
 function scrolled() {
+  if (widthDragging) return
   if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; progress() })
   if (ink.state.enabled) inkSchedule()
 }
 // 带行号的块：每次渲染后量一次就够了，不在每个滚动帧里重新查整篇。
 let blockCache: HTMLElement[] | undefined
-function sourceBlocks() { return blockCache ||= [...(body.value?.querySelectorAll<HTMLElement>('[data-source-line]') || [])] }
-function progress() {
-  if (!active || !rendered || !scroll.value) return
-  const max = scroll.value.scrollHeight - scroll.value.clientHeight
+function sourceBlocks() { return blockCache ||= [...(body.value?.querySelectorAll<HTMLElement>('[data-source-line]') || [])].filter(block => Number(block.dataset.sourceLine) > 0) }
+function blockForLine(line: number) {
   const blocks = sourceBlocks()
-  const top = scroll.value.getBoundingClientRect().top + 20
-  // 块按文档顺序从上到下排，用二分找最后一个顶边不低于视口上沿的：长文档滚到后面时，不必从第一块量到当前块。
-  let line = 1, low = 0, high = blocks.length - 1
+  let low = 0, high = blocks.length - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    if (Number(blocks[mid]!.dataset.sourceLine) <= line) low = mid + 1; else high = mid - 1
+  }
+  return blocks[high]
+}
+function blockAtTop(top: number) {
+  const blocks = sourceBlocks()
+  let low = 0, high = blocks.length - 1
   while (low <= high) {
     const middle = (low + high) >> 1
     if (blocks[middle]!.getBoundingClientRect().top <= top) low = middle + 1; else high = middle - 1
   }
-  // 行号取不到的块（没写 data-source-line 的值）沿用它前面最近一个有行号的。
-  for (let index = high; index >= 0; index--) { const value = Number(blocks[index]!.dataset.sourceLine); if (value) { line = value; break } }
-  const box = blocks[high]?.getBoundingClientRect()
-  currentPart = box && box.height > 0 ? Math.max(0, Math.min(1, (top - box.top) / box.height)) : 0
-  if (raw.value) line = Math.max(1, Math.round((scroll.value.scrollTop / Math.max(1, max)) * (totalLines - 1)) + 1)
-  currentLine = line
-  emit('progress', { page: line, pageCount: totalLines, progress: max > 0 ? Math.min(1, scroll.value.scrollTop / max) : 1 })
+  return blocks[high] || blocks[0]
+}
+function progress() {
+  const view = scroll.value
+  if (!active || !rendered || !view || widthDragging) return
+  const max = view.scrollHeight - view.clientHeight
+  const at = anchorAt(view.scrollTop + MARK_LINE)
+  currentLine = raw.value ? Math.max(1, Math.round((view.scrollTop / Math.max(1, max)) * (totalLines - 1)) + 1) : at.line || 1
+  currentPart = at.part || 0
+  emit('progress', { page: currentLine, pageCount: totalLines, progress: max > 0 ? Math.min(1, view.scrollTop / max) : 1 })
+  // 目录开着才跟着找当前章节；收着的时候滚动不多做一点事。
+  if (outlineOpen.value) currentHeading.value = readCurrentHeading()
 }
 /** `around`: the screen point that stays put (the cursor for Ctrl + wheel); otherwise the top of the view. */
 async function setZoom(value: number, around?: { x: number; y: number }) {
@@ -136,11 +153,55 @@ const zoomOut = (around?: { x: number; y: number }) => queueZoom(Math.round(((zo
 const resetZoom = () => queueZoom(1)
 const outlineButton = ref<HTMLButtonElement>()
 const outlinePanel = ref<HTMLElement>()
+// ---- 目录里的当前章节：阅读位置以上的最后一个标题，和 PDF 目录一样高亮 ----
+// 只在目录开着时算（打开那一下、开着时的滚动帧里顺带算一次），不给滚动和拖宽添活。
+const currentHeading = ref(-1)
+/** 各标题所在的源码行，和 headings 一一对应。 */
+let headingLines: number[] = []
+let headingReach = 0
+function readCurrentHeading() {
+  const view = scroll.value, article = body.value
+  if (!active || !rendered || raw.value || !view || !article || !headingLines.length) return -1
+  // 阅读位置取视口上沿往下 MARK_LINE；从目录跳过来的标题停在 scroll-margin-top 处，也算读到了。
+  if (!headingReach) {
+    const heading = article.querySelector<HTMLElement>('[id^="heading-"]')
+    headingReach = Math.max(MARK_LINE, heading ? parseFloat(getComputedStyle(heading).scrollMarginTop) || 0 : 0) + 1
+  }
+  const top = view.getBoundingClientRect().top + headingReach
+  const block = blockAtTop(top)
+  if (!block || block.getBoundingClientRect().top > top) return -1
+  const line = Number(block.dataset.sourceLine)
+  let low = 0, high = headingLines.length - 1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (headingLines[middle]! <= line) low = middle + 1; else high = middle - 1
+  }
+  return high
+}
+// 目录一打开（或带着打开的目录恢复文档）就一下定位到当前章节，放在面板正中；之后读到哪儿不再跟着滚。
+let centerPending = outlineOpen.value, outlineScroll = 0
+function centerOutline() {
+  if (!centerPending || !active || !rendered || !outlineOpen.value) return
+  centerPending = false
+  // 先定好当前章节再让面板画出来，打开的第一帧就是对的。
+  currentHeading.value = readCurrentHeading()
+  void nextTick(() => {
+    const panel = outlinePanel.value, item = panel?.querySelector<HTMLElement>('button.current')
+    if (panel && item) centerInPanel(panel, item)
+  })
+}
+/** 把目录里的一项滚到面板正中（一下到位）。 */
+function centerInPanel(panel: HTMLElement, item: HTMLElement) {
+  const box = panel.getBoundingClientRect(), at = item.getBoundingClientRect(), ratio = box.height / panel.offsetHeight || 1
+  panel.scrollTop += (at.top + at.height / 2 - box.top - box.height / 2) / ratio
+}
 function toggleOutline() {
   // 焦点在目录里时收起：焦点回到「目录」按钮。
   const focused = !!outlinePanel.value?.contains(document.activeElement)
   outlineOpen.value = !outlineOpen.value
+  centerPending = outlineOpen.value
   if (!outlineOpen.value && focused) outlineButton.value?.focus({ preventScroll: true })
+  centerOutline()
 }
 function outlineKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.isComposing) return
@@ -149,24 +210,77 @@ function outlineKeydown(event: KeyboardEvent) {
 }
 function movePosition(direction: number) {
   if (!scroll.value) return
+  stopGlide()
   const view = scroll.value
   view.scrollTo({ top: readingScrollTarget(view.scrollTop, view.clientHeight, view.scrollHeight, direction), behavior: 'smooth' })
 }
 function nextPage() { movePosition(1) }
 function previousPage() { movePosition(-1) }
+/** 远跳才留「跳转前」：目标（视口坐标里的高度）已经在视口里就不留；不知道在哪就当远跳。返回外面真的留下了没有（书签满了就没留）。 */
+function leaveFor(top?: number) {
+  const view = scroll.value
+  if (!view) return false
+  const port = view.getBoundingClientRect()
+  if (top !== undefined && top >= port.top && top <= port.bottom - 24) return false
+  const here = getBookmarkPosition()
+  let kept = false
+  if (here) emit('leave', here, done => { kept = done })
+  return kept
+}
+// ---- 跳转：每一帧按当时的排版重新瞄准 ----
+// 屏外的块滚到眼前才按现在的宽度排版，路上每排一块，目标就挪一点：一次 scrollTo 会停在出发时算的旧位置。
+// 所以自己一帧帧滚：每帧重新量这一个目标，剩下的路按缓动走一段；走完再对几帧，差不到 1px 才停。新的跳转会接替旧的。
+let glide = 0
+function stopGlide() { glide++ }
+// 滚轮、按住滚动条、方向键翻页：读者自己在滚，别跟他抢。带修饰键的是快捷键（Alt + ← 回跳等），会自己开始新的跳转。
+function glideKey(event: KeyboardEvent) { if (!event.altKey && !event.ctrlKey && !event.metaKey) stopGlide() }
+/** 滚到 goal()（一个 scrollTop，每帧重新量）。smooth 为 false 时先一下跳到，再对准几帧。 */
+function glideTo(goal: () => number, smooth = true) {
+  const view = scroll.value!, run = ++glide, current = epoch, visible = activation
+  const target = () => Math.max(0, Math.min(view.scrollHeight - view.clientHeight, goal()))
+  // 时长照浏览器自己的平滑滚动：距离开方 / 60 秒，最多 1.5 秒。
+  const duration = smooth ? Math.min(1500, Math.sqrt(Math.abs(target() - view.scrollTop)) * 1000 / 60) : 0
+  let begin = 0, done = duration ? 0 : 1, still = 0, fixes = 0
+  if (!duration) view.scrollTop = target()
+  const step = (now: number) => {
+    if (run !== glide || current !== epoch || visible !== activation) return
+    const rest = target() - view.scrollTop
+    begin ||= now
+    if (done < 1) {
+      const t = Math.min(1, (now - begin) / duration), eased = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
+      view.scrollTop += rest * (eased - done) / (1 - done)
+      done = eased
+    } else if (Math.abs(rest) > 1) {
+      // 落地后眼前几组才真正排版：再对准，几帧就稳。
+      if (++fixes > 6) return
+      still = 0; view.scrollTop += rest
+    } else if (++still === 2) return
+    requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+/** 视口坐标里的一个高度换成 scrollTop：让它停在视口上沿往下 margin 处。 */
+function topAt(y: number, margin: number) { const view = scroll.value!; return y - view.getBoundingClientRect().top - view.clientTop + view.scrollTop - margin }
 function goToHeading(id: string) {
-  const heading = body.value?.querySelector(`[id="${CSS.escape(id)}"]`)
-  heading?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const heading = body.value?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
+  if (!heading) return
+  leaveFor(heading.getBoundingClientRect().top)
+  // 和 scrollIntoView 一样留出标题的 scroll-margin-top。
+  const margin = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0
+  glideTo(() => topAt(heading.getBoundingClientRect().top, margin))
 }
 function goToPage(line: number) {
-  if (!scroll.value || !body.value) return
-  if (raw.value) { scroll.value.scrollTo({ top: (scroll.value.scrollHeight - scroll.value.clientHeight) * (Math.max(1, line) - 1) / Math.max(1, totalLines - 1), behavior: 'smooth' }); return }
-  const blocks = sourceBlocks()
-  const target = blocks.filter(block => Number(block.dataset.sourceLine) <= line).at(-1) || blocks[0]
-  target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  target?.classList.add('source-highlight')
-  const timer = setTimeout(() => { target?.classList.remove('source-highlight'); transientMarkers.delete(clear) }, 4500)
-  const clear = () => { clearTimeout(timer); target?.classList.remove('source-highlight'); transientMarkers.delete(clear) }
+  const view = scroll.value
+  if (!view || !body.value) return
+  if (raw.value) { leaveFor(); glideTo(() => (view.scrollHeight - view.clientHeight) * (Math.max(1, line) - 1) / Math.max(1, totalLines - 1)); return }
+  const target = blockForLine(line) || sourceBlocks()[0]
+  if (!target) return
+  leaveFor(target.getBoundingClientRect().top)
+  // 块的中线对准视口中线（原来的 block: 'center'）。
+  glideTo(() => { const box = target.getBoundingClientRect(); return topAt(box.top + box.height / 2, view.clientHeight / 2) })
+  target.classList.add('source-highlight')
+  const timer = setTimeout(() => { target.classList.remove('source-highlight'); transientMarkers.delete(clear) }, 4500)
+  const clear = () => { clearTimeout(timer); target.classList.remove('source-highlight'); transientMarkers.delete(clear) }
   transientMarkers.add(clear)
 }
 function revealSearchMatch() {
@@ -174,9 +288,11 @@ function revealSearchMatch() {
   if (!active || !range || !scroll.value) return
   const rectangle = range.getClientRects()[0] || range.getBoundingClientRect()
   const viewport = scroll.value.getBoundingClientRect()
-  if (rectangle.top < viewport.top + 24 || rectangle.bottom > viewport.bottom - 24) {
-    scroll.value.scrollTo({ top: scroll.value.scrollTop + rectangle.top - viewport.top - viewport.height * .38, behavior: 'instant' })
-  }
+  stopGlide()
+  // 第一个结果就在眼前时没留「跳转前」：这一轮的那一个留给之后真正远跳的那一下。
+  if (!searchLeft) searchLeft = leaveFor(rectangle.top)
+  // 结果停在视口 38% 高处：一下跳到，再按排好的版对准。
+  if (rectangle.top < viewport.top + 24 || rectangle.bottom > viewport.bottom - 24) glideTo(() => topAt((range.getClientRects()[0] || range.getBoundingClientRect()).top, viewport.height * .38), false)
   progress()
 }
 function runSearch(preserveCurrent = false, reveal = true) {
@@ -216,7 +332,7 @@ function moveSearch(direction: number) {
 function clearSearch() {
   const focused = document.activeElement instanceof HTMLElement && Boolean(document.activeElement.closest('.markdown-reader .reader-search'))
   const handled = Boolean(searchQuery.value || searchTotal.value || focused)
-  searchQuery.value = ''
+  searchQuery.value = ''; searchLeft = false
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = undefined; searchPending = false; searchBusy.value = false; searchRanges = []; searchTotal.value = 0; searchCurrent.value = 0; searchStatus.value = ''
   searchHighlighter.clear()
@@ -296,9 +412,9 @@ watch(raw, value => { if (value) ink.exit() })
 let keepLine = 0
 /** 滚到某一行所在的块。part 是块里的几分之几：块要先滚进视口排了版，高度才是真的，所以下一帧再补这一段。 */
 function scrollToLine(line: number, part = 0) {
-  const view = scroll.value, blocks = sourceBlocks()
+  const view = scroll.value
   if (!view) return
-  const target = blocks.filter(block => Number(block.dataset.sourceLine) <= line).at(-1) || blocks[0]
+  const target = blockForLine(line) || sourceBlocks()[0]
   if (!target) return
   view.scrollTop += target.getBoundingClientRect().top - view.getBoundingClientRect().top - 16
   if (!(part > 0)) return
@@ -310,74 +426,239 @@ function scrollToLine(line: number, part = 0) {
     progress()
   })
 }
-// 没排过版的块高度是估的，整篇高度跟着不准，而进度和书签都按高度比例算位置。
-// 空闲时一小批一小批把每块的真实高度量出来记在块上：量完，整篇高度就和全部排版时一样。
+// 屏外沿用上次量到的高度，松手后按最终版心分批更新。
 let measureRun = 0, measurePending = false, measuredKey = ''
+let pausedBatch: (() => void) | undefined
 const layoutKey = () => `${body.value?.clientWidth || 0}:${displayFontSize.value}`
 function measureBlocks() {
   const run = ++measureRun, article = body.value
-  if (!heavy.value || raw.value || !article) { measurePending = false; return }
+  pausedBatch = undefined
+  // 停稳之后过了一阵才开始的这一轮（改宽度、字号）和那次落位无关。
+  if (holding && performance.now() - holding.since > 1000) holding = undefined
+  if (!heavy.value || raw.value || !article) { measurePending = false; holding = undefined; return }
   measurePending = true
   measuredKey = layoutKey()
-  const blocks = [...article.querySelectorAll<HTMLElement>(':scope > div > *')]
+  const blocks = [...article.querySelectorAll<HTMLElement>(':scope > div')]
   let index = 0
   const step = () => {
     if (run !== measureRun || !article.isConnected) return
     // 收起来的阅读器量不出高度：等回到前台再量（resume 里重来）。
     if (!active) return
+    if (widthDragging) { pausedBatch = step; return }
     const until = performance.now() + 6, scale = zoom.value || 1
     while (index < blocks.length && performance.now() < until) {
-      const batch = blocks.slice(index, index + 4)
-      index += batch.length
-      // 量的时候让块照常排版，但仍旧各自成一个排版单元：和它平时被跳过、被画出来时的高度是同一个算法。
-      for (const block of batch) { block.style.contentVisibility = 'visible'; block.style.contain = 'layout' }
-      // 记的是内容区的高度（内边距和边框浏览器会另外加上）。
-      const heights = batch.map(block => { const style = getComputedStyle(block); return block.getBoundingClientRect().height / scale - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) })
-      batch.forEach((block, at) => { block.style.contentVisibility = ''; block.style.contain = ''; if (heights[at]! >= 0) block.style.containIntrinsicBlockSize = 'auto ' + heights[at] + 'px' })
+      const block = blocks[index++]!
+      block.style.contentVisibility = 'visible'
+      const height = block.getBoundingClientRect().height / scale
+      block.style.contentVisibility = ''
+      block.style.containIntrinsicBlockSize = 'auto ' + height + 'px'
     }
+    keepHolding()
     if (index < blocks.length) requestIdleCallback(step, { timeout: 120 })
-    else { measurePending = false; blockCache = undefined; inkSchedule(); progress() }
+    else { measurePending = false; holding = undefined; inkSchedule(); progress(); centerOutline() }
   }
   requestIdleCallback(step, { timeout: 120 })
+}
+// ---- 落位后守住那一行：长文的块高度还在一批批地量，屏外的估高换成真高时，眼前这一行会被挤走 ----
+// 再开一份、按行号回到原处时用：每量完一批就对回去，量完为止；读者自己滚、跳（glide 变了）就不再管。
+let holding: { position: MarkdownMark; run: number; since: number } | undefined
+function holdAt(position: MarkdownMark) {
+  glideTo(() => markTop(position), false)
+  holding = { position, run: glide, since: performance.now() }
+}
+function keepHolding() {
+  const view = scroll.value
+  if (!holding) return
+  if (holding.run !== glide || !active || !view) { holding = undefined; return }
+  const target = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, markTop(holding.position)))
+  if (Math.abs(target - view.scrollTop) > .5) view.scrollTop = target
 }
 watch(raw, () => { keepLine = currentLine }, { flush: 'sync' })
 function toggleInk() { if (raw.value) raw.value = false; ink.toggle() }
 
-// ---- 书签：位置就是整篇的滚动比例 ----
-function getBookmarkPosition() { return active && rendered ? { progress: Math.max(0, Math.min(1, getViewState().progress)) } : undefined }
-function bookmarkRatio(position: { progress?: number }) { return Math.max(0, Math.min(1, position.progress ?? 0)) }
+// ---- 书签：钉在原文的某一块上（行号 + 块里的几分之几），正文换宽度重新断行时跟着那段文字走 ----
+// 书签标的是「当时窗口顶端」那一行，和阅读位置一样取视口上沿往下 20px 处。
+// 旧书签只记了整篇的滚动比例：宽度一变，同一个比例就落到别的段落上；它们在 App 里第一次排好版时补上行号。
+// 长段落换宽度后高度不按比例变，part 会差一两行：书签另记那一行第一个字是块里第几个字（offset）和标记线在那一行里往下几像素（dy）。
+// 排版没变就回到原来的像素；变了就停在那个字那一行的上沿。
+type MarkdownMark = { progress?: number; line?: number; part?: number; offset?: number; dy?: number }
+const MARK_LINE = 20
+/** 滚动内容里的一个高度落在哪一块、块里的几分之几。precise：再记下那一行的第一个字（只在建书签、补旧书签时算）。 */
+function anchorAt(y: number, precise = false) {
+  const view = scroll.value
+  if (!view) return {}
+  const top = view.getBoundingClientRect().top + y - view.scrollTop
+  const found = blockAtTop(top), first = found?.getBoundingClientRect()
+  // 在第一块正文上面（文首的留白）：没有行可锚，按比例记，回来就是最顶上。
+  if (!found || !first || first.top > top) return {}
+  // 回来时按行号找块用的是 blockForLine（同一行上套着几层时取最里面那层）：比例和字都在那一块里算，两边才对得上。
+  const line = Number(found.dataset.sourceLine), block = blockForLine(line)!, box = block === found ? first : block.getBoundingClientRect()
+  const part = box.height ? Math.round(Math.max(0, Math.min(1, (top - box.top) / box.height)) * 10000) / 10000 : 0
+  const char = precise ? charAt(block, top) : undefined
+  // dy 按没缩放的像素记。
+  return char ? { line, part, offset: char.offset, dy: Math.round((top - char.top) / zoom.value * 10) / 10 } : { line, part }
+}
+// 块里的正文按顺序一个个文字节点走。公式（KaTeX）跳过：它的字上下错落，不按行排，整段公式本来也不会重新断行。
+function textWalker(block: HTMLElement) {
+  return document.createTreeWalker(block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node instanceof Text ? NodeFilter.FILTER_ACCEPT : (node as Element).classList.contains('katex') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP,
+  })
+}
+/** 视口高度 top 那一行的第一个字（第一个底边在 top 以下的字）：块里第几个字、它的上沿。块里没有字（图片、整段公式）就是 undefined。 */
+function charAt(block: HTMLElement, top: number) {
+  const walker = textWalker(block), range = document.createRange()
+  let count = 0
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    range.selectNodeContents(node)
+    const box = range.getBoundingClientRect()
+    if (box.height && box.bottom > top) {
+      // 一个文字节点里的行从上往下排：二分找那个字，只量十来个字。被合并掉的空格量不出高度，算作在上面。
+      let low = 0, high = node.length - 1
+      while (low < high) {
+        const middle = (low + high) >> 1
+        range.setStart(node, middle); range.setEnd(node, middle + 1)
+        const char = range.getBoundingClientRect()
+        if (char.height && char.bottom > top) high = middle; else low = middle + 1
+      }
+      range.setStart(node, low); range.setEnd(node, low + 1)
+      return { offset: count + low, top: range.getBoundingClientRect().top }
+    }
+    count += node.length
+  }
+}
+/** 反过来：块里第 offset 个字那一行的上沿（视口坐标）。找不到（原文改过）就是 undefined。 */
+function offsetTop(block: HTMLElement, offset: number) {
+  const walker = textWalker(block), range = document.createRange()
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (offset < node.length) {
+      range.setStart(node, offset); range.setEnd(node, offset + 1)
+      const box = range.getBoundingClientRect()
+      return box.height ? box.top : undefined
+    }
+    offset -= node.length
+  }
+}
+/** 反过来：书签那一行现在在滚动内容里的高度。没有行号（旧书签）就是 undefined。 */
+function anchorY(position: MarkdownMark) {
+  const view = scroll.value
+  if (!view || !position.line) return undefined
+  const target = blockForLine(position.line)
+  if (!target) return undefined
+  const port = view.getBoundingClientRect(), box = target.getBoundingClientRect()
+  // 那个字只给视口附近的书签找（看得见的页签、快到了的落点）；远处的按比例就够，省得每次都量一遍所有书签。
+  const near = position.offset !== undefined && box.bottom > port.top - port.height && box.top < port.bottom + port.height
+  const head = near ? offsetTop(target, position.offset!) : undefined
+  let top = box.top + box.height * (position.part || 0)
+  // 排版没变时，按比例算的高度正好落在「那一行 + dy」上：回到原来的像素。对不上（宽度、字号变过）就停在那一行的上沿。
+  if (head !== undefined) top = position.dy !== undefined && Math.abs(head + position.dy * zoom.value - top) <= 1 ? head + position.dy * zoom.value : head
+  return top - port.top + view.scrollTop
+}
+// 拖宽时只跟住眼前这块；段间留白也保留原来的像素距离。
+let widthDragging = false
+let widthAnchor: { block: HTMLElement | Range; part: number; offset: number } | undefined
+function alignWidthAnchor() {
+  const view = scroll.value
+  if (!widthAnchor || !view) return
+  const { block, part, offset } = widthAnchor, box = block.getBoundingClientRect()
+  const delta = box.top + box.height * part - view.getBoundingClientRect().top - offset
+  if (Math.abs(delta) >= .5) view.scrollTop += delta
+}
+function dragWidth(held: boolean) {
+  const view = scroll.value
+  if (!active || !view || held === widthDragging) return
+  if (held) {
+    stopGlide()
+    const top = view.getBoundingClientRect().top
+    // 源码整篇在同一个 pre 里，记住顶行的字符。
+    const pre = raw.value && body.value?.querySelector('pre')
+    const block = rendered && view.scrollTop > 0 && (pre
+      ? document.caretRangeFromPoint(pre.getBoundingClientRect().left + 1, top + MARK_LINE)
+      : blockAtTop(top + MARK_LINE))
+    if (block) {
+      const box = block.getBoundingClientRect()
+      const part = box.height ? Math.max(0, Math.min(1, (top + MARK_LINE - box.top) / box.height)) : 0
+      widthAnchor = { block, part, offset: box.top + box.height * part - top }
+    }
+    widthDragging = true
+  } else {
+    alignWidthAnchor()
+    widthDragging = false; widthAnchor = undefined
+    if (rendered && heavy.value && measuredKey !== layoutKey()) measureBlocks()
+    else if (pausedBatch) { requestIdleCallback(pausedBatch, { timeout: 120 }); pausedBatch = undefined }
+    inkSchedule()
+    progress()
+  }
+}
+/** 书签对应的滚动位置（scrollTop）。 */
+function markTop(position: MarkdownMark) {
+  const view = scroll.value!, y = rendered && !raw.value ? anchorY(position) : undefined
+  return y === undefined ? Math.max(0, view.scrollHeight - view.clientHeight) * (position.progress ?? 0) : y - MARK_LINE
+}
+function getBookmarkPosition() {
+  const view = scroll.value
+  if (!active || !rendered || !view) return undefined
+  return { progress: Math.max(0, Math.min(1, viewProgress())), ...(raw.value ? {} : anchorAt(view.scrollTop + MARK_LINE, true)) }
+}
+/** 一个阅读位置怎么回去：记了那一行的字，或者长文记了第几行（只记了比例的按比例折成行号），就按行落位；
+ *  否则（文首之上、短文没记到字）按比例。新开的一栏和原来那一栏都按这一条，两边才落在同一处。 */
+function lineTarget(position: MarkdownMark): MarkdownMark | undefined {
+  const line = position.line || 0, part = position.part || 0, progress = position.progress || 0
+  if (line > 0 && position.offset !== undefined) return { line, part, offset: position.offset, dy: position.dy }
+  if (!heavy.value || line <= 0 || !(line > 1 || part > 0 || progress > 0)) return undefined
+  return line <= 1 && progress > 0 ? { line: Math.round(progress * (totalLines - 1)) + 1, part } : { line, part }
+}
+/** 停到一个阅读位置：一下到位，再按排好的版对准，长文量高度期间守住；不留「跳转前」。再开一份时原来那一栏用它和新的一栏对齐。 */
+function settleAt(position: MarkdownMark) {
+  const view = scroll.value
+  if (!active || !rendered || raw.value || !view) return
+  const target = lineTarget(position)
+  if (target) holdAt(target)
+  else glideTo(() => (position.progress || 0) * (view.scrollHeight - view.clientHeight), false)
+}
+function bookmarkRatio(position: MarkdownMark) {
+  const view = scroll.value
+  if (!active || !view || !position.line) return Math.max(0, Math.min(1, position.progress ?? 0))
+  return Math.max(0, Math.min(1, markTop(position) / Math.max(1, view.scrollHeight - view.clientHeight)))
+}
+/** 旧书签补行号：按它的比例在现在的排版里找到那一块。块的高度还在估（长文分批量高度没量完）时先不补。 */
+function bookmarkAnchor(position: MarkdownMark) {
+  const view = scroll.value
+  if (!active || !rendered || raw.value || widthDragging || measurePending || !view || position.line) return undefined
+  return anchorAt(Math.max(0, view.scrollHeight - view.clientHeight) * (position.progress ?? 0) + MARK_LINE, true)
+}
 /** 书签在纸这一层里的位置：挂在纸所在的那一层（host），坐标相对它的左上角；left 是纸的右边。shift 是这一层在滚动内容里的起点。 */
-function bookmarkPlace(position: { progress?: number }) {
+function bookmarkPlace(position: MarkdownMark) {
   const view = scroll.value, host = stage.value, sheet = body.value
   if (!active || !view || !host || !sheet || raw.value) return null
   const viewBox = view.getBoundingClientRect(), hostBox = host.getBoundingClientRect()
   const shift = hostBox.top - viewBox.top + view.scrollTop
   return {
     host, scroller: view, shift,
-    top: Math.max(0, view.scrollHeight - view.clientHeight) * (position.progress ?? 0) - shift,
+    top: markTop(position) - shift,
     left: sheet.getBoundingClientRect().right - hostBox.left,
     edge: sheet.getBoundingClientRect().left - hostBox.left,
     width: host.offsetWidth + 28, height: host.offsetHeight,
   }
 }
-/** 反过来：纸这一层里的一个高度，对应整篇的什么比例（拖动书签时用）。最后一屏里的位置比例超过 1。 */
+/** 反过来：纸这一层里的一个高度对应的书签位置（拖动书签时用）。最后一屏里的位置比例超过 1。 */
 function bookmarkAt(top: number) {
   const view = scroll.value, host = stage.value
   if (!active || !view || !host || raw.value) return undefined
-  const shift = host.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop
-  return { progress: Math.max(0, Math.min(3, (top + shift) / Math.max(1, view.scrollHeight - view.clientHeight))) }
+  const y = top + host.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop
+  return { progress: Math.max(0, Math.min(3, y / Math.max(1, view.scrollHeight - view.clientHeight))), ...anchorAt(y + MARK_LINE, true) }
 }
-function goToBookmark(position: { progress?: number }) {
+function goToBookmark(position: MarkdownMark) {
   const view = scroll.value
   if (!active || !view) return
   if (raw.value) raw.value = false
-  view.scrollTo({ top: Math.max(0, view.scrollHeight - view.clientHeight) * (position.progress ?? 0), behavior: 'smooth' })
+  glideTo(() => markTop(position))
 }
 
 async function focusSearch() { if (active) { await nextTick(); searchControl.value?.focus() } }
 async function renderDocument() {
-  const targetProgress = rendered ? getViewState().progress : cachedProgress
+  const targetProgress = rendered ? viewProgress() : cachedProgress
   const current = ++epoch
+  widthAnchor = undefined
   ++measureRun
   rendered = false
   blockCache = undefined
@@ -389,7 +670,7 @@ async function renderDocument() {
   const text = new TextDecoder().decode(props.data)
   sourceText = text
   totalLines = text.split('\n').length
-  headings.value = []
+  headings.value = []; headingLines = []; headingReach = 0
   const tokens = markdown.parse(text, {})
   let headingCount = 0, blocks = 0
   for (let i = 0; i < tokens.length; i++) {
@@ -400,6 +681,7 @@ async function renderDocument() {
       const id = `heading-${++headingCount}`
       token.attrSet('id', id)
       headings.value.push({ title: tokens[i + 1]?.content || '', id, level: Number(token.tag.slice(1)) })
+      headingLines.push(token.map ? token.map[0] + 1 : 0)
     }
     for (const child of token.children || []) {
       if (child.type === 'image') {
@@ -424,12 +706,15 @@ async function renderDocument() {
   // 公式和代码多的文档即使字数少，逐块排版也很重。
   heavy.value = !raw.value && (text.length > HEAVY_TEXT || blocks > 64)
   if (heavy.value) {
-    let html = '', start = 0, depth = 0, began = performance.now()
+    // 屏外按组跳过排版，拖窄时只让眼前几组重新断行。
+    const groups: string[] = []
+    let html = '', count = 0, start = 0, depth = 0, began = performance.now()
     const env = {}
     for (let end = 1; end <= tokens.length; end++) {
       depth += tokens[end - 1]!.nesting
       if (depth !== 0) continue
       html += markdown.renderer.render(tokens.slice(start, end), markdown.options, env)
+      if (++count === 8 || end === tokens.length) { groups.push(html); html = ''; count = 0 }
       start = end
       if (end < tokens.length && performance.now() - began > 6) {
         await new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 80 }))
@@ -437,8 +722,8 @@ async function renderDocument() {
         began = performance.now()
       }
     }
-    content.value = html
-  } else content.value = raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})
+    sections.value = groups
+  } else sections.value = [raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})]
   blockCache = undefined
   if (active) { emit('ready', { text, headings: headings.value }); emit('text', text) }
   await nextTick()
@@ -449,11 +734,14 @@ async function renderDocument() {
   // 库里只存了比例、行号还停在开头的：按比例折成行号，仍旧不用高度比例。
   const begin = first && startLine <= 1 && targetProgress > 0 ? Math.round(targetProgress * (totalLines - 1)) + 1 : startLine
   const line = keepLine || (first ? begin : 0), part = first ? startPart : 0
-  keepLine = 0; startLine = 0; startPart = 0
+  // 按行号回到原处（长文），或带着那一行的字来的（再开一份，长短文都算）：画好以后一下到位，排版一帧帧落定时再对准。
+  // 一次算好的滚动会落偏：屏外的块滚到眼前才按真宽度排版，新开的一栏还带着入场的缩放。
+  const settle = !keepLine && !raw.value && startLine > 0 ? lineTarget({ line: startLine, part: startPart, offset: startOffset, dy: startDy, progress: targetProgress }) : undefined
+  keepLine = 0; startLine = 0; startPart = 0; startOffset = startDy = undefined
   if (line && active && scroll.value && body.value) {
     const view = scroll.value, room = Math.max(0, view.scrollHeight - view.clientHeight)
     if (raw.value) view.scrollTop = room * (Math.max(1, line) - 1) / Math.max(1, totalLines - 1)
-    else {
+    else if (!settle) {
       scrollToLine(line, part)
     }
     cachedProgress = room ? view.scrollTop / room : 0
@@ -465,9 +753,12 @@ async function renderDocument() {
   rendered = true
   blockCache = undefined
   measureBlocks()
+  if (settle && active && scroll.value) holdAt(settle)
   if (body.value) restoreNotes(body.value, props.documentId)
   if (searchQuery.value.trim()) runSearch(true, false)
   progress()
+  // 长文还在分批量高度时，恢复的位置还会挪一点：量完再定位（measureBlocks 结束时）。
+  if (!measurePending) centerOutline()
 }
 async function render() {
   const current = epoch + 1
@@ -507,14 +798,35 @@ onMounted(() => {
   selector.setSecondary(props.rightCapture)
   // Reflow (font size, width, zoom, late images) changes each block's height: redraw the marks on it.
   // 版心宽度或字号变了，量过的高度就作废：重量一遍。只是高度变（量的过程本身就会改它）不算。
-  resize = new ResizeObserver(() => { inkSchedule(); if (heavy.value && rendered && active && layoutKey() !== measuredKey) measureBlocks() })
+  resize = new ResizeObserver(() => {
+    if (widthDragging) { alignWidthAnchor(); return }
+    inkSchedule()
+    if (heavy.value && rendered && active && layoutKey() !== measuredKey) measureBlocks()
+  })
   resize.observe(body.value)
 })
 onBeforeUnmount(() => { cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; if (searchTimer) clearTimeout(searchTimer); searchIndex = undefined; searchRanges = []; searchHighlighter.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
-function getViewState() { return { progress: active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress, raw: raw.value, outlineOpen: outlineOpen.value, fontSize: displayFontSize.value, zoom: zoom.value, line: active ? currentLine : cachedLine, part: active ? currentPart : cachedPart, search: { query: searchQuery.value, current: searchCurrent.value } } }
+function viewProgress() { return active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress }
+/** 标记线那一行的第一个字（行号、块里的几分之几、第几个字、dy）。页面还挂着才量得出来。 */
+function readingAnchor() {
+  const view = scroll.value
+  if (!rendered || raw.value || !view?.isConnected) return undefined
+  const at = anchorAt(view.scrollTop + MARK_LINE, true)
+  return at?.line && at.offset !== undefined ? at : undefined
+}
+// 收起来时记下的那个字：之后再开一份也能按字落位。
+let cachedAnchor: ReturnType<typeof readingAnchor>
+function getViewState() {
+  // 再开一份要落在同一个字那一行：带上 offset、dy（排版变了也找得到那一行）。
+  const anchor = active ? readingAnchor() : cachedAnchor
+  return { progress: viewProgress(), raw: raw.value, outlineOpen: outlineOpen.value, fontSize: displayFontSize.value, zoom: zoom.value, line: active ? currentLine : cachedLine, part: active ? currentPart : cachedPart, ...(anchor ? { line: anchor.line, part: anchor.part, offset: anchor.offset, dy: anchor.dy } : {}), search: { query: searchQuery.value, current: searchCurrent.value } }
+}
 function suspend() {
   if (!active) return
-  if (rendered) { cachedProgress = getViewState().progress; cachedLine = currentLine; cachedPart = currentPart }
+  widthDragging = false; widthAnchor = undefined
+  if (rendered) { cachedProgress = viewProgress(); cachedLine = currentLine; cachedPart = currentPart; cachedAnchor = readingAnchor() }
+  // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
+  outlineScroll = outlinePanel.value?.scrollTop || 0
   active = false; ++activation
   if (searchTimer) { clearTimeout(searchTimer); searchTimer = undefined; searchPending = true }
   searchBusy.value = false
@@ -539,10 +851,12 @@ async function resume() {
   emit('ready', { text: sourceText, headings: headings.value })
   emit('text', sourceText)
   progress()
+  if (outlinePanel.value && !centerPending) outlinePanel.value.scrollTop = outlineScroll
+  if (!measurePending) centerOutline()
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ getOutline: () => headings.value.map(item => ({ title: item.title, level: item.level - 1 })), bookmarkPlace, bookmarkAt, goToPage, goToHeading, isSuspended: () => !active, zoomIn, zoomOut, resetZoom, getZoom: () => zoom.value, toggleOutline, nextPage, previousPage, focusSearch, clearSearch, toggleCapture, cancelCapture, getCaptureFrame, getCaptureElements, clearSelection, toggleInk, exitInk: ink.exit, pickInk: ink.pick, getPage: () => currentLine, getFontSize: () => displayFontSize.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, suspend, resume, getCacheStats: () => ({ suspended: !active, pages: 0, pixels: 0 }) })
+defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title: item.title, level: item.level - 1 })), bookmarkPlace, bookmarkAt, bookmarkAnchor, goToPage, goToHeading, isSuspended: () => !active, zoomIn, zoomOut, resetZoom, getZoom: () => zoom.value, toggleOutline, nextPage, previousPage, focusSearch, clearSearch, toggleCapture, cancelCapture, getCaptureFrame, getCaptureElements, clearSelection, toggleInk, exitInk: ink.exit, pickInk: ink.pick, getPage: () => currentLine, getFontSize: () => displayFontSize.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, settleAt, suspend, resume, getCacheStats: () => ({ suspended: !active, pages: 0, pixels: 0 }) })
 </script>
 
 <template>
@@ -557,9 +871,9 @@ defineExpose({ getOutline: () => headings.value.map(item => ({ title: item.title
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCurrent" :total="searchTotal" :status="searchStatus" :shortcut="props.findShortcut" @next="moveSearch(1)" @previous="moveSearch(-1)" @clear="clearSearch" />
     </div>
     <div class="reader-engine-body">
-      <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="item in headings" :key="item.id" :class="`depth-${Math.min(3, Math.max(0, item.level - 1))}`" :style="{ '--depth': Math.max(0, item.level - 1) }" @click="goToHeading(item.id)"><span class="outline-title">{{ item.title }}</span></button><p v-if="!headings.length" class="subtle">此文档没有目录。</p></aside>
+      <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in headings" :key="item.id" :class="[`depth-${Math.min(3, Math.max(0, item.level - 1))}`, { current: index === currentHeading }]" :style="{ '--depth': Math.max(0, item.level - 1) }" :aria-current="index === currentHeading ? 'location' : undefined" @click="goToHeading(item.id)"><span class="outline-title">{{ item.title }}</span></button><p v-if="!headings.length" class="subtle">此文档没有目录。</p></aside>
       <div class="markdown-viewport">
-        <div ref="scroll" class="markdown-scroll" @scroll="scrolled"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': raw, heavy }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @click="linkClick"><pre v-if="raw" style="font-size: inherit">{{ content }}</pre><div v-else v-html="content"></div></article></div></div>
+        <div ref="scroll" class="markdown-scroll" @scroll="scrolled" @wheel.passive="stopGlide" @pointerdown="stopGlide" @keydown="glideKey"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': raw, heavy }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @click="linkClick"><pre v-if="raw" style="font-size: inherit">{{ sections[0] }}</pre><template v-else><div v-for="(html, index) in sections" :key="index" v-html="html"></div></template></article></div></div>
         <InkPalette v-if="ink.state.enabled" :mode="ink.state.mode" :colors="ink.state.colors" :last-tool="ink.state.lastTool" :can-undo="ink.state.canUndo" :page-has-ink="ink.state.pageHasInk" :selected="ink.state.selected" :status="ink.state.status" clear-label="清除全部标记（可撤销）" @mode="ink.setMode" @color="ink.setColor" @delete-selected="ink.deleteSelection" @undo="ink.undo" @clear="ink.clearPage" @close="ink.exit" />
       </div>
       <div v-if="error" class="reader-overlay error-state"><AppIcon name="file" :size="34" /><p>{{ error }}</p><button @click="render">重试</button></div>

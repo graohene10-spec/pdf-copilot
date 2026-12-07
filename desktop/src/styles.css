@@ -2918,10 +2918,9 @@ kbd {
 .markdown-stage.capture-mode .markdown-paper { pointer-events: none; -webkit-user-select: none; user-select: none; }
 .markdown-paper:focus { outline: none; }
 
-/* 长文档：屏幕外的块不排版。真实高度由阅读器空闲时量好记在块上，没量到的先按一行估。
-   带手写标记的块和讲解便签照常画：它们会伸到块外，而不排版的块会把伸出去的部分裁掉。 */
-.markdown-paper.heavy > div > * { content-visibility: auto; contain-intrinsic-block-size: auto 1.7em; }
-.markdown-paper.heavy > div > :is(.explain-host, :has(> .ink-layer)) { content-visibility: visible; }
+/* 长文按组记住高度，视口外只需排组的位置。书写和便签可伸出组边界。 */
+.markdown-paper.heavy > div { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 32em; }
+.markdown-paper.heavy > div:has(> .explain-host, > * > .ink-layer) { content-visibility: visible; }
 
 /* 手写标记挂在每个顶层段落上，图层向两侧伸到纸边、上下各多出一点，方便在页边写字、圈出整段。 */
 .markdown-paper > div > [data-source-line] { position: relative; }

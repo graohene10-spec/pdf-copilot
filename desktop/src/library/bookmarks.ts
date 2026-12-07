@@ -5,7 +5,12 @@ import { reactive } from 'vue'
 import { library } from '../sdk'
 import { pickArt, validArt } from './bookmark-art'
 
-export type BookmarkPosition = { page?: number; fraction?: number; progress?: number }
+/**
+ * Markdown 还记着书签所在的原文行（line）和在那一块里的几分之几（part）：正文重新断行时按它找回原处。
+ * offset：那一行第一个字是块里正文（公式除外）的第几个字。长段落换宽度后高度不按比例变，part 会差一两行，有 offset 就按这个字找行。
+ * dy：标记线在那一行里往下几像素（没缩放的 CSS 像素）。排版没变就回到原来的像素，变了就停在那一行的上沿。
+ */
+export type BookmarkPosition = { page?: number; fraction?: number; progress?: number; line?: number; part?: number; offset?: number; dy?: number }
 export type Bookmark = {
   id: string; name: string; position: BookmarkPosition; createdAt: number
   /** 画风（bookmark-art.ts 里的一种）。 */ art?: string
@@ -21,11 +26,15 @@ const loading = new Map<string, Promise<void>>()
 
 function valid(value: any): value is Bookmark {
   if (!value || typeof value.id !== 'string' || typeof value.name !== 'string' || !value.position || typeof value.position !== 'object') return false
-  const { page, fraction, progress } = value.position
+  const { page, fraction, progress, line, part, offset, dy } = value.position
   if (page !== undefined && !(Number.isInteger(page) && page >= 1)) return false
   if (fraction !== undefined && !(Number.isFinite(fraction) && fraction >= -0.5 && fraction <= 1.5)) return false
   // Markdown 的书签可以摆到最后一屏里，那里的比例超过 1。
   if (progress !== undefined && !(Number.isFinite(progress) && progress >= 0 && progress <= 3)) return false
+  if (line !== undefined && !(Number.isInteger(line) && line >= 1)) return false
+  if (part !== undefined && !(Number.isFinite(part) && part >= 0 && part <= 1)) return false
+  if (offset !== undefined && !(Number.isInteger(offset) && offset >= 0)) return false
+  if (dy !== undefined && !Number.isFinite(dy)) return false
   return page !== undefined || progress !== undefined
 }
 

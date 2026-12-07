@@ -168,9 +168,12 @@ function openCopy(id: string) {
   const copy = { ...doc, id: `${source}~${number}` }
   const index = tabs.value.findIndex(tab => tab.doc.id === id)
   const tab = tabs.value[index]!
-  tabs.value.splice(index + 1, 0, { doc: copy, view: readerInstances.get(id)?.getViewState?.() || tab.view })
-  if (active.value?.id !== id) { void openDocument(doc).then(() => openBeside(copy.id, 'right')); return }
-  void openBeside(copy.id, 'right')
+  const view = readerInstances.get(id)?.getViewState?.() || tab.view
+  tabs.value.splice(index + 1, 0, { doc: copy, view })
+  // 两栏停在同一个字那一行：新的一栏按这个字落位；原来那一栏变窄、重新断行后也回到这个字（Markdown；PDF 两边本来就按页里的位置对齐）。
+  const align = () => readerInstances.get(id)?.settleAt?.(view)
+  if (active.value?.id !== id) { void openDocument(doc).then(() => openBeside(copy.id, 'right')).then(align); return }
+  void openBeside(copy.id, 'right').then(align)
 }
 type ReaderEntry = { id: string; doc: Doc; size: number; bytes: Uint8Array; view?: any; events: Record<string, (...args: any[]) => void> }
 const readerCache = shallowRef<ReaderEntry[]>([])
@@ -689,7 +692,7 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: any) {
   const shown = () => present() && paneVisible(entry.id)
   entry.events = {
     ready: () => { if (focused()) opening.value = false },
-    progress: value => { if (shown()) readingProgress(entry.id, value) },
+    progress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
     selection: value => { if (focused()) selectedContext(value) },
     text: value => { if (shown()) indexText(entry.id, value) },
     error: message => { if (shown()) { if (focused()) opening.value = false; notify(message) } },
@@ -988,6 +991,14 @@ function paneBookmarks(id: string) {
   const instance = readerInstances.get(id), doc = tabDoc(id)
   return (bookmarks.get(sourceId(id)) || []).map(mark => ({ id: mark.id, name: mark.name, art: artOf(mark), flip: mark.flip, x: mark.x, hollow: mark.kind === 'return', ratio: instance?.bookmarkRatio?.(mark.position) ?? 0, hint: mark.position.page ? `第 ${mark.position.page} 页` : `${Math.round(Math.min(1, mark.position.progress || 0) * 100)}% 处` }))
     .filter(() => !!doc)
+}
+/** 旧的 Markdown 书签只记了整篇的滚动比例，正文换宽度就漂到别处：阅读器排好版后按当时的位置补上原文行号。 */
+function anchorOldBookmarks(id: string) {
+  const list = bookmarks.get(sourceId(id)), instance = readerInstances.get(id)
+  if (!instance?.bookmarkAnchor || !list?.some(mark => mark.position.progress !== undefined && !mark.position.line)) return
+  const anchors = new Map<string, { line: number; part: number }>()
+  for (const mark of list) if (!mark.position.line) { const at = instance.bookmarkAnchor(mark.position); if (at?.line) anchors.set(mark.id, at) }
+  if (anchors.size) { anchorBookmarks(sourceId(id), anchors); bookmarkTick.value++ }
 }
 function addBookmarkHere(id = active.value?.id) {
   if (!id) return
@@ -1412,6 +1423,9 @@ function startWidthDrag(event: PointerEvent, key: string) {
   if (!panel) return
   const element = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-panel-key]')
   const bounds = element?.getBoundingClientRect()
+  for (const instance of visibleReaders()) instance.dragWidth?.(true)
+  // 上一次滚动的存盘回调会刷新整个标签页，留到松手再写。
+  clearTimeout(progressTimer)
   // The handle on the left edge grows leftwards; on the right edge it grows rightwards.
   const side = (event.currentTarget as HTMLElement).dataset.edge === 'right' ? 1 : -1
   // 侧边对话开着时，窗口宽度里有一截属于侧栏；拖动只改主栏那一部分。
@@ -1454,6 +1468,8 @@ function endWidthDrag() {
   // 行内宽度留着：它就是最终值，Vue 随后按 panel.width 写的也是同一个数（数没变时 Vue 不会重写，删掉反而会丢宽度）。
   if (drag.element) { const total = `${drag.next + (panel?.side || 0)}px`; drag.element.style.width = total; drag.element.style.setProperty('--panel-width', total) }
   widthDrag = undefined; document.documentElement.classList.remove('resizing-panels'); delete document.documentElement.dataset.panelDrag
+  for (const instance of visibleReaders()) instance.dragWidth?.(false)
+  if (pendingProgress.size) { clearTimeout(progressTimer); progressTimer = setTimeout(flushProgress, 800) }
   if (!resizingPanels.size) for (const instance of visibleReaders()) instance.holdPanelResize?.(false, false)
 }
 // 侧边对话展开 / 收起：窗口加宽或收回侧栏那一截，用弹簧动画；PDF 在动画期间跟着缩放，停下后按最终宽度重画。
