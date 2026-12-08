@@ -617,12 +617,12 @@ async function openPeek(link: HTMLElement) {
   const spot: Spot | null = target || await spotOf((link as any).pdfDest).catch(() => null)
   if (!spot || hoverLink !== link || !active || presenting.value || !link.isConnected) return
   const fraction = await spotFraction(spot)
-  const slot = link.closest('.page-slot')?.getBoundingClientRect()
-  if (hoverLink !== link || !active || presenting.value || !link.isConnected || !slot) return
-  // 和书页一样宽、约三分之一页高，左边和书页对齐；下面放得下就放在链接下面，不然放上面。
-  const at = link.getBoundingClientRect(), head = 31
-  const width = Math.min(slot.width, window.innerWidth - 16), height = Math.round(Math.min(slot.height / 3, window.innerHeight * .42))
-  const left = Math.max(8, Math.min(slot.left, window.innerWidth - width - 8))
+  if (hoverLink !== link || !active || presenting.value || !link.isConnected) return
+  // 维基百科那样的小卡片，挂在链接上：左沿对着链接的左端，窗口太窄就收窄，不出窗口；下面放得下就放在链接下面，不然放上面。
+  // head：标题栏 30 加上下两条边线。
+  const at = link.getBoundingClientRect(), head = 32
+  const width = Math.min(420, window.innerWidth - 16), height = 240
+  const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
   const below = at.bottom + 6, above = at.top - 6 - height - head
   const top = below + height + head <= window.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, window.innerHeight - height - head - 8)) : above
   peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, page: spot.page, fraction, label: spot.label, spot, left, top, width, height, pinned: false }]
@@ -1331,7 +1331,7 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
     </div>
     <Teleport :to="peekLayer">
       <template v-if="awake">
-        <PagePeek v-for="item in peeks" :key="item.id" :pdf="pdf" :page="item.page" :fraction="item.fraction" :label="item.label" :left="item.left" :top="item.top" :width="item.width" :height="item.height" :pinned="item.pinned" :hidden="presenting" :scroll="peekScroll.get(item.id)" @scroll="top => peekScroll.set(item.id, top)" @go="peekGo(item)" @pin="peekPin(item)" @close="peekClose(item)" @enter="peekEnter" @leave="peekLeave(item)" @move="(left, top) => { item.left = left; item.top = top }" />
+        <PagePeek v-for="item in peeks" :key="item.id" :pdf="pdf" :page="item.page" :fraction="item.fraction" :column="item.spot.column" :label="item.label" :left="item.left" :top="item.top" :width="item.width" :height="item.height" :pinned="item.pinned" :hidden="presenting" :scroll="peekScroll.get(item.id)" @scroll="top => peekScroll.set(item.id, top)" @go="peekGo(item)" @pin="peekPin(item)" @close="peekClose(item)" @enter="peekEnter" @leave="peekLeave(item)" @move="(left, top) => { item.left = left; item.top = top }" />
       </template>
     </Teleport>
   </div>
