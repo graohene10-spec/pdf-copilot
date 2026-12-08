@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { finishedState, indexingState, progressState, refIdle, refStatusText, refTip, restoredState } from '../src/reader/reference-status.ts'
+import { finishedState, indexingState, progressState, refAiNote, refIdle, refLook, refStatusText, refTip, restoredState } from '../src/reader/reference-status.ts'
 
 const links = new Map([[3, [{}, {}]], [7, [{}]]])
 
@@ -42,4 +42,31 @@ test('识别完：规则更新的小点消失；一处也没认出、没有文�
   assert.equal(refStatusText(textless), '没有文字层')
   assert.equal(refTip(textless), '没有文字层')
   assert.equal(restoredState({ links: new Map(), stale: false, textless: true }).phase, 'textless')
+})
+
+test('AI 识别：扫描中进度环跟着扫过的页走；扫过页后小字写明 AI 扫过几页，规则没识别过也算已识别；规则正在识别时以规则为准', () => {
+  const scanning = { status: 'scanning', done: 12, total: 531 }
+  assert.deepEqual(refLook(refIdle, scanning), { phase: 'indexing', percent: 2 })
+  assert.equal(refStatusText(refIdle, scanning), 'AI 正在识别 12/531 页')
+  assert.equal(refTip(refIdle, scanning), 'AI 正在识别 12/531 页')
+  assert.equal(refAiNote(scanning), '')
+  const done = { status: 'done', done: 531, total: 531 }, shown = { ...finishedState(links, false), count: 1132 }
+  assert.equal(refStatusText(shown, done), '已识别 1132 处')
+  assert.equal(refAiNote(done), 'AI 扫过 531 页')
+  assert.equal(refTip(shown, done), '书内链接 1132 处')
+  assert.equal(refStatusText(finishedState(new Map(), false), done), '没有认出书内链接')
+  // 规则没识别过、AI 扫了一半停下：按已识别画，写明扫到哪儿了。
+  const paused = { status: 'paused', done: 200, total: 531 }, aiOnly = { ...refIdle, count: 40 }
+  assert.deepEqual(refLook(aiOnly, paused), { phase: 'done', percent: 0 })
+  assert.equal(refStatusText(aiOnly, paused), '已识别 40 处')
+  assert.equal(refAiNote(paused), 'AI 扫过 200/531 页')
+  assert.equal(refTip(aiOnly, paused), '书内链接 40 处')
+  const running = progressState(indexingState(shown), 179, 537)
+  assert.deepEqual(refLook(running, paused), { phase: 'indexing', percent: 33 })
+  assert.equal(refStatusText(running, paused), '正在识别 33%')
+  // AI 还没扫过页：和没有 AI 时一样。
+  assert.equal(refStatusText(refIdle, { status: 'idle', done: 0, total: 531 }), '未识别')
+  assert.equal(refTip(refIdle, { status: 'idle', done: 0, total: 531 }), '识别书内链接')
+  assert.equal(refAiNote({ status: 'idle', done: 0, total: 531 }), '')
+  assert.equal(refAiNote(null), '')
 })

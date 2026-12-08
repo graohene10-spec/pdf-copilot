@@ -26,6 +26,8 @@ import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefiniti
 import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
 import { finishedState, indexingState, progressState, refIdle, restoredState, type RefState } from '../reader/reference-status'
 import ReferenceButton from './ReferenceButton.vue'
+import { createRefScan, type RefScan } from '../reader/ai-refscan-run'
+import RefScanDialog from './RefScanDialog.vue'
 import { library } from '../sdk'
 
 const props = withDefaults(defineProps<{
@@ -44,8 +46,6 @@ const props = withDefaults(defineProps<{
   coverAlone?: boolean
   /** 这份文档开了「右键拖动截图」：按住右键拖出一块区域交给阅读助手（给没有文字层的扫描版用）。 */
   rightCapture?: boolean
-  /** 书内链接菜单里出现「用 AI 识别…（耗 token）」，点了发 aiScan。 */
-  aiScan?: boolean
 }>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
 const emit = defineEmits<{
   ready: [value: { pdf: any; page: number }]
@@ -57,7 +57,6 @@ const emit = defineEmits<{
   zoomStep: [value: number]
   present: [value: boolean]
   assistant: []
-  aiScan: []
   /** 远距离跳转前的位置：外面在这里留一个「跳转前」书签。 */
   leave: [value: { page: number; fraction: number }, kept: (done: boolean) => void]
 }>()
@@ -518,8 +517,20 @@ function markLine(view: any, fraction: number, spot: Spot) {
 }
 // ---- 书内超链接：认出来的编号引用画下划线；指着原书链接或引用 0.3 秒弹出预览，可以钉住成小窗 ----
 let references: Map<number, RefLink[]> | null = null
+// 规则认出的链接；铺的是它和 AI 扫过的页合起来的结果（见 ai-refscan.ts 的 mergeLinks），linkCount 是铺出来的处数。
+let ruleLinks: Map<number, RefLink[]> | null = null
+const linkCount = ref(0)
+// AI 识别引用（菜单里「用 AI 识别…」打开它的确认框）；用得上时把进度交给按钮。
+const refScan = shallowRef<RefScan>()
+const aiScanState = computed(() => refScan.value?.state.ready && !refScan.value.state.empty ? refScan.value.state : null)
 function showReferences(links: Map<number, RefLink[]>) {
-  references = links
+  ruleLinks = links
+  refreshReferences()
+}
+function refreshReferences() {
+  const links = refScan.value ? refScan.value.links(ruleLinks) : ruleLinks
+  if (!links) return
+  references = links; linkCount.value = [...links.values()].reduce((sum, list) => sum + list.length, 0)
   for (const view of viewer?.views?.values() || []) if (view.ready && !view.disposed) underlineSoon(view, links)
 }
 // 本书的身份（打开时算一次）和目录页码就绪：识别要用。
@@ -532,6 +543,10 @@ async function restoreReferences(current: number, key: string) {
   if (current === epoch && refState.value.phase === 'none') {
     const stored = deserializeReferences(raw, identity, pdfjs.version, pdf.numPages)
     if (stored) { showReferences(stored.links); refState.value = restoredState(stored) }
+  }
+  if (current === epoch) {
+    refScan.value = createRefScan({ pdf, documentId: props.documentId!, identity, pdfjs: pdfjs.version, changed: () => { if (current === epoch) refreshReferences() }, error: message => emit('error', message) })
+    void refScan.value.restore()
   }
   return identity
 }
@@ -851,6 +866,7 @@ async function load() {
   const restorePage = props.initialView?.page || props.initialPage
   loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []; outlineResolved = false; centerPending = outlineOpen.value
   references = null; refState.value = refIdle; ++refRun; peeks.value = []; searchLeft = false
+  refScan.value?.dispose(); refScan.value = undefined; ruleLinks = null; linkCount.value = 0
   let outlineDone = () => {}
   outlineReady = new Promise(resolve => { outlineDone = resolve })
   releaseViewport()
@@ -1195,6 +1211,7 @@ function presentWheel(event: WheelEvent) {
   wheelSum = 0; wheelLocked = true; wheelTurned = now
 }
 onBeforeUnmount(() => presentListeners(false))
+onBeforeUnmount(() => refScan.value?.dispose())
 function suspend() {
   if (!active) return
   // 放映中切走：全屏和收起的顶栏先还回去，阅读器自己的排版等切回来再恢复。
@@ -1297,7 +1314,8 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
         </Transition></Teleport>
       </div>
       <button v-if="presenting" type="button" class="quiet-button" :class="{ active: assistantOpen }" :aria-expanded="assistantOpen" :data-tip="assistantOpen ? '关闭阅读助手' : '打开阅读助手'" :data-tip-key="shortcuts?.ai" @click="emit('assistant')"><AppIcon name="sparkle" :size="17" />阅读助手</button>
-      <ReferenceButton :state="refState" :ai="aiScan" :disabled="loading" @start="startReferences" @stop="stopReferences" @ai="emit('aiScan')" />
+      <ReferenceButton :state="{ ...refState, count: linkCount }" :ai="aiScanState" :disabled="loading" @start="startReferences" @stop="stopReferences" @ai="refScan?.open()" @pause="refScan?.pause()" />
+      <RefScanDialog v-if="refScan" :scan="refScan" />
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCount" :total="searchMatches.length" :status="searchStatus" :shortcut="findShortcut" @next="nextSearch" @previous="previousSearch" @clear="clearSearch" />
     </div>
     <div class="reader-engine-body">

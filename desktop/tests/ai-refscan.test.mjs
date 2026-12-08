@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CHUNK_PAGES, anchorPage, bookOf, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, numberKey, pagePrompt, parseMentions, reanchorPage, scannedLinks, serializeChunk, serializeManifest, textSize, tokenText, unreachable } from '../src/reader/ai-refscan.ts'
+import { CHUNK_PAGES, anchorPage, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, numberKey, pagePrompt, parseMentions, reanchorPage, scannedLinks, serializeChunk, serializeManifest, textSize, tokenText, unreachable } from '../src/reader/ai-refscan.ts'
 
 // 合成的书页：每个文字项一段字，宽度按字数算（汉字宽一倍），同一行的 y 相同。
 function item(str, x, y, width = [...str].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e80 ? 12 : 6), 0), height = 12) {
@@ -147,8 +147,7 @@ test('合并：规则链接全留，同一处 AI 也认出就用 AI 的目标，
 })
 
 test('存储：清单和分块原样读回，书变了不认；16 页一块，每页都写满引用的中文页也在 1 MiB 以内', () => {
-  const book = bookOf(JSON.stringify(['6.4.299', ['a', null], 40, 1234, 'hash']))
-  assert.equal(book, JSON.stringify([['a', null], 40, 1234, 'hash']))
+  const book = JSON.stringify([['a', null], 40, 1234, 'hash'])
   const manifest = { pdfjs: '6.4.299', textPages: [[1, 300, 0], [2, 1500, 600]], chunks: [0] }
   assert.deepEqual(deserializeManifest(serializeManifest(book, manifest), book), manifest)
   assert.equal(deserializeManifest(serializeManifest(book, manifest), 'other'), null)

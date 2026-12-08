@@ -1,18 +1,20 @@
 <script setup lang="ts">
 // 书内链接：工具条上的按钮兼状态灯。空心框是未识别，进度环加百分比是识别中，实心框是已识别，置灰是没有文字层；
 // 右上角的小点是识别规则更新了（旧链接照常用）。点开一个小菜单：第一行是状态，下面是识别 / 重新识别（识别中是停止），
-// 以及「用 AI 识别」——这一项由 AI 扫描提供，ai 为真才出现。
+// 以及「用 AI 识别」：ai 是 AI 识别的进度（用得上才给）。AI 正在扫时按钮上的进度环跟着它走，菜单里这一项换成「暂停」；扫完了这一项收起，状态下面一行小字写明 AI 扫过几页。
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { refStatusText, refTip, type RefState } from '../reader/reference-status'
+import { refAiNote, refLook, refStatusText, refTip, type AiScanState, type RefState } from '../reader/reference-status'
 
-const props = defineProps<{ state: RefState; ai?: boolean; disabled?: boolean }>()
-const emit = defineEmits<{ start: []; stop: []; ai: [] }>()
+const props = defineProps<{ state: RefState; ai?: AiScanState | null; disabled?: boolean }>()
+const emit = defineEmits<{ start: []; stop: []; ai: []; pause: [] }>()
 const open = ref(false)
 const host = ref<HTMLElement>(), panel = ref<HTMLElement>(), button = ref<HTMLButtonElement>()
 const at = ref({ left: 0, top: 0 })
-const tip = computed(() => refTip(props.state))
-const indexing = computed(() => props.state.phase === 'indexing')
+const tip = computed(() => refTip(props.state, props.ai))
+const look = computed(() => refLook(props.state, props.ai))
+const indexing = computed(() => look.value.phase === 'indexing')
+const scanning = computed(() => props.ai?.status === 'scanning')
 const stale = computed(() => props.state.stale && !indexing.value)
 const mask = `ref-mask-${useId()}`
 const RING = 2 * Math.PI * 8
@@ -35,32 +37,35 @@ watch(open, async value => {
   if (!value) return unlisten()
   document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', escape, true)
   await nextTick()
-  panel.value?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+  panel.value?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
 })
 onBeforeUnmount(unlisten)
 </script>
 
 <template>
   <div ref="host" class="ref-button-host">
-    <button ref="button" type="button" class="quiet-button ref-button" :class="[state.phase, { active: open }]" aria-haspopup="dialog" :aria-expanded="open" :aria-label="tip" :data-tip="open ? undefined : tip" :disabled="disabled" @click="toggle">
-      <svg v-if="indexing" class="ref-ring" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="10" cy="10" r="8" /><circle cx="10" cy="10" r="8" :stroke-dasharray="`${RING * state.percent / 100} ${RING}`" /></svg>
+    <button ref="button" type="button" class="quiet-button ref-button" :class="[look.phase, { active: open }]" aria-haspopup="dialog" :aria-expanded="open" :aria-label="tip" :data-tip="open ? undefined : tip" :disabled="disabled" @click="toggle">
+      <svg v-if="indexing" class="ref-ring" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="10" cy="10" r="8" /><circle cx="10" cy="10" r="8" :stroke-dasharray="`${RING * look.percent / 100} ${RING}`" /></svg>
       <svg v-else viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-        <template v-if="state.phase === 'done'">
+        <template v-if="look.phase === 'done'">
           <mask :id="mask"><rect width="24" height="24" fill="#fff" /><g stroke="#000" stroke-width="1.9"><rect x="5.6" y="10.6" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 10.4 13.3)" /><rect x="8.8" y="8" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 13.6 10.7)" /></g></mask>
           <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="4.6" fill="currentColor" :mask="`url(#${mask})`" />
         </template>
         <g v-else stroke="currentColor" stroke-width="1.65"><rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.2" /><g><rect x="5.6" y="10.6" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 10.4 13.3)" /><rect x="8.8" y="8" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 13.6 10.7)" /></g></g>
       </svg>
-      <span v-if="indexing" class="ref-percent">{{ state.percent }}%</span>
+      <span v-if="indexing" class="ref-percent">{{ look.percent }}%</span>
       <i v-if="stale" class="ref-dot" aria-hidden="true" />
     </button>
     <Teleport to="body"><Transition name="history-pop">
       <div v-if="open" ref="panel" class="ref-menu" role="dialog" aria-label="书内链接" :style="{ left: `${at.left}px`, top: `${at.top}px` }">
-        <p class="ref-menu-status">{{ refStatusText(state) }}</p>
+        <p class="ref-menu-status">{{ refStatusText(state, ai) }}</p>
+        <p v-if="refAiNote(ai)" class="ref-menu-note">{{ refAiNote(ai) }}</p>
         <p v-if="stale" class="ref-menu-note">识别规则已更新，可以重新识别</p>
-        <button v-if="indexing" type="button" @click="open = false; emit('stop')"><AppIcon name="stop" :size="15" />停止</button>
-        <button v-else type="button" @click="open = false; emit('start')"><AppIcon :name="state.phase === 'none' ? 'search' : 'retry'" :size="15" />{{ state.phase === 'none' ? '识别' : '重新识别' }}</button>
-        <button v-if="ai" type="button" :disabled="indexing" @click="open = false; emit('ai')"><AppIcon name="sparkle" :size="15" />用 AI 识别…（耗 token）</button>
+        <button v-if="state.phase === 'indexing'" type="button" @click="open = false; emit('stop')"><AppIcon name="stop" :size="15" />停止</button>
+        <button v-else type="button" :disabled="scanning" @click="open = false; emit('start')"><AppIcon :name="state.phase === 'none' ? 'search' : 'retry'" :size="15" />{{ state.phase === 'none' ? '识别' : '重新识别' }}</button>
+        <button v-if="scanning" type="button" @click="open = false; emit('pause')"><AppIcon name="pause" :size="15" />暂停</button>
+        <!-- 确认框关上后焦点回到按钮上。 -->
+        <button v-else-if="ai && ai.status !== 'done' && state.phase !== 'textless'" type="button" :disabled="indexing" @click="open = false; button?.focus({ preventScroll: true }); emit('ai')"><AppIcon name="sparkle" :size="15" />用 AI 识别…（耗 token）</button>
       </div>
     </Transition></Teleport>
   </div>

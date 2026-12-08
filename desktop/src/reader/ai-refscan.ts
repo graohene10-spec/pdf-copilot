@@ -230,9 +230,8 @@ const FORMAT = 1
 export const CHUNK_PAGES = 16
 export const scanKey = (documentId: string, chunk?: number) => 'pdf.aiscan.' + documentId + (chunk === undefined ? '' : '.' + chunk)
 export const chunkOf = (page: number) => Math.floor((page - 1) / CHUNK_PAGES)
-/** 书本身的签名：referenceSignature 去掉 pdf.js 版本。AI 的结果不随 pdf.js 升级作废，落点另记版本，变了按原文重落。 */
-export const bookOf = (signature: string) => JSON.stringify(JSON.parse(signature).slice(1))
 
+// book：书的身份（reference-cache.ts 的 referenceIdentity）。AI 的结果不随规则、pdf.js 升级作废，落点另记版本，变了按原文重落。
 /** pdfjs：落点是在哪个 pdf.js 版本下算的；textPages：有字的页 [页码, 发出的字数, 其中中日韩文字数]，没统计过是 null；chunks：存了哪几块。 */
 export type ScanManifest = { pdfjs: string; textPages: [number, number, number][] | null; chunks: number[] }
 export const serializeManifest = (book: string, m: ScanManifest) => JSON.stringify([FORMAT, book, m.pdfjs, m.textPages, m.chunks])

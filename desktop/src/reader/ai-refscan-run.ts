@@ -7,7 +7,7 @@ import { loadApiKey } from '../ai/settings.mjs'
 import { lowestEffort } from '../ai/translate-model'
 import { library } from '../sdk'
 import { pacer } from './pace.mjs'
-import { SCAN_PROMPT, UNREACHABLE, anchorPage, bookOf, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, pagePrompt, parseMentions, reanchorPage, scanKey, scannedLinks, serializeChunk, serializeManifest, textSize, unreachable, type Mention, type ScanManifest, type ScanRecord } from './ai-refscan'
+import { SCAN_PROMPT, UNREACHABLE, anchorPage, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, pagePrompt, parseMentions, reanchorPage, scanKey, scannedLinks, serializeChunk, serializeManifest, textSize, unreachable, type Mention, type ScanManifest, type ScanRecord } from './ai-refscan'
 import type { PageText, RefLink } from './references'
 
 export type RefScan = ReturnType<typeof createRefScan>
@@ -22,9 +22,9 @@ function wait(ms: number, signal: AbortSignal) {
 /** 每页都会碰上的错（密钥、额度、请求格式，或者重试完还在限流）：整个扫描停下。 */
 const stop = (error: any) => Object.assign(error, { fatal: true })
 
-/** changed：扫到的链接有变化，阅读器重铺下划线；error：要告诉读者的错误（提示条）。 */
-export function createRefScan(o: { pdf: any; documentId: string; signature: string; pdfjs: string; changed: () => void; error: (message: string) => void }) {
-  const book = bookOf(o.signature), records = new Map<number, ScanRecord>()
+/** identity：书的身份（referenceIdentity），存下的结果认它；changed：扫到的链接有变化，阅读器重铺下划线；error：要告诉读者的错误（提示条）。 */
+export function createRefScan(o: { pdf: any; documentId: string; identity: string; pdfjs: string; changed: () => void; error: (message: string) => void }) {
+  const book = o.identity, records = new Map<number, ScanRecord>()
   let manifest: ScanManifest = { pdfjs: o.pdfjs, textPages: null, chunks: [] }
   let run: AbortController | undefined, counting: Promise<void> | undefined, saving: Promise<unknown> = Promise.resolve(), disposed = false
   // stale：存下的落点是在别的 pdf.js 版本下算的，重新落好之前不用；lowest：选的是最低思考强度（估算用）。
