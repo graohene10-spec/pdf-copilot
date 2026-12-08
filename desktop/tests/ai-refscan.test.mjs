@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CHUNK_PAGES, anchorPage, bookOf, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, numberKey, pagePrompt, parseMentions, reanchorPage, scannedLinks, serializeChunk, serializeManifest, textSize, tokenText } from '../src/reader/ai-refscan.ts'
+import { CHUNK_PAGES, anchorPage, bookOf, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, numberKey, pagePrompt, parseMentions, reanchorPage, scannedLinks, serializeChunk, serializeManifest, textSize, tokenText, unreachable } from '../src/reader/ai-refscan.ts'
 
 // 合成的书页：每个文字项一段字，宽度按字数算（汉字宽一倍），同一行的 y 相同。
 function item(str, x, y, width = [...str].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e80 ? 12 : 6), 0), height = 12) {
@@ -176,4 +176,14 @@ test('估算：系统提示 + 字数 × 每字 token + 每页输出，中文为�
   assert.equal(estimateTokens([[1, 3000, 0], [2, 1500, 600]], false), Math.round(700 + 3000 * .33 + 2000 + 700 + 1500 * .65 + 3100))
   assert.equal(estimateTokens([], true), 0)
   assert.deepEqual([40, 8040, 35_000, 1_204_000].map(tokenText), ['100', '8000', '3.5 万', '120 万'])
+})
+
+test('连不上：浏览器 fetch 的 TypeError 和桌面端传输层的两句算，HTTP 错误、回答不完整、不是 JSON 不算', () => {
+  assert.ok(unreachable(new TypeError('Failed to fetch')))
+  assert.ok(unreachable(new Error('网络请求未能完成，请检查接口与连接')))
+  assert.ok(unreachable(new Error('读取接口响应失败，请检查连接')))
+  assert.ok(!unreachable(Object.assign(new Error('服务返回 HTTP 503：Server is busy'), { status: 503 })))
+  assert.ok(!unreachable(new Error('回答未完整结束（length），请缩小上下文或重试。')))
+  assert.ok(!unreachable(new Error('模型的回答不是 JSON。')))
+  assert.ok(!unreachable(undefined))
 })

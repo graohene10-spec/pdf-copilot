@@ -220,6 +220,11 @@ export function tokenText(n: number) {
   return (wan < 10 ? Math.round(wan * 10) / 10 : Math.round(wan)) + ' 万'
 }
 
+/** 连不上服务时提示条上的话。 */
+export const UNREACHABLE = '连不上服务，请检查网络或接口地址'
+/** 是不是连不上：浏览器的 fetch 断网时报 TypeError（「Failed to fetch」），桌面端的原生传输层报这两句（见 src-tauri/src/http_stream.rs）。HTTP 错误不算。 */
+export const unreachable = (error: any) => error instanceof TypeError || /^(网络请求未能完成|读取接口响应失败)/.test(String(error?.message))
+
 // ---- 存储：清单一条，结果每 16 页一块（设置里每条不超过 1 MiB）----
 const FORMAT = 1
 export const CHUNK_PAGES = 16

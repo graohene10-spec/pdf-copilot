@@ -84,7 +84,7 @@ const slots: Slot[] = [
   { id: 'visual', label: '可视化讲解', note: '快速解释里的 Intelligent UI', target: main.visual, follow: true },
   { id: 'ask', label: '自由提问', note: '双击解释卡片的标题提问', target: main.ask, follow: true },
   { id: 'predict', label: '猜你想问', note: '输入框里的预判问题', target: main.predict, follow: true },
-  { id: 'refscan', label: '引用识别', note: '工具条上的 AI 识别引用', target: main.refscan },
+  { id: 'refscan', label: '引用识别', note: '书内链接菜单里的 AI 识别', target: main.refscan },
 ]
 // 引用识别一本书要发几百个请求：只列填 API Key 的服务，本机登录的账号可能因此被封。
 const providersOf = (slot: Slot): any[] => (PROVIDERS as any[]).filter(item => slot.id !== 'refscan' || !isNative(item.id))

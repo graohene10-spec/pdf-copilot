@@ -7,7 +7,7 @@ import { loadApiKey } from '../ai/settings.mjs'
 import { lowestEffort } from '../ai/translate-model'
 import { library } from '../sdk'
 import { pacer } from './pace.mjs'
-import { SCAN_PROMPT, anchorPage, bookOf, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, pagePrompt, parseMentions, reanchorPage, scanKey, scannedLinks, serializeChunk, serializeManifest, textSize, type Mention, type ScanManifest, type ScanRecord } from './ai-refscan'
+import { SCAN_PROMPT, UNREACHABLE, anchorPage, bookOf, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, pagePrompt, parseMentions, reanchorPage, scanKey, scannedLinks, serializeChunk, serializeManifest, textSize, unreachable, type Mention, type ScanManifest, type ScanRecord } from './ai-refscan'
 import type { PageText, RefLink } from './references'
 
 export type RefScan = ReturnType<typeof createRefScan>
@@ -29,6 +29,8 @@ export function createRefScan(o: { pdf: any; documentId: string; signature: stri
   let run: AbortController | undefined, counting: Promise<void> | undefined, saving: Promise<unknown> = Promise.resolve(), disposed = false
   // stale：存下的落点是在别的 pdf.js 版本下算的，重新落好之前不用；lowest：选的是最低思考强度（估算用）。
   let stale = false, lowest = true, frame = 0
+  // 这一轮扫成了几页；offline：连着几次连不上（一页都没扫成时用来提早停下）。
+  let scanned = 0, offline = 0
   // remaining、tokens：还要扫的页数和估算的 token，对话框里显示。
   const state = reactive({ ready: false, status: 'idle' as 'idle' | 'scanning' | 'paused' | 'done', empty: false, done: 0, total: 0,
     dialog: false, counting: false, remaining: 0, tokens: 0, model: '', concurrency: 4 })
@@ -120,6 +122,7 @@ export function createRefScan(o: { pdf: any; documentId: string; signature: stri
   /**
    * 问一页。限流、服务端出错：等一会儿再问，越等越久，五次后还不行就整个停下；
    * 回答不完整、不是 JSON、连不上：隔一秒再问，三次都不行就算了，这一页留着不扫。其余的错（密钥、额度、请求格式）直接停下。
+   * 连不上的错换成一句中文；一页都还没扫成就连着 6 次连不上，多半是断网或地址填错，马上停下告诉读者，不必把整本书试完。
    */
   async function ask(page: PageText, signal: AbortSignal): Promise<Mention[]> {
     const user = pagePrompt(page)
@@ -128,9 +131,11 @@ export function createRefScan(o: { pdf: any; documentId: string; signature: stri
         const mentions = parseMentions(await complete({ kind: 'refscan', system: SCAN_PROMPT, json: true, messages: [{ role: 'user', content: user }], signal }))
         if (mentions) return mentions
         throw new Error('模型的回答不是 JSON。')
-      } catch (error: any) {
-        if (signal.aborted) throw error
-        const status = error?.status
+      } catch (caught: any) {
+        if (signal.aborted) throw caught
+        const lost = unreachable(caught), error = lost ? new Error(UNREACHABLE) : caught, status = error?.status
+        offline = lost ? offline + 1 : 0
+        if (lost && !scanned && offline >= 6) throw stop(error)
         if (status === 429 && !/quota|balance/i.test(error.message) || status >= 500) {
           if (++busy > 5) throw stop(error)
           await wait(Math.min(60_000, 1000 * 2 ** busy) * (1 + Math.random() / 2), signal)
@@ -147,7 +152,8 @@ export function createRefScan(o: { pdf: any; documentId: string; signature: stri
     state.dialog = false
     const controller = new AbortController(), queue = left().map(([page]) => page)
     run = controller; state.status = 'scanning'
-    let scanned = 0, last: any
+    let last: any
+    scanned = 0; offline = 0
     const worker = async () => {
       for (let n; !controller.signal.aborted && (n = queue.shift());) {
         try {
