@@ -110,7 +110,7 @@ export function createRefScan(o: { pdf: any; documentId: string; signature: stri
     const local = settings.provider === 'custom' && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(settings.baseUrl || '')
     if (!local && !(await loadApiKey(settings.provider))) return o.error('请先在 设置 → AI → 引用识别 里选一家已填 API Key 的服务。')
     const model = getModel(settings.provider, choice.model), efforts = model?.efforts || []
-    lowest = efforts.length ? choice.effort === lowestEffort(model) : !choice.effort || choice.effort === 'low'
+    lowest = efforts.length ? choice.effort === lowestEffort(model) : ['', 'none', 'low'].includes(choice.effort)
     Object.assign(state, { model: model?.name || choice.model, concurrency: settings.refscan.concurrency, dialog: true })
     settle()
     if (!manifest.textPages) counting ??= count()
@@ -142,6 +142,8 @@ export function createRefScan(o: { pdf: any; documentId: string; signature: stri
   }
 
   async function start() {
+    // 对话框淡出时「开始」还点得到：连点两下只开一轮。
+    if (run) return
     state.dialog = false
     const controller = new AbortController(), queue = left().map(([page]) => page)
     run = controller; state.status = 'scanning'
