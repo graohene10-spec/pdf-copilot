@@ -580,7 +580,8 @@ function underlineSoon(view: any, index: Map<number, RefLink[]>) {
   const layer = view.links
   requestIdleCallback(() => { if (!view.disposed && view.links === layer && references === index) drawReferenceLinks(view, index.get(view.number)) }, { timeout: 300 })
 }
-type Peek = { id: number; page: number; fraction: number; label?: string; spot: Spot; left: number; top: number; width: number; height: number; pinned: boolean }
+/** fraction：目标那一处在页面里的高度比例；原书链接只给了页码时没有，卡片从这页第一行字开始。 */
+type Peek = { id: number; page: number; fraction?: number; label?: string; spot: Spot; left: number; top: number; width: number; height: number; pinned: boolean }
 const peeks = ref<Peek[]>([])
 // 阅读器切走（缓存起来）时把小窗一起卸掉（画好的页随之释放），切回来重新挂上。
 const awake = ref(true)
@@ -616,7 +617,7 @@ async function openPeek(link: HTMLElement) {
   const target = (link as any).refTarget as RefDefinition | undefined
   const spot: Spot | null = target || await spotOf((link as any).pdfDest).catch(() => null)
   if (!spot || hoverLink !== link || !active || presenting.value || !link.isConnected) return
-  const fraction = await spotFraction(spot)
+  const fraction = spot.y === undefined ? undefined : await spotFraction(spot)
   if (hoverLink !== link || !active || presenting.value || !link.isConnected) return
   // 维基百科那样的小卡片，挂在链接上：左沿对着链接的左端，窗口太窄就收窄，不出窗口；下面放得下就放在链接下面，不然放上面。
   // head：标题栏 30 加上下两条边线。

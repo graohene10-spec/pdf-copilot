@@ -7,10 +7,11 @@ import AppIcon from './AppIcon.vue'
 import { imageUnits, classifyImages, photoLayer } from '../reader/dark-pages.mjs'
 import { layout } from '../reader/references'
 
-/** column：书内链接的目标所在那一栏的横向范围（页面坐标）；原书链接没有，按这一页字的范围截。
+/** fraction：目标那一处在页面里的高度比例（0 是页顶）；原书链接只给了页码时没有，从这页第一行字开始。
+ *  column：书内链接的目标所在那一栏的横向范围（页面坐标）；原书链接没有，按这一页字的范围截。
  *  hidden：暂时藏起来（放映时），画好的页、滚到的位置、窗口位置都留着，露出来时原样回来。
  *  scroll：切走再切回来时小窗重新挂上，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。 */
-const props = defineProps<{ pdf: any; page: number; fraction: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number }>()
+const props = defineProps<{ pdf: any; page: number; fraction?: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number }>()
 const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
 const restored = props.scroll !== undefined
 const scroller = ref<HTMLElement>()
@@ -19,10 +20,11 @@ let gone = false
 // 栏两侧在卡片里各留的白（CSS 像素）。
 const PAD = 10
 
-/** 一页正文的横向范围（页面坐标）：最左、最右的字。没有字的页是 null。 */
-async function textSpan(page: any): Promise<[number, number] | null> {
-  const { columns } = layout({ page: page.pageNumber, items: (await page.getTextContent()).items })
-  return columns.length ? [columns[0]!.span[0], columns.at(-1)!.span[1]] : null
+/** 一页正文的范围（页面坐标）：span 是最左、最右的字，top 是最上面一行字的顶。没有字的页是 null。 */
+async function textExtent(page: any): Promise<{ span: [number, number]; top: number } | null> {
+  const { columns, h } = layout({ page: page.pageNumber, items: (await page.getTextContent()).items })
+  if (!columns.length) return null
+  return { span: [columns[0]!.span[0], columns.at(-1)!.span[1]], top: Math.max(...columns.map(column => column.lines[0]!.y)) + h }
 }
 /** 页面坐标里的横坐标换成这个视口里的。 */
 const across = (viewport: any, x: number) => viewport.convertToViewportPoint(x, 0)[0] as number
@@ -32,7 +34,7 @@ const middle = (viewport: any, span: [number, number]) => (across(viewport, span
 onMounted(async () => {
   const dpr = window.devicePixelRatio || 1
   const pages = await Promise.all([props.page, props.page + 1].filter(value => value <= props.pdf.numPages).map(number => props.pdf.getPage(number)))
-  const spans = await Promise.all(pages.map(textSpan))
+  const extents = await Promise.all(pages.map(textExtent)), spans = extents.map(extent => extent?.span ?? null)
   if (gone || !scroller.value) return
   // 截哪一段（目标页 1 倍视口里的横坐标）：书内链接截目标那一栏，原书链接截这一页字的范围，没有字就整页宽。
   // 只有几个短行的页至少截页宽的四成，不至于放得太大。
@@ -57,8 +59,9 @@ onMounted(async () => {
     sheet.append(canvas); scroller.value.append(sheet)
     sheets.push({ page, viewport, canvas })
   }
-  // 目标那一行贴着窗口上沿，上面只留一点点上文；切回来重新挂上时回到原来滚到的地方。
-  scroller.value.scrollTop = props.scroll ?? Math.max(0, props.fraction * sheets[0]!.viewport.height - 8)
+  // 目标那一行贴着窗口上沿，上面只留一点点上文；只给了页码的，第一行字贴着上沿，不露页顶的空白。切回来重新挂上时回到原来滚到的地方。
+  const first = sheets[0]!.viewport, start = props.fraction !== undefined ? props.fraction * first.height : extents[0] ? first.convertToViewportPoint(0, extents[0].top)[1] : 0
+  scroller.value.scrollTop = props.scroll ?? Math.max(0, start - 8)
   emit('scroll', scroller.value.scrollTop)
   for (const { page, viewport, canvas } of sheets) {
     const task = page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport, transform: dpr === 1 ? null : [dpr, 0, 0, dpr, 0, 0], background: 'white' })
