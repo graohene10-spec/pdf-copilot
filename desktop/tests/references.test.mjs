@@ -279,7 +279,87 @@ test('分类编号的不同种类可以同号，标签独占一行无从比字�
   assert.equal(result.links.get(1)[0].target.y, 612)
 })
 
-test('旧规则建的索引（格式 1）不再读用，打开时重建', () => {
-  assert.equal(deserializeReferences(JSON.stringify([1, 'fixture', [], []]), 'fixture', 1), null)
+test('旧规则建的索引（格式 1、2）不再读用，打开时重建', () => {
+  for (const format of [1, 2]) assert.equal(deserializeReferences(JSON.stringify([format, 'fixture', [], []]), 'fixture', 1), null)
   assert.deepEqual(deserializeReferences(serializeReferences(new Map(), 'fixture'), 'fixture', 1), new Map())
+})
+
+test('习题小节里只印编号的题头认作习题；小节外、不连号、章标题之后的不算；乱序加入结果相同', () => {
+  const pages = [
+    page(1, item('Theorem 2.1. Every group has exactly one identity.', 40, 650),
+      item('2.5. This line of prose happens to start with a number.', 40, 630),
+      item('Exercises', 40, 610), item('2.1. Prove that inverses are unique.', 40, 590), item('2.2. Show that G is abelian if g² = 1.', 40, 570)),
+    page(2, item('2.3. Prove that subgroups of cyclic groups are cyclic.', 40, 650), item('7.9. A stray number does not break the run.', 40, 630),
+      item('2.4. Use Exercise 2.2 to show that G is abelian.', 40, 610), item('CHAPTER 3', 40, 590),
+      item('3.1. After the chapter heading this is not an exercise.', 40, 570)),
+    page(3, item('By Exercise 2.3 and Exercise 2.1, the claim follows; compare Exercise 3.1.', 40, 650)),
+  ]
+  const forward = read(pages)
+  const exercises = forward.definitions.filter(d => d.kind === 'exercise')
+  assert.deepEqual(exercises.map(d => [d.label, d.page]), [['2.1', 1], ['2.2', 1], ['2.3', 2], ['2.4', 2]])
+  assert.deepEqual(forward.links.get(2).map(l => [l.label, l.target]), [['Exercise 2.2', exercises[1]]])
+  assert.deepEqual(forward.links.get(3).map(l => [l.label, l.target]), [['Exercise 2.3', exercises[2]], ['Exercise 2.1', exercises[0]]])
+  assert.deepEqual(read([pages[2], pages[1], pages[0]]), forward)
+  const zh = read([page(1, item('习 题', 40, 650), item('1.1 证明单位元唯一。', 40, 630), item('1.2 证明逆元唯一。', 40, 610),
+    item('由习题 1.2 可知结论成立。', 40, 590))])
+  assert.deepEqual(zh.definitions.map(d => d.label), ['1.1', '1.2'])
+  assert.deepEqual(zh.links.get(1).map(l => [l.label, l.target]), [['习题 1.2', zh.definitions[1]]])
+})
+
+test('西文行首标签后接 , ; ) 或小写词、或上一行以 by、in 这类词收尾，是折到行首的引用', () => {
+  const p = page(1,
+    item('Theorem 4.2. Every finite group has a composition series.', 40, 650),
+    item('Lemma 4.3. A normal series can be refined.', 40, 630),
+    item('The two series are compared according to', 40, 610), item('Theorem 4.2, the two series are equivalent.', 40, 590),
+    item('The proof is the same as before (compare', 40, 570), item('Lemma 4.3), and the claim follows.', 40, 550),
+    item('Both arguments are standard; see the remark after', 40, 530), item('Theorem 4.2; both use induction.', 40, 510),
+    item('The transgression is injective, by', 40, 490), item('Lemma 4.7. But the group is finite.', 40, 470),
+    item('This settles the remaining case.', 40, 450), item('Corollary 4.8 completes the proof.', 40, 430))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => d.label), ['Theorem 4.2', 'Lemma 4.3'])
+  assert.deepEqual(linked(links, 1), [[3, definitions[0]], [5, definitions[1]], [7, definitions[0]]])
+})
+
+test('附录以罗马数字作章号：Theorem VI.21 与 Theorem VI. 21 同号，小写 v.2 不算', () => {
+  const { definitions, links } = read([page(1, item('Theorem VI.21. Every principal ideal domain is a UFD.', 40, 650),
+    item('Example v.2. A domain that is not a UFD.', 40, 630),
+    item('By Theorem VI. 21 the ring is a UFD; Example v.2 shows the converse fails.', 40, 610))])
+  assert.deepEqual(definitions.map(d => [d.label, d.number]), [['Theorem VI.21', 'VI.21']])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [['Theorem VI. 21', definitions[0]]])
+})
+
+test('OCR 弄坏的题头：关键词错字、编号里或编号后的逗号、编号里的 l 与 O，只认行首标题式写法', () => {
+  const p = page(1,
+    item('Lemoia 1.5. If x is a transposition, then sgn x = -1.', 40, 650),
+    item('Lemma 7,64. Let U be a central extension of K by Q.', 40, 630),
+    item('Theorem 2.21, If N is normal, then G/N is a group.', 40, 610),
+    item('Theorem VI.IO. A nonzero ideal in a PID is prime iff it is maximal.', 40, 590),
+    item('Theorem 9.28, G acts transitively on the set.', 40, 570),
+    item('Hence (Lemma 1.5) and Lemma 7.64 give the bound, by Theorem 2.21 and Theorem VI. 10.', 40, 550))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label]),
+    [['lemma', '1.5', 'Lemoia 1.5'], ['lemma', '7.64', 'Lemma 7,64'], ['theorem', '2.21', 'Theorem 2.21'], ['theorem', 'VI.10', 'Theorem VI.IO']])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]),
+    [['Lemma 1.5', definitions[0]], ['Lemma 7.64', definitions[1]], ['Theorem 2.21', definitions[2]], ['Theorem VI. 10', definitions[3]]])
+})
+
+test('OCR 中文书：编号带空格、中文标签缩进两字、公式认成汉字或式号框偏窄仍认式号、行末「形式」不接下一题', () => {
+  const p = page(1,
+    item('这一行是正文，写满整栏，用来确定栏的左右两沿，没有任何编号。', 40, 700, 500),
+    item('例1 .1 一阶泛函导数', 70, 680),
+    item('Theorem 5.1 (Lagrange) The order of a subgroup divides the order.', 70, 660),
+    item('三叼拼夕 d砂d扩', 100, 640), item('(3 .22 )', 490, 640),
+    item('g 夕。b', 100, 620), item('(3 .23 )', 472, 620),
+    item('当 x = 1 时这个关系仍然成立，正文里提到的编号是', 40, 600, 452), item('(3.5)', 495, 600, 30),
+    item('习  题', 40, 580),
+    item('2 .1 定性画出沿着操场跑道跑步时的世界线。', 40, 560),
+    item('2 .2 求粒子运动方程的4维形式', 40, 540),
+    item('2 .3 如图所示，求系统的自由度。', 40, 520))
+  const refs = page(2, item('由例1 .1 中的结论、习题2 .3 以及式（3 .22 ）和式（3 .23 ）可得。', 40, 650))
+  const { definitions, links } = read([p, refs])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number]),
+    [['example', '1.1'], ['equation', '3.22'], ['equation', '3.23'], ['exercise', '2.1'], ['exercise', '2.2'], ['exercise', '2.3']])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]),
+    [['例1 .1', definitions[0]], ['习题2 .3', definitions[5]], ['（3 .22 ）', definitions[1]], ['（3 .23 ）', definitions[2]]])
+  assert.equal(links.has(1), false)
 })

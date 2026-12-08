@@ -23,7 +23,8 @@ for (const [kind, names] of Object.entries(aliases)) {
 const words = [...kinds.keys()].sort((a, b) => b.length - a.length)
 const keyword = '(?:' + words.filter(w => !/^[a-z]/.test(w)).join('|') +
   '|(?<![a-z])(?:' + words.filter(w => /^[a-z]/.test(w)).join('|') + ')\\.?(?![a-z]))'
-const digits = "\\d+(?: *[.·-] *\\d+)*[a-z]?(?: *['″‴]+)?(?![a-z0-9_'″‴]| *[./·-][ .·-]*\\d)"
+// 附录常以罗马数字作章号（Theorem VI.21）。
+const digits = "(?:[IVX]+ *\\. *)?\\d+(?: *[.·-] *\\d+)*[a-z]?(?: *['″‴]+)?(?![a-z0-9_'″‴]| *[./·-][ .·-]*\\d)"
 const tag = '\\( *' + digits + ' *\\)'
 const token = new RegExp('(' + keyword + ') *(' + tag + '|' + digits + ')|(' + tag + ')', 'ig')
 const nextNumber = new RegExp(' *(?:and\\b|to\\b|和|与|及|或|至|到|、|[,，]|[–—~～]) *(' + tag + '|' + digits + ')', 'iy')
@@ -142,10 +143,14 @@ function boxAt(line: Line, offset: number) {
 }
 
 type Candidate = { kind: RefKind; number: string; label: string; segments: Segment[]; qualified: boolean }
-/** 认作定义的一处。styled：标签字体有别于其后正文（无从比较时为 undefined）；heading：编号后紧跟（、设、：这类标题式写法。落选时按 cite 当引用。 */
-type Claim = { target: RefDefinition; cite: Candidate; styled?: boolean; heading: boolean }
+/**
+ * 认作定义的一处。styled：标签字体有别于其后正文（无从比较时为 undefined）；heading：编号后紧跟（、设、：这类标题式写法。落选时按 cite 当引用。
+ * bare：习题小节里只印编号的题头（"2.17. Prove that…"），要到 finish 按小节和连号核实；落选时不当引用。
+ */
+type Claim = { target: RefDefinition; cite: Candidate; styled?: boolean; heading: boolean; bare?: boolean }
 type Entry = Candidate | Claim
-type Mark = { margin: string; heading: boolean; entries: Entry[] }
+/** exercises：这一行是习题小节的标题（"Exercises"、"习题"）。 */
+type Mark = { margin: string; heading: boolean; exercises: boolean; entries: Entry[] }
 
 // 页边小字可直接排除，其余可疑行保留指纹，待跨页核对。
 function marginKey(line: Line, view: number[] | undefined, h: number, outer: boolean) {
@@ -163,15 +168,19 @@ function isHeading(text: string) {
 }
 
 const cites = /^(?:implies|states|shows|gives|says|applies|yields|asserts|ensures|follows|provides|can be|is\b|was\b|and\b|of\b|in\b|的|知|可知|给出|表明|说明|指出|保证|告诉|可得|可用|示出|表示|所示|和|与|中|所|证明用图)/i
+// 上一行以 see、by、in 这类词收尾，句子接到了下一行。
+const carriesOn = /(?:[见由按用]|根据|参照|see|from|using|apply|\b(?:by|in|of|and|or|with|as))\s*$/i
 const eqCue = /(?:由|从|按|据|见|用|将|把|代入|结合|比较|根据|利用|式|同|得|与|及|和|\b(?:cf\.|see|from|using|into|by|in|compare))\s*$/i
 
 // 右端单列的标签可与公式分属不同文本项，正文中的普通括号没有这个间距。
+// OCR 给式号的框常比字形窄，行尾离栏右沿差一两个字宽也算靠右。
 function isEquationTag(before: string, x: number, line: Line, col: Column, h: number, view?: number[]) {
-  if (x < col.left + (col.right - col.left) * .63 || line.right < col.right - h * 1.4) return false
+  if (x < col.left + (col.right - col.left) * .63 || line.right < col.right - h * 2) return false
   if (x - col.left <= 3 * h && !(view && x > view[0] + (view[2] - view[0]) * .65)) return false
   if (!before.trim()) return true
   const formula = before.trimEnd().split('\t').at(-1)!
-  if (eqCue.test(before) || /[\u3400-\u9fff]|\b[a-z]{3,}\b +[a-z]{2,}/i.test(formula)) return false
+  // 隔着大空白靠右的式号照收：OCR 常把公式认成汉字。
+  if (eqCue.test(before) || (!/\t *$/.test(before) && /[\u3400-\u9fff]|\b[a-z]{3,}\b +[a-z]{2,}/i.test(formula))) return false
   return /[=≈≡≤≥∑∫∈→+\-]/.test(formula) || /\t *$/.test(before)
 }
 
@@ -191,14 +200,16 @@ function isStyled(line: Line, b: Box, end: number, page: PageText) {
   return body === undefined ? undefined : !!font && body !== font
 }
 
-function scanLine(line: Line, col: Column, h: number, page: PageText, preceding: string): Entry[] {
+function scanLine(line: Line, col: Column, h: number, page: PageText, preceding: string, from = 0): Entry[] {
   const entries: Entry[] = [], text = fold(line.text)
-  token.lastIndex = 0
+  token.lastIndex = from
   let match: RegExpExecArray | null
   while ((match = token.exec(text))) {
     const word = match[1]
     const kind = word ? kinds.get(word.toLowerCase().replace(/\.$/, ''))! : 'equation'
     let printed = match[2] || match[3], end = token.lastIndex
+    // 正则不分大小写，小写的 i、v、x 后跟点号不是章号。
+    if (/^[( ]*[ivx]/.test(printed)) continue
     let start = kind === 'equation' && printed.startsWith('(') ? end - printed.length : match.index
     const before = text.slice(0, match.index), after = text.slice(end)
     // 文献中的同号定理也可能恰好在本书出现。
@@ -209,7 +220,8 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
     const caption = kind === 'figure' || kind === 'table'
     const atStart = !before.trim() || /\t *$/.test(before)
     const styled = atStart ? isStyled(line, b, end, page) : undefined
-    const leftStart = x <= col.left + 2.25 * h
+    // 中文标签可能缩进两字起排（例1.1 …）。
+    const leftStart = x <= col.left + (/^[\u3400-\u9fff]/.test(word || '') ? 3 : 2.25) * h
     const tail = after.trimStart()
     const heading = !tail || /^[(:【\[.、]/.test(tail) || /^(?:设|若|令)/.test(tail)
     nextNumber.lastIndex = end
@@ -220,10 +232,12 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
       if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail) && !list) continue
     } else if (atStart && !list) {
       const subpart = (caption || kind === 'exercise') && /^\([a-z\d]\)/i.test(tail)
-      const continuation = !before.trim() && /(?:[见由按用]|根据|参照|see|from|using|apply)\s*$/i.test(preceding)
+      const continuation = !before.trim() && carriesOn.test(preceding)
       // 编号后紧跟中文句号、逗号：句子在这里收住，是折到行首的引用。看原文，西文的 . , 不算。
       const clause = /^[。，]/.test(line.text.slice(end).trimStart())
-      if (!subpart && !continuation && !clause && !cites.test(tail)) {
+      // 西文标签后紧跟 , ; ) 或小写词：句子还在往下走（Theorem 10.21, there are…）。
+      const wrapped = /^[a-z]/i.test(word) && /^[,;)]|^[a-z]/.test(tail)
+      if (!subpart && !continuation && !clause && !wrapped && !cites.test(tail)) {
         // 图注可位于插图下方，通常比正文窄；句中的分图 (a) 不算标题。
         const captionStart = caption && (b.h < h * .93 || (!leftStart && b.right - x < (col.right - col.left) * .65))
         definition = (leftStart || captionStart) && (heading || /^\s/.test(after) || !!styled || captionStart)
@@ -259,20 +273,86 @@ function scanPage(page: PageText) {
       const preceding = previous && previous.y - line.y < 2 * h ? previous.text : ''
       const margin = marginKey(line, page.view, h, i === 0 || i === col.lines.length - 1)
       if (margin === 'folio') continue
-      // 只跨接行末关键词与次行开头编号，两行必须在同栏且紧邻。
+      // 只跨接行末关键词与次行开头编号，两行必须在同栏且紧邻；习题小节标题和下面第一题不接。
+      // 行末的「式」常是「形式」这类词的尾字，只接带括号的式号，不接下一题的题号。
       const next = col.lines[i + 1]
-      if (next && line.y - next.y < 1.85 * h && endsWithLabel.test(fold(line.text)) && /^ *[(\d]/.test(fold(next.text))) {
+      if (next && line.y - next.y < 1.85 * h && endsWithLabel.test(fold(line.text)) && /^ *[(\d]/.test(fold(next.text)) &&
+          !exercisesTitle.test(fold(line.text)) && !(/式 *$/.test(fold(line.text)) && /^ *\d/.test(fold(next.text)))) {
         const offset = line.text.length + 1
         line = { ...line, text: line.text + ' ' + next.text, boxes: [...line.boxes, ...next.boxes],
           offsets: [...line.offsets, ...next.offsets.map(n => n + offset)], right: next.right }
         i++
       }
-      const heading = isHeading(fold(line.text))
-      const entries = scanLine(line, col, h, page, preceding)
-      if (heading || entries.length) marks.push({ margin, heading, entries })
+      const folded = fold(line.text)
+      const heading = isHeading(folded), exercises = exercisesTitle.test(folded)
+      let ocr = scannedHeading(line, folded, col, h, page)
+      if (ocr && carriesOn.test(preceding)) ocr = undefined
+      const entries = scanLine(line, col, h, page, preceding, ocr?.end)
+      const first = ocr?.claim || bareNumber(line, folded, col, h, page)
+      if (first) entries.unshift(first)
+      if (heading || exercises || entries.length) marks.push({ margin, heading, exercises, entries })
     }
   }
   return marks
+}
+
+const exercisesTitle = /^\s*(?:exercises|习\s*题|练\s*习)\s*[:：]?\s*$/i
+// 行首、栏左沿的 "N.M."：只在习题小节里才算题头，由 finish 核实。
+function bareNumber(line: Line, folded: string, col: Column, h: number, page: PageText): Claim | undefined {
+  const match = /^( *)(\d+ *\. *\d+)\.?(?=\s|[\u3400-\u9fff])/.exec(folded)
+  if (!match) return
+  const start = match[1].length, end = start + match[2].length
+  const { b, x } = boxAt(line, start)
+  if (x > col.left + 2.25 * h) return
+  const label = line.text.slice(start, end), number = match[2].replace(/ /g, '')
+  return {
+    target: { kind: 'exercise', number, label, page: page.page, x, y: b.y + b.h, column: col.span },
+    cite: { kind: 'exercise', number, label, segments: segmentsOf(line, start, end), qualified: false },
+    styled: isStyled(line, b, end, page), heading: true, bare: true,
+  }
+}
+
+const headingWords: [string, RefKind][] = [['theorem', 'theorem'], ['lemma', 'lemma'], ['corollary', 'corollary'], ['proposition', 'proposition'],
+  ['definition', 'definition'], ['example', 'example'], ['exercise', 'exercise'], ['remark', 'remark']]
+function distance(a: string, b: string) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + +(a[i - 1] !== b[j - 1]))
+    row = next
+  }
+  return row[b.length]
+}
+// 扫描本的 OCR 文字层常把题头认坏：关键词错一两个字母（Lemoia 1.5.）、编号里的点成了逗号（Lemma 7,64.）、
+// 编号后的点成了逗号（Theorem 2.21, If）、编号里的 1、0 成了 l、I、O（Theorem VI.ll.）。
+// 只认行首、栏左沿、编号后接句首大写词的标题式写法；关键词和编号都完好的交给 scanLine。
+function scannedHeading(line: Line, folded: string, col: Column, h: number, page: PageText) {
+  const match = /^( *)([A-Za-z]{5,12}) +'?((?:\d+|[IVXl]+)[.,][\dIlOo]{1,3})(?:\. +(?=[A-Z(])|(,) +(?=(?:If|Let|Suppose|Assume)\b)| +(?=\())/.exec(folded)
+  if (!match) return
+  const [, pad, word, printed, comma] = match, lower = word.toLowerCase()
+  let kind = headingWords.find(([name]) => name === lower)?.[1]
+  if (!kind) {
+    if (kinds.has(lower)) return
+    const near = headingWords.filter(([name]) => name[0] === lower[0] && distance(name, lower) <= 2)
+    if (near.length !== 1) return
+    kind = near[0][1]
+  }
+  let [head, minor] = printed.split(/[.,]/)
+  if (!/^\d+$/.test(head)) head = head.replace(/l/g, 'I')
+  minor = minor.replace(/[lI]/g, '1').replace(/[Oo]/g, '0')
+  const number = head + '.' + minor
+  if (!/^(?:\d+|[IVX]+)\.\d+$/.test(number)) return
+  if (kind === kinds.get(lower) && number === printed && !comma) return
+  const start = pad.length, end = folded.indexOf(printed, start + word.length) + printed.length
+  const { b, x } = boxAt(line, start)
+  if (x > col.left + 2.25 * h) return
+  const label = line.text.slice(start, end)
+  const claim: Claim = {
+    target: { kind, number, label, page: page.page, x, y: b.y + b.h, column: col.span },
+    cite: { kind, number, label, segments: segmentsOf(line, start, end), qualified: false },
+    styled: isStyled(line, b, end, page), heading: true,
+  }
+  return { claim, end }
 }
 
 type Site = { target: RefDefinition; scope: number; order: number }
@@ -352,6 +432,16 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
       const definitions: RefDefinition[] = [], sources: Source[] = [], claims: Placed<Claim>[] = [], links = new Map<number, RefLink[]>()
       const counters = new Map<string, Site[]>()
       let boundary = 0, scope = 0, nextScope = 0, order = 0
+      // 只印编号的题头：习题小节标题之后，首个编号直接收下，往后编号须同章且比上一题大 1–3（容 OCR 漏掉一两题）。
+      // 章节标题结束小节；小节外和不连号的都不算。
+      let exercises: { head: string; n: number } | null | undefined
+      const accept = (number: string) => {
+        if (exercises === undefined) return false
+        const [head, n] = number.split('.')
+        if (exercises && (head !== exercises.head || +n <= exercises.n || +n > exercises.n + 3)) return false
+        exercises = { head, n: +n }
+        return true
+      }
       for (const [page, marks] of [...pages].sort(([a], [b]) => a - b)) {
         // 目录只定位到页。正文有标题时按行分界，同页多节无法定位时放弃局部匹配。
         let uncertain = false
@@ -366,10 +456,13 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
             if (!headings) scope = ++nextScope
           }
         }
-        for (const { margin, heading, entries } of marks) {
+        for (const { margin, heading, exercises: title, entries } of marks) {
           if (repeated.has(margin)) continue
           if (heading && !uncertain) scope = ++nextScope
+          if (heading) exercises = undefined
+          if (title) exercises = null
           for (const entry of entries) {
+            if ('bare' in entry && !accept(entry.target.number)) continue
             order++
             if ('segments' in entry) sources.push({ entry, page, scope, order })
             else claims.push({ entry, page, scope, order })
@@ -379,7 +472,7 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
       const losers = arbitrate(claims)
       for (const claim of claims) {
         const { target, cite } = claim.entry
-        if (losers.has(claim)) { sources.push({ ...claim, entry: cite }); continue }
+        if (losers.has(claim)) { if (!claim.entry.bare) sources.push({ ...claim, entry: cite }); continue }
         definitions.push(target)
         const keys = [target.kind + '/' + target.number]
         if (sharedCounter.has(target.kind)) keys.push('shared/' + target.number)
