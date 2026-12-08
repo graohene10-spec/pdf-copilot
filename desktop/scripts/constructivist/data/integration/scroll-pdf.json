@@ -1,0 +1,189 @@
+{
+ "kind": "pdf",
+ "zoom": "half",
+ "throttle": 4,
+ "runMs": 6000,
+ "runs": [
+  {
+   "rep": 0,
+   "style": "warm",
+   "frames": {
+    "n": 572,
+    "p50": 6.3,
+    "p95": 24.9,
+    "max": 131.4
+   },
+   "over50": 5,
+   "loaf": 4,
+   "leavesDuringScroll": 0,
+   "distance": 9300,
+   "meanMs": 10.47,
+   "paintMs": 513.3,
+   "rasterMs": 5.3,
+   "start": {
+    "cx": null,
+    "attached": 0
+   },
+   "end": {
+    "visible": "7- 8-",
+    "numbers": ""
+   }
+  },
+  {
+   "rep": 0,
+   "style": "constructivist",
+   "frames": {
+    "n": 502,
+    "p50": 6.3,
+    "p95": 25,
+    "max": 131.2
+   },
+   "over50": 5,
+   "loaf": 4,
+   "leavesDuringScroll": 1,
+   "distance": 9300,
+   "meanMs": 11.93,
+   "paintMs": 827.4,
+   "rasterMs": 6.4,
+   "start": {
+    "cx": "constructivist",
+    "attached": 11
+   },
+   "end": {
+    "visible": "7+ 8+",
+    "numbers": ""
+   }
+  },
+  {
+   "rep": 1,
+   "style": "constructivist",
+   "frames": {
+    "n": 509,
+    "p50": 6.3,
+    "p95": 25,
+    "max": 156.3
+   },
+   "over50": 5,
+   "loaf": 4,
+   "leavesDuringScroll": 1,
+   "distance": 9200,
+   "meanMs": 11.76,
+   "paintMs": 838.3,
+   "rasterMs": 5.4,
+   "start": {
+    "cx": "constructivist",
+    "attached": 11
+   },
+   "end": {
+    "visible": "7+",
+    "numbers": ""
+   }
+  },
+  {
+   "rep": 1,
+   "style": "warm",
+   "frames": {
+    "n": 529,
+    "p50": 6.3,
+    "p95": 25,
+    "max": 131.1
+   },
+   "over50": 5,
+   "loaf": 4,
+   "leavesDuringScroll": 0,
+   "distance": 9200,
+   "meanMs": 11.32,
+   "paintMs": 522.3,
+   "rasterMs": 5.7,
+   "start": {
+    "cx": null,
+    "attached": 0
+   },
+   "end": {
+    "visible": "7-",
+    "numbers": ""
+   }
+  },
+  {
+   "rep": 2,
+   "style": "warm",
+   "frames": {
+    "n": 575,
+    "p50": 6.3,
+    "p95": 25,
+    "max": 131.2
+   },
+   "over50": 5,
+   "loaf": 4,
+   "leavesDuringScroll": 0,
+   "distance": 9300,
+   "meanMs": 10.42,
+   "paintMs": 518.1,
+   "rasterMs": 6,
+   "start": {
+    "cx": null,
+    "attached": 0
+   },
+   "end": {
+    "visible": "7- 8-",
+    "numbers": ""
+   }
+  },
+  {
+   "rep": 2,
+   "style": "constructivist",
+   "frames": {
+    "n": 522,
+    "p50": 6.3,
+    "p95": 24.9,
+    "max": 125
+   },
+   "over50": 5,
+   "loaf": 4,
+   "leavesDuringScroll": 1,
+   "distance": 9300,
+   "meanMs": 11.47,
+   "paintMs": 823.2,
+   "rasterMs": 5.8,
+   "start": {
+    "cx": "constructivist",
+    "attached": 11
+   },
+   "end": {
+    "visible": "7+ 8+",
+    "numbers": ""
+   }
+  }
+ ],
+ "zoomPercent": 232,
+ "layout": {
+  "marginLeft": 600,
+  "marginRight": 614,
+  "height": 1188824,
+  "heavy": false
+ },
+ "summary": {
+  "warm": {
+   "meanMs": 10.47,
+   "p50": 6.3,
+   "p95": 25,
+   "over50": 5,
+   "loaf": 4,
+   "paintMs": 518.1,
+   "rasterMs": 5.7,
+   "leavesDuringScroll": 0
+  },
+  "constructivist": {
+   "meanMs": 11.76,
+   "p50": 6.3,
+   "p95": 25,
+   "over50": 5,
+   "loaf": 4,
+   "paintMs": 827.4,
+   "rasterMs": 5.8,
+   "leavesDuringScroll": 1
+  }
+ },
+ "errors": [],
+ "blocked": 0
+}

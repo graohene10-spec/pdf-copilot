@@ -62,13 +62,17 @@ let diagramSeed = 0
 // so re-rendering an answer (scrolling, theme, streaming) never races or flashes the source.
 const svgCache = new Map<string, string>()
 let renderQueue: Promise<void> = Promise.resolve()
-export type DiagramStyle = 'glass' | 'warm' | 'sketch'
-// 图示跟着界面风格走：暖色用象牙白与陶土色，草稿用 Mermaid 的手绘线条；字和线条都保持足够的对比度。
+export type DiagramStyle = 'glass' | 'warm' | 'sketch' | 'constructivist'
+// 图示跟着界面风格走：暖色用象牙白与陶土色，草稿用 Mermaid 的手绘线条，构成主义用墨黑与朱红、Bahnschrift；字和线条都保持足够的对比度。
 function mermaidConfig(dark: boolean, style: DiagramStyle) {
   const base = { startOnLoad: false, securityLevel: 'strict', fontFamily: 'inherit', flowchart: { htmlLabels: false }, suppressErrorRendering: true }
   if (style === 'warm') return { ...base, theme: 'base', fontFamily: "'Anthropic Sans', 'Segoe UI', 'Microsoft YaHei UI', sans-serif", themeVariables: dark
     ? { background: '#30302e', primaryColor: '#3a3a37', primaryBorderColor: '#d97757', primaryTextColor: '#faf9f5', secondaryColor: '#262624', tertiaryColor: '#2a2a28', lineColor: '#c2c0b6', textColor: '#faf9f5', noteBkgColor: '#4a3229', noteTextColor: '#faf9f5', fontSize: '14px' }
     : { background: '#faf9f5', primaryColor: '#f5f4ed', primaryBorderColor: '#c96442', primaryTextColor: '#141413', secondaryColor: '#ebdbbc', tertiaryColor: '#f0eee6', lineColor: '#5e5d59', textColor: '#141413', noteBkgColor: '#f2dfd3', noteTextColor: '#141413', fontSize: '14px' } }
+  // 构成主义：纸色底、墨黑的线和字，朱红只用在节点边框和注释底上（同界面里「唯一的朱红」）。
+  if (style === 'constructivist') return { ...base, theme: 'base', fontFamily: "Bahnschrift, 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', sans-serif", themeVariables: dark
+    ? { background: '#201e1b', primaryColor: '#2c2a26', primaryBorderColor: '#e8553d', primaryTextColor: '#eee9df', secondaryColor: '#3d221b', tertiaryColor: '#1b1a18', lineColor: '#eee9df', textColor: '#eee9df', noteBkgColor: '#3d221b', noteTextColor: '#eee9df', fontSize: '14px' }
+    : { background: '#fefdfa', primaryColor: '#fefdfa', primaryBorderColor: '#c3301b', primaryTextColor: '#161412', secondaryColor: '#f3dcd5', tertiaryColor: '#f2efe8', lineColor: '#161412', textColor: '#161412', noteBkgColor: '#f3dcd5', noteTextColor: '#161412', fontSize: '14px' } }
   if (style === 'sketch') return { ...base, theme: 'base', look: 'handDrawn', handDrawnSeed: 7, fontFamily: "'Patrick Hand', 'Ma Shan Zheng', KaiTi, 'Microsoft YaHei UI', sans-serif", themeVariables: dark
     ? { background: '#2e2c28', primaryColor: '#5e5427', primaryBorderColor: '#ece6d6', primaryTextColor: '#ece6d6', secondaryColor: '#36503a', tertiaryColor: '#34322d', lineColor: '#ece6d6', textColor: '#ece6d6', noteBkgColor: '#5e5427', noteTextColor: '#ece6d6', fontSize: '15px' }
     : { background: '#fbf8f0', primaryColor: '#fff2a8', primaryBorderColor: '#2e2d2a', primaryTextColor: '#2e2d2a', secondaryColor: '#d6ecd2', tertiaryColor: '#ffd9cc', lineColor: '#2e2d2a', textColor: '#2e2d2a', noteBkgColor: '#fff2a8', noteTextColor: '#2e2d2a', fontSize: '15px' } }

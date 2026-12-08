@@ -1,0 +1,224 @@
+{
+ "manual": false,
+ "live": "http://127.0.0.1:1949",
+ "screens": [
+  {
+   "name": "light-library",
+   "elements": [
+    242,
+    243
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "light-menu",
+   "elements": [
+    271,
+    272
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "light-markdown",
+   "elements": [
+    176,
+    177
+   ],
+   "unexpected": [],
+   "expected": 2,
+   "expectedWhy": [
+    "长笔记补节号（第 5 题）：节号改按渲染时写的节序号取，只是写法不同（counter → attr），显示的数字和宽度一样"
+   ],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "light-pdf",
+   "elements": [
+    1841,
+    1842
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "light-translate",
+   "elements": [
+    1873,
+    1874
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "light-clock",
+   "elements": [
+    2615,
+    2616
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "light-settings",
+   "elements": [
+    625,
+    563
+   ],
+   "unexpected": [],
+   "expected": 11,
+   "expectedWhy": [
+    "原型的风格卡是复制「暖色极简」卡偷换的；正式版是真的第 5 张卡、5 列一排（第 9 题）",
+    "设置里背景动画几行：正式版显示「背景动画」「阅读时也显示」、不显示画面列表（第 2 题）；现场版三样都显示"
+   ],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "light-manager",
+   "elements": [
+    477,
+    478
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-library",
+   "elements": [
+    242,
+    243
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-menu",
+   "elements": [
+    271,
+    272
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-markdown",
+   "elements": [
+    176,
+    177
+   ],
+   "unexpected": [],
+   "expected": 2,
+   "expectedWhy": [
+    "长笔记补节号（第 5 题）：节号改按渲染时写的节序号取，只是写法不同（counter → attr），显示的数字和宽度一样"
+   ],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-pdf",
+   "elements": [
+    1841,
+    1842
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-translate",
+   "elements": [
+    1873,
+    1874
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-clock",
+   "elements": [
+    2615,
+    2616
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-settings",
+   "elements": [
+    625,
+    563
+   ],
+   "unexpected": [],
+   "expected": 11,
+   "expectedWhy": [
+    "原型的风格卡是复制「暖色极简」卡偷换的；正式版是真的第 5 张卡、5 列一排（第 9 题）",
+    "设置里背景动画几行：正式版显示「背景动画」「阅读时也显示」、不显示画面列表（第 2 题）；现场版三样都显示"
+   ],
+   "onlyLive": [],
+   "onlyProd": []
+  },
+  {
+   "name": "dark-manager",
+   "elements": [
+    477,
+    478
+   ],
+   "unexpected": [],
+   "expected": 0,
+   "expectedWhy": [],
+   "onlyLive": [],
+   "onlyProd": []
+  }
+ ],
+ "errors": {
+  "light": {
+   "live": [],
+   "prod": [],
+   "blockedLive": 0,
+   "blockedProd": 0
+  },
+  "dark": {
+   "live": [
+    "IndexSizeError: Failed to execute 'arc' on 'OffscreenCanvasRenderingContext2D': The radius provided (-0.907531) is negative."
+   ],
+   "prod": [],
+   "blockedLive": 0,
+   "blockedProd": 0
+  }
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "window": "1440×900@1x",
+ "seconds": 330,
+ "withBackground": {
+  "n": 368,
+  "median": 29.16,
+  "p90": 32.77,
+  "peak": 38.68
+ },
+ "withoutBackground": {
+  "n": 36,
+  "median": 18.05,
+  "p90": 18.05,
+  "peak": 18.05
+ },
+ "background": {
+  "median": 11.11,
+  "peak": 20.63
+ },
+ "engineCanvases": {
+  "median": 14.46,
+  "peak": 23.73
+ },
+ "errors": [],
+ "blocked": 0
+}

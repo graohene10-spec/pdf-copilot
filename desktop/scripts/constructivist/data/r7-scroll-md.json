@@ -1,0 +1,209 @@
+{
+  "kind": "md",
+  "throttle": 4,
+  "runMs": 6000,
+  "layout": {
+    "ml": 744,
+    "mr": 744,
+    "height": 137261,
+    "zoom": "−100%＋"
+  },
+  "summary": {
+    "0": {
+      "meanMs": 6.61,
+      "p50": 6.3,
+      "p95": 12.4,
+      "over50": 0,
+      "loaf": 0,
+      "paintMs": 394.7,
+      "rasterMs": 9.9,
+      "measuresDuringScroll": 0
+    },
+    "tx": {
+      "meanMs": 6.64,
+      "p50": 6.3,
+      "p95": 12.4,
+      "over50": 0,
+      "loaf": 0,
+      "paintMs": 424.7,
+      "rasterMs": 11.2,
+      "measuresDuringScroll": 0
+    }
+  },
+  "runs": [
+    {
+      "rep": 0,
+      "cxr": "0",
+      "frames": {
+        "n": 883,
+        "p50": 6.3,
+        "p95": 12.5,
+        "max": 43.7
+      },
+      "over50": 0,
+      "loaf": 0,
+      "loafMs": 0,
+      "measuresDuringScroll": 0,
+      "distance": 9700,
+      "paintMs": 394.7,
+      "rasterMs": 10.6,
+      "top": "RunTask:9599 ProxyMain::BeginMainFrame:2815 FireAnimationFrame:538 Layerize:444 Paint:395 Commit:362 FunctionCall:300 IntersectionObserverController::computeIntersections:236 LayerTreeHost::DoUpdateLayers:192 ProxyImpl::ScheduledActionDraw:187",
+      "start": {
+        "cxr": "0",
+        "visible": "",
+        "attached": 0
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "",
+        "attached": 0
+      },
+      "meanMs": 6.8
+    },
+    {
+      "rep": 0,
+      "cxr": "tx",
+      "frames": {
+        "n": 904,
+        "p50": 6.3,
+        "p95": 12.4,
+        "max": 56.3
+      },
+      "over50": 1,
+      "loaf": 1,
+      "loafMs": 55,
+      "measuresDuringScroll": 0,
+      "distance": 9700,
+      "paintMs": 424.7,
+      "rasterMs": 11.1,
+      "top": "RunTask:9549 ProxyMain::BeginMainFrame:2652 FireAnimationFrame:479 Paint:425 Commit:341 Layerize:332 FunctionCall:268 IntersectionObserverController::computeIntersections:240 LayerTreeHost::DoUpdateLayers:172 ProxyImpl::ScheduledActionDraw:168",
+      "start": {
+        "cxr": "tx",
+        "visible": "",
+        "attached": 0
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "",
+        "attached": 0
+      },
+      "meanMs": 6.64
+    },
+    {
+      "rep": 1,
+      "cxr": "tx",
+      "frames": {
+        "n": 783,
+        "p50": 6.3,
+        "p95": 12.6,
+        "max": 18.9
+      },
+      "over50": 0,
+      "loaf": 0,
+      "loafMs": 0,
+      "measuresDuringScroll": 0,
+      "distance": 9800,
+      "paintMs": 557,
+      "rasterMs": 14,
+      "top": "RunTask:10623 ProxyMain::BeginMainFrame:3606 FireAnimationFrame:680 Paint:557 Commit:435 Layerize:410 FunctionCall:363 IntersectionObserverController::computeIntersections:315 HitTest:250 LayerTreeHost::DoUpdateLayers:210",
+      "start": {
+        "cxr": "tx",
+        "visible": "",
+        "attached": 0
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "",
+        "attached": 0
+      },
+      "meanMs": 7.66
+    },
+    {
+      "rep": 1,
+      "cxr": "0",
+      "frames": {
+        "n": 923,
+        "p50": 6.3,
+        "p95": 6.4,
+        "max": 18.8
+      },
+      "over50": 0,
+      "loaf": 0,
+      "loafMs": 0,
+      "measuresDuringScroll": 0,
+      "distance": 9800,
+      "paintMs": 392.1,
+      "rasterMs": 9.6,
+      "top": "RunTask:9507 ProxyMain::BeginMainFrame:2703 FireAnimationFrame:461 Layerize:432 Paint:392 Commit:366 FunctionCall:259 IntersectionObserverController::computeIntersections:238 ProxyImpl::ScheduledActionDraw:191 MainFrame.Draw:190",
+      "start": {
+        "cxr": "0",
+        "visible": "",
+        "attached": 0
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "",
+        "attached": 0
+      },
+      "meanMs": 6.5
+    },
+    {
+      "rep": 2,
+      "cxr": "0",
+      "frames": {
+        "n": 908,
+        "p50": 6.3,
+        "p95": 12.4,
+        "max": 12.6
+      },
+      "over50": 0,
+      "loaf": 0,
+      "loafMs": 0,
+      "measuresDuringScroll": 0,
+      "distance": 9700,
+      "paintMs": 404.7,
+      "rasterMs": 9.9,
+      "top": "RunTask:9607 ProxyMain::BeginMainFrame:2790 FireAnimationFrame:473 Layerize:426 Paint:405 Commit:377 FunctionCall:269 IntersectionObserverController::computeIntersections:256 ProxyImpl::ScheduledActionDraw:196 MainFrame.Draw:196",
+      "start": {
+        "cxr": "0",
+        "visible": "",
+        "attached": 0
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "",
+        "attached": 0
+      },
+      "meanMs": 6.61
+    },
+    {
+      "rep": 2,
+      "cxr": "tx",
+      "frames": {
+        "n": 913,
+        "p50": 6.3,
+        "p95": 12.4,
+        "max": 18.8
+      },
+      "over50": 0,
+      "loaf": 0,
+      "loafMs": 0,
+      "measuresDuringScroll": 0,
+      "distance": 9800,
+      "paintMs": 422.2,
+      "rasterMs": 11.2,
+      "top": "RunTask:9440 ProxyMain::BeginMainFrame:2647 FireAnimationFrame:458 Paint:422 Commit:345 Layerize:326 FunctionCall:259 IntersectionObserverController::computeIntersections:248 LayerTreeHost::DoUpdateLayers:172 ProxyImpl::ScheduledActionDraw:171",
+      "start": {
+        "cxr": "tx",
+        "visible": "",
+        "attached": 0
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "",
+        "attached": 0
+      },
+      "meanMs": 6.57
+    }
+  ]
+}

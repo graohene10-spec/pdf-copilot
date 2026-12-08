@@ -1,0 +1,753 @@
+[
+ {
+  "name": "glass-light-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "glass-light-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 1368,
+  "box": [
+   1067,
+   774,
+   1382,
+   809
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "glass-light-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "glass-light-settings",
+  "changed": 4,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 23946,
+  "box": [
+   505,
+   223,
+   1081,
+   699
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>nav.has-indicator.liquid-group.settings-tabs[设置分类]:>button.selected:1",
+    "props": {
+     "::before": [
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(170px at 50.2% 51.4%, rgba(255, 255, 255, 0.4), rgba(0, 0, 0, 0)), linear-gradient(155deg, rgba(255, 255, 255, 0.49), rgba(255, 255, 255, 0.275) 16%, rgba(255, 255, 255, 0.07) 40%, rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.23) 86%, rgba(255, 255, 255, 0.43)) | block | rgb(27, 31, 38) | 140px | 38px",
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(170px at 50.3% 51.5%, rgba(255, 255, 255, 0.4), rgba(0, 0, 0, 0)), linear-gradient(155deg, rgba(255, 255, 255, 0.49), rgba(255, 255, 255, 0.275) 16%, rgba(255, 255, 255, 0.07) 40%, rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.23) 86%, rgba(255, 255, 255, 0.43)) | block | rgb(27, 31, 38) | 140px | 38px"
+     ],
+     "::after": [
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(circle at 50.2% 51.4%, rgba(255, 255, 255, 0.62), rgba(0, 0, 0, 0) 62%), radial-gradient(at 49.8% 48.6%, rgba(240, 250, 255, 0.16), rgba(0, 0, 0, 0) 68%) | block | rgb(27, 31, 38) | 142px | 40px",
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(circle at 50.3% 51.5%, rgba(255, 255, 255, 0.62), rgba(0, 0, 0, 0) 62%), radial-gradient(at 49.7% 48.5%, rgba(240, 250, 255, 0.16), rgba(0, 0, 0, 0) 68%) | block | rgb(27, 31, 38) | 142px | 40px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(27, 31, 38) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(27, 31, 38) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(27, 31, 38) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(27, 31, 38) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ },
+ {
+  "name": "glass-dark-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "glass-dark-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 1704,
+  "box": [
+   1067,
+   774,
+   1393,
+   809
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "glass-dark-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "glass-dark-settings",
+  "changed": 3,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 28548,
+  "box": [
+   505,
+   223,
+   1081,
+   700
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(236, 239, 244) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(236, 239, 244) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(236, 239, 244) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(236, 239, 244) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-light-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-light-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 1328,
+  "box": [
+   1067,
+   774,
+   1343,
+   787
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-light-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-light-settings",
+  "changed": 3,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 25805,
+  "box": [
+   509,
+   223,
+   1081,
+   700
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(27, 31, 38) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(27, 31, 38) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(27, 31, 38) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(27, 31, 38) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-dark-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-dark-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 420,
+  "box": [
+   1071,
+   774,
+   1178,
+   787
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-dark-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "crystal-dark-settings",
+  "changed": 5,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 29700,
+  "box": [
+   508,
+   223,
+   1081,
+   699
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(170px at 11% 13.4%, rgba(255, 255, 255, 0.15), rgba(0, 0, 0, 0)), linear-gradient(155deg, rgba(236, 242, 255, 0.7), rgba(236, 242, 255, 0.28) 18%, rgba(236, 242, 255, 0.07) 42%, rgba(236, 242, 255, 0.04) 60%, rgba(236, 242, 255, 0.2) 86%, rgba(236, 242, 255, 0.46)) | block | rgb(236, 239, 244) | 776px | 644px",
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(170px at 11.1% 13.5%, rgba(255, 255, 255, 0.15), rgba(0, 0, 0, 0)), linear-gradient(155deg, rgba(236, 242, 255, 0.7), rgba(236, 242, 255, 0.28) 18%, rgba(236, 242, 255, 0.07) 42%, rgba(236, 242, 255, 0.04) 60%, rgba(236, 242, 255, 0.2) 86%, rgba(236, 242, 255, 0.46)) | block | rgb(236, 239, 244) | 776px | 644px"
+     ],
+     "::after": [
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(260px 170px at 11% 13.4%, rgba(238, 244, 252, 0.24), rgba(0, 0, 0, 0) 76%) | block | rgb(236, 239, 244) | 778px | 646px",
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(260px 170px at 11.1% 13.5%, rgba(238, 244, 252, 0.24), rgba(0, 0, 0, 0) 76%) | block | rgb(236, 239, 244) | 778px | 646px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>nav.has-indicator.liquid-group.settings-tabs[设置分类]:>button.selected:1",
+    "props": {
+     "::before": [
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(170px, rgba(255, 255, 255, 0.15), rgba(0, 0, 0, 0)), linear-gradient(155deg, rgba(236, 242, 255, 0.7), rgba(236, 242, 255, 0.28) 18%, rgba(236, 242, 255, 0.07) 42%, rgba(236, 242, 255, 0.04) 60%, rgba(236, 242, 255, 0.2) 86%, rgba(236, 242, 255, 0.46)) | block | rgb(236, 239, 244) | 140px | 38px",
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(170px at 50.2% 51.4%, rgba(255, 255, 255, 0.15), rgba(0, 0, 0, 0)), linear-gradient(155deg, rgba(236, 242, 255, 0.7), rgba(236, 242, 255, 0.28) 18%, rgba(236, 242, 255, 0.07) 42%, rgba(236, 242, 255, 0.04) 60%, rgba(236, 242, 255, 0.2) 86%, rgba(236, 242, 255, 0.46)) | block | rgb(236, 239, 244) | 140px | 38px"
+     ],
+     "::after": [
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(circle, rgba(238, 244, 252, 0.24), rgba(0, 0, 0, 0) 62%), radial-gradient(rgba(200, 214, 236, 0.06), rgba(0, 0, 0, 0) 68%) | block | rgb(236, 239, 244) | 142px | 40px",
+      "\"\" | rgba(0, 0, 0, 0) | radial-gradient(circle at 50.2% 51.4%, rgba(238, 244, 252, 0.24), rgba(0, 0, 0, 0) 62%), radial-gradient(at 49.8% 48.6%, rgba(200, 214, 236, 0.06), rgba(0, 0, 0, 0) 68%) | block | rgb(236, 239, 244) | 142px | 40px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(236, 239, 244) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(236, 239, 244) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(236, 239, 244) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(236, 239, 244) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-light-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-light-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 1008,
+  "box": [
+   1126,
+   779,
+   1374,
+   792
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-light-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-light-settings",
+  "changed": 3,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 23667,
+  "box": [
+   509,
+   225,
+   1082,
+   688
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(20, 20, 19) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(20, 20, 19) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(20, 20, 19) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(20, 20, 19) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-dark-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 1494,
+  "box": [
+   54,
+   154,
+   1255,
+   705
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-dark-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 2400,
+  "box": [
+   54,
+   154,
+   1374,
+   792
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-dark-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "warm-dark-settings",
+  "changed": 3,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 23015,
+  "box": [
+   508,
+   225,
+   1081,
+   629
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(250, 249, 245) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(250, 249, 245) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(250, 249, 245) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(250, 249, 245) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-light-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-light-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-light-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-light-settings",
+  "changed": 3,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 26257,
+  "box": [
+   509,
+   228,
+   1087,
+   699
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(46, 45, 42) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(46, 45, 42) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(46, 45, 42) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(46, 45, 42) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-dark-library",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-dark-markdown",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 2945,
+  "box": [
+   1068,
+   773,
+   1401,
+   810
+  ],
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-dark-pdf",
+  "changed": 0,
+  "onlyA": 0,
+  "onlyB": 0,
+  "pixels": 0,
+  "box": null,
+  "sample": [],
+  "onlyBSample": [],
+  "onlyASample": []
+ },
+ {
+  "name": "sketch-dark-settings",
+  "changed": 3,
+  "onlyA": 0,
+  "onlyB": 8,
+  "pixels": 32405,
+  "box": [
+   509,
+   228,
+   1087,
+   699
+  ],
+  "sample": [
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:",
+    "props": {
+     "gridTemplateColumns": [
+      "136px 136px 136px 136px",
+      "106.797px 106.797px 106.797px 106.797px 106.812px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-warm[暖色极简风格]:>span.style-art:0>i.art-pane:2",
+    "props": {
+     "::after": [
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(236, 230, 214) | 19.3125px | 2px",
+      "\"\" | rgb(217, 119, 87) | none | block | rgb(236, 230, 214) | 14.8281px | 2px"
+     ]
+    }
+   },
+   {
+    "key": "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-sketch[铅笔草稿风格]:>span.style-art:0>i.art-side:0",
+    "props": {
+     "::before": [
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(236, 230, 214) | 12.0781px | 7px",
+      "\"\" | rgba(226, 206, 140, 0.85) | none | block | rgb(236, 230, 214) | 9.25px | 7px"
+     ]
+    }
+   }
+  ],
+  "onlyBSample": [
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-side:0",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-page:1",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>i.art-pane:2",
+   "div:1>div.app-shell:0>div.settings-backdrop:3>section.settings-dialog:0>div.settings-body:1>div.settings-content:1>div.style-grid[界面风格]:>button.style-card.style-constructivist[构成主义风格]:>span.style-art:0>span.swatch-check:3"
+  ],
+  "onlyASample": []
+ }
+]

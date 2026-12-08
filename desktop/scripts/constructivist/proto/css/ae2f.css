@@ -1,0 +1,70 @@
+/* ======================================================================
+ * AE-2 定稿（叠在 a.css + ae1.css + ae2.css 之后）——主人已经定下的几项：
+ *   · 封面不斜切：恢复 A 的直角下沿，里面仍是 A 的 Proun 构图。
+ *   · 标题栏斜场压在工具下面、伸到右缘，标题水平；深色用深砖红 #a82a17（ae1.css 里已是）。
+ *   · 窗口 ≤ 850px、工具折到第二行时，斜场跟着工具走：斜场改挂在 .library-tools 上。
+ *   · 背景动画（流形、神经网络）显示，改用墨黑与朱红。
+ *   · Markdown 的 h1、h2 用标题字加粗线（a.css 里已是）。
+ * ====================================================================== */
+
+:root[data-cx='a'][data-style][data-theme] {
+  /* 背景动画：ManifoldDoodle 读这四个变量（--pencil 线、--red-pencil 强调、--doodle-paper 底、--doodle-font 定理文字）。 */
+  --pencil: var(--ink);
+  --red-pencil: var(--cx-red);
+  --doodle-paper: var(--canvas);
+  --doodle-font: 'Bahnschrift', 'Segoe UI', sans-serif;
+
+  /* ---- 封面：恢复直角 ---- */
+  & .document-cover:not(.has-image) { clip-path: none; box-shadow: inset 0 -1px 0 var(--cx-hair); }
+
+  /* ---- 标题栏斜场：从 .library-header 挪到 .library-tools ----
+     工具框上下各伸 18px，正好撑满标题栏（上沿到粗线）；斜场与墨黑斜条画在它的两个伪元素上，
+     所以无论工具在第一行右端，还是窄窗口下折到第二行，构图都跟着工具走。
+     标题和工具之间至少留 88px（标题栏的列间距）给斜条和斜边；工具用 margin-left: auto 靠右，
+     这样标题较长、或窗口在 850–1000px 之间、工具自己折到第二行时，也靠右放，斜场照样伸到右边。 */
+  & .library-header::before, & .library-header::after { content: none; }
+  & .library-header { column-gap: 88px; }
+  & .library-tools { position: relative; isolation: isolate; align-self: stretch; margin: -18px 0 -18px auto; padding: 18px 0; }
+  /* 侧栏窄的时候「加入文档」四个字不折行（斜切的旗尖占掉了右边一点位置） */
+  & .import-button { white-space: nowrap; }
+  & .library-tools::before { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: -70px; right: 0; pointer-events: none;
+    background: var(--cx-red-field); clip-path: polygon(52px 0, 100% 0, 100% 100%, 0 100%); }
+  & .library-tools::after { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: -87px; width: 59px; pointer-events: none;
+    background: var(--cx-rule); clip-path: polygon(52px 0, 59px 0, 7px 100%, 0 100%); }
+
+  /* ---- 设置：背景动画的两行和画面列表重新显示（a.css 当时把它们藏了） ---- */
+  & .setting-check:has(input[aria-label='背景动画']), & .setting-check:has(input[aria-label='阅读时也显示背景动画']) { display: flex; }
+  & .scene-list { display: grid; border-radius: 0; border-color: var(--cx-hair-strong); }
+}
+
+/* 折到第二行时：工具框不再往上伸（上面是标题行），只往下伸到粗线。 */
+@media (max-width: 850px) {
+  :root[data-cx='a'][data-style][data-theme] .library-tools { margin-top: 0; padding-top: 12px; }
+}
+
+@media (forced-colors: active) {
+  :root[data-cx='a'][data-style][data-theme] .library-tools::before,
+  :root[data-cx='a'][data-style][data-theme] .library-tools::after { display: none; }
+}
+
+/* ---- 第五轮：浅色提亮（主人：「白色太灰了，稍微亮一点」） ----
+   查过：应用里没有按钟点变暗的层，中午和晚上 19:15 量到的颜色一模一样；灰是 A 的令牌本身——
+   桌面 #efebe3、纸 #f8f6f1，纸只比桌面亮一点点，在 2560 宽的大屏上整片读成灰米色。
+   这里把纸和面板提到接近白（#fefdfa），桌面也提亮一档（#f2efe8），两者的差比原来大，
+   再给书页一圈更清楚的墨线。深色不动。 */
+:root[data-cx='a'][data-style][data-theme='light'] {
+  --cx-paper: #f2efe8;
+  --canvas: #f2efe8;
+  --canvas-deep: #e9e5dc;
+  --sidebar: #f2efe8;
+  --workspace-background: #f2efe8;
+  --reader: #ebe7de;
+  --n-0: #fefdfa;
+  --surface: #fefdfa;
+  --surface-2: #f7f5f0;
+  --surface-3: #e8e4db;
+  --panel-solid: #fefdfa;
+  --popup-glass: #fefdfa;
+  --cx-block-ink: #fefdfa;
+  & .markdown-paper, & .page-slot { box-shadow: 0 0 0 1px rgb(22 20 18 / .24); }
+}

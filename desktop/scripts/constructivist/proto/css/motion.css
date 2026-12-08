@@ -1,0 +1,143 @@
+/* ======================================================================
+ * 交互动画。规则：
+ *   · 只动 transform / translate / rotate / scale / opacity；
+ *   · 交互动画 120–360ms，曲线 cubic-bezier(.2,0,0,1)：干脆地停住，不回弹；
+ *   · 悬停、选中都用 transition（中途松手会原路退回，不会跳）；一次性的入场（对话框、提示条、迸发）才用 keyframes；
+ *   · 阅读时（.has-reader）没有任何常驻动画，只有被操作的那个部件会动；
+ *   · prefers-reduced-motion: reduce 时全部静止（Windows「动画效果」关掉时就是这个状态）。
+ * 编号和 proposal.md 的目录对应。
+ * ====================================================================== */
+
+:root[data-cx='a'][data-style][data-theme] {
+  --cx-ease: cubic-bezier(.2, 0, 0, 1);
+  /* 应用里选中块、开关旋钮等用的是 --dur-bounce（420ms 以上的弹簧），在这里统一收短。 */
+  --dur-bounce: 240ms;
+
+  /* ---- M3 选中块平移（侧栏、视图切换、设置分类、菜单）：只平移，宽高直接就位；
+     去掉应用给它加的那段 420ms 的「液滴拉伸」（WAAPI 的 scale 动画，!important 才压得住）。 ---- */
+  & .liquid-indicator { transition: translate 240ms var(--cx-ease), opacity 140ms var(--cx-ease); scale: none !important; }
+  & .liquid-indicator.instant { transition: none; }
+
+  /* ---- M1 卡片悬停：封面构图动起来（圆沿线滚、楔向前刺、杠滑开、方块转一下） ---- */
+  & .document-cover:not(.has-image) .cover-lines i { transition: translate 280ms var(--cx-ease), rotate 280ms var(--cx-ease); }
+  & .document-collection:not(.list) .document-card:is(:hover, :focus-visible) {
+    /* 1：红圆沿 -22° 的斜线往右上滚，粗杠反向退一点 */
+    &:nth-child(5n+1) .document-cover:not(.has-image) .cover-lines i:nth-child(2) { translate: 24px -10px; }
+    &:nth-child(5n+1) .document-cover:not(.has-image) .cover-lines i:nth-child(1) { translate: -8px 3px; }
+    /* 2：红方块从黑方块下面滑出，黑方块再转 8°，底下的杠往左让 */
+    &:nth-child(5n+2) .document-cover:not(.has-image) .cover-lines i:nth-child(2) { translate: 14px 8px; }
+    &:nth-child(5n+2) .document-cover:not(.has-image) .cover-lines i:nth-child(1) { rotate: -20deg; }
+    &:nth-child(5n+2) .document-cover:not(.has-image) .cover-lines i:nth-child(3) { translate: -16px 0; }
+    /* 3：红楔刺进圆环，圆环被顶开一点 */
+    &:nth-child(5n+3) .document-cover:not(.has-image) .cover-lines i:nth-child(2) { translate: 22px 0; }
+    &:nth-child(5n+3) .document-cover:not(.has-image) .cover-lines i:nth-child(1) { translate: 6px 0; }
+    /* 4：红竖杠往左滑，黑点落到横线上 */
+    &:nth-child(5n+4) .document-cover:not(.has-image) .cover-lines i:nth-child(1) { translate: -26px 0; }
+    &:nth-child(5n+4) .document-cover:not(.has-image) .cover-lines i:nth-child(3) { translate: 0 18px; }
+    /* 5：大红圆升起，细线转平一点，小方块转 45° */
+    &:nth-child(5n) .document-cover:not(.has-image) .cover-lines i:nth-child(1) { translate: -8px -18px; }
+    &:nth-child(5n) .document-cover:not(.has-image) .cover-lines i:nth-child(2) { rotate: 12deg; }
+    &:nth-child(5n) .document-cover:not(.has-image) .cover-lines i:nth-child(3) { rotate: 45deg; }
+  }
+
+  /* ---- M2 加入文档：旗尖是一块单独的楔，悬停往前探 4px，按下刺出 10px ----
+     旗身是直边，楔压在旗身末端；静止时和 AE-1 的旗形一样。楔在文字下面（isolation + z-index:-1）。 */
+  & .import-button { position: relative; isolation: isolate; background: linear-gradient(var(--cx-red), var(--cx-red)) 0 0 / calc(100% - 12px) 100% no-repeat; }
+  & .import-button:hover:not(:disabled) { background: linear-gradient(var(--cx-red), var(--cx-red)) 0 0 / calc(100% - 12px) 100% no-repeat; }
+  & .import-button::after { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; right: 0; width: 26px; pointer-events: none;
+    background: var(--cx-red); clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); transition: translate 180ms var(--cx-ease); }
+  & .import-button:hover:not(:disabled)::after { translate: 4px 0; }
+  & .import-button:active:not(:disabled)::after { translate: 10px 0; transition-duration: 90ms; }
+  & .import-button:active:not(:disabled) { translate: none; scale: none; }
+
+  /* ---- M4 目录当前项：一块斜切块滑到新位置（脚本放一个 .cx-outslider，见 live-src/cx.js） ---- */
+  & .document-outline.cx-has-slider { isolation: isolate; }
+  & .document-outline > .cx-outslider { position: absolute; z-index: -1; left: 0; top: 0; pointer-events: none; opacity: 0;
+    transition: transform 240ms var(--cx-ease), opacity 140ms var(--cx-ease);
+    background:
+      linear-gradient(105deg, transparent calc(100% - 23.2px), var(--cx-red) calc(100% - 23px), var(--cx-red) calc(100% - 19.4px), var(--surface-3) calc(100% - 19.2px)) left top / 24px 100% no-repeat,
+      linear-gradient(var(--surface-3), var(--surface-3)) 24px 0 / calc(100% - 24px) 100% no-repeat; }
+  & .document-outline > .cx-outslider.visible { opacity: 1; }
+  & .document-outline > .cx-outslider.instant { transition: none; }
+  & .document-outline.cx-has-slider > button.current { background: none; }
+  & .document-outline button { transition: none; }
+
+  /* ---- M5 当前文件标签：斜切的标签块在标签之间滑动、伸缩。
+     三段拼成：左边线、中段（只有横向的线和底色，scaleX 伸缩不变形）、斜切的右端（只平移）。 ---- */
+  & .tab-strip > .cx-tabslider { position: absolute !important; z-index: 0 !important; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity 140ms var(--cx-ease); }
+  & .tab-strip > .cx-tabslider.visible { opacity: 1; }
+  & .tab-strip > .cx-tabslider > i { position: absolute; left: 0; top: 0; height: var(--h, 40px); box-sizing: border-box; transform-origin: 0 0; transition: transform 260ms var(--cx-ease); }
+  & .tab-strip > .cx-tabslider.instant > i { transition: none; }
+  & .tab-strip > .cx-tabslider > .l { width: 1px; background: var(--cx-rule); }
+  & .tab-strip > .cx-tabslider > .m { width: 100px; border-top: 1px solid var(--cx-rule);
+    background: linear-gradient(var(--cx-red), var(--cx-red)) 0 0 / 100% 4px no-repeat, var(--surface); }
+  & .tab-strip > .cx-tabslider > .r { width: 14px; border-top: 1px solid var(--cx-rule);
+    background:
+      linear-gradient(105deg, var(--cx-red) calc(100% - 1.2px), transparent calc(100% - 1px)) left top / 100% 4px no-repeat,
+      linear-gradient(105deg, var(--surface) calc(100% - 11.9px), var(--cx-rule) calc(100% - 11.7px), var(--cx-rule) calc(100% - 10.1px), transparent calc(100% - 9.9px)); }
+  & .tab-strip.cx-sliding > .file-tab.selected { background: none; border-top-color: transparent; border-left-color: transparent; }
+
+  /* ---- M6 开关：方形旋钮滑过去的同时转 90°；去掉按住时拉长（那是改宽度） ---- */
+  & input[type='checkbox'] { transition: none; }
+  & input[type='checkbox']::before { transition: translate 220ms var(--cx-ease), rotate 220ms var(--cx-ease); }
+  & input[type='checkbox']:checked::before { rotate: 90deg; }
+  & input[type='checkbox']:active:not(:disabled)::before { width: calc(var(--switch-h) - 4px); }
+  & input[type='checkbox']:checked:active:not(:disabled)::before { translate: calc(var(--switch-w) - var(--switch-h)) 0; }
+
+  /* ---- M7 设置窗口打开：粗线上的朱红段从左扫出，两道短杠扫进来，朱红圆滚到位 ---- */
+  & .settings-dialog .dialog-header::after { transform-origin: 0 50%; animation: cx-sweep 300ms var(--cx-ease) 40ms both; }
+  & .settings-dialog .dialog-header::before { transform-origin: 0 50%; animation: cx-sweep 280ms var(--cx-ease) 80ms both; }
+  & .settings-dialog .dialog-header h2::after { animation: cx-roll-in 320ms var(--cx-ease) 20ms both; }
+
+  /* ---- M8 收藏：星星转 72°（正好一个角），周围迸出四块方块、四道短杠（脚本放 .cx-burst） ----
+     星星本身保持 A 的墨线 + 浅黄填充，不染成朱红（不要红五星），红色只在迸发里。
+     应用原来的 star-pop（450ms、每次渲染已收藏的卡片都会播）换成 transition，只在点的那一下转。 */
+  & .card-star svg { transition: rotate 280ms var(--cx-ease); }
+  & .card-star.is-starred svg { animation: none; rotate: 72deg; }
+
+  /* ---- M9 空状态：文档库的空状态构图慢慢漂（只在文档库里，阅读时不会出现） ---- */
+  & .app-shell:not(.has-reader) .library-empty .empty-art::before { animation: cx-drift-circle 14s ease-in-out infinite alternate; }
+  & .app-shell:not(.has-reader) .library-empty .empty-art::after { animation: cx-drift-bar 18s ease-in-out infinite alternate; }
+
+  /* ---- M10 弹出层入场：菜单角上的朱红方块弹出、提示条左边的竖杠从上往下画出、助手标题的短杠扫进来 ---- */
+  & .context-menu::before { transform-origin: 0 0; animation: cx-pop 160ms var(--cx-ease) both; }
+  & .toast-message::before { transform-origin: 50% 0; animation: cx-drop 260ms var(--cx-ease) both; }
+  & .ai-header::after { transform-origin: 0 50%; animation: cx-sweep 300ms var(--cx-ease) 60ms both; }
+
+  /* ---- M0 收掉继承来的、不是 transform/opacity 的动画（动画审计里查出来的） ----
+     卡片悬停时的边框色和朱红底线直接切换，选中项和菜单项的文字颜色在 50ms 时一次切换；
+     封面上那道白色反光（800ms 扫过）不是这套风格的东西，去掉；收藏时的外圈描边动画换成上面的迸发。 */
+  & .document-card, & .card-star { transition: none; }
+  & .document-collection.list.reorder-active > .document-card:not(.reorder-lifted) { transition: opacity var(--dur-2) var(--ease-out); } /* 拖动排序时的淡化照旧 */
+  /* 选中块滑动时文字颜色不渐变，而是在 50ms（块正好走过一半）时一次切换：
+     立刻切的话，有一小段时间会是白字落在浅底上、墨字落在黑块上。 */
+  & .workspace-nav button, & .context-menu button { transition: color 0s linear 50ms; }
+  & .document-cover::after { content: none; }
+  & .card-star.is-starred { animation: none; }
+}
+
+/* 收藏迸发：挂在 body 上的 fixed 小层（cx.js 生成，480ms 后移除） */
+:root[data-cx='a'] .cx-burst { position: fixed; z-index: 9999; width: 0; height: 0; pointer-events: none; }
+:root[data-cx='a'] .cx-burst > i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; background: var(--cx-red); rotate: var(--r); animation: cx-burst 360ms cubic-bezier(.2, 0, 0, 1) both; }
+:root[data-cx='a'] .cx-burst > i.bar { left: -5px; top: -1px; width: 10px; height: 2px; background: var(--cx-block); }
+
+@keyframes cx-sweep { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes cx-roll-in { from { translate: -26px 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+@keyframes cx-pop { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes cx-drop { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes cx-burst { from { translate: 0 0; opacity: 1; scale: 1; } 70% { opacity: 1; } to { translate: var(--dx) var(--dy); opacity: 0; scale: .5; } }
+@keyframes cx-drift-circle { from { translate: 0 0; } to { translate: -14px 6px; } }
+@keyframes cx-drift-bar { from { rotate: -24deg; } to { rotate: -20deg; } }
+
+/* 减少动态效果：全部静止。脚本那边也会让滑块直接就位、不放迸发。加载动画（GeoLoader）不碰，它自己处理。 */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-cx='a'][data-style][data-theme] :not(.geo-loader, .geo-loader *),
+  :root[data-cx='a'][data-style][data-theme] :not(.geo-loader, .geo-loader *)::before,
+  :root[data-cx='a'][data-style][data-theme] :not(.geo-loader, .geo-loader *)::after { animation: none !important; transition: none !important; }
+}
+
+@media (forced-colors: active) {
+  :root[data-cx='a'][data-style][data-theme] .import-button::after { display: none; }
+  :root[data-cx='a'][data-style][data-theme] .tab-strip > .cx-tabslider { display: none; }
+  :root[data-cx='a'][data-style][data-theme] .tab-strip.cx-sliding > .file-tab.selected { border-top-color: CanvasText; border-left-color: CanvasText; }
+}

@@ -1,0 +1,34 @@
+/* 构成主义：正式版自己的改动（constructivist.css 是原型的机械合成，不手改；和原型不一样的地方都写在这里）。
+ * 前缀和原型一样，特异性相同或更高、排在它后面。 */
+
+/* ---- 印张 · 长笔记的节号（第 8 节第 5 题 a） ----
+   长笔记（超过 10 万字或 64 个顶层块）分组排版，每组 content-visibility:auto：
+   组外的节旁配件被裁掉，CSS 计数器和 nth-of-type 也只在组内计数。
+   改为：组的裁剪边界放宽到配件够得着的地方；节号和五种配件轮换按渲染时写在标题上的节序号取（MarkdownReader 的 data-sec）。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper.heavy > div { overflow-clip-margin: 800px; }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec]::before { content: attr(data-sec); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='0']::after { background-image: url(../assets/typo/md-sec-0-l-light.svg), url(../assets/typo/md-sec-0-r-light.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='1']::after { background-image: url(../assets/typo/md-sec-1-l-light.svg), url(../assets/typo/md-sec-1-r-light.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='2']::after { background-image: url(../assets/typo/md-sec-2-l-light.svg), url(../assets/typo/md-sec-2-r-light.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='3']::after { background-image: url(../assets/typo/md-sec-3-l-light.svg), url(../assets/typo/md-sec-3-r-light.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='4']::after { background-image: url(../assets/typo/md-sec-4-l-light.svg), url(../assets/typo/md-sec-4-r-light.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme='dark'] .markdown-paper h2[data-sec-art='0']::after { background-image: url(../assets/typo/md-sec-0-l-dark.svg), url(../assets/typo/md-sec-0-r-dark.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme='dark'] .markdown-paper h2[data-sec-art='1']::after { background-image: url(../assets/typo/md-sec-1-l-dark.svg), url(../assets/typo/md-sec-1-r-dark.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme='dark'] .markdown-paper h2[data-sec-art='2']::after { background-image: url(../assets/typo/md-sec-2-l-dark.svg), url(../assets/typo/md-sec-2-r-dark.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme='dark'] .markdown-paper h2[data-sec-art='3']::after { background-image: url(../assets/typo/md-sec-3-l-dark.svg), url(../assets/typo/md-sec-3-r-dark.svg); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme='dark'] .markdown-paper h2[data-sec-art='4']::after { background-image: url(../assets/typo/md-sec-4-l-dark.svg), url(../assets/typo/md-sec-4-r-dark.svg); }
+
+/* ---- 印张 · PDF 放映时不画页边版（第 6 题；PdfReader 放映时也摘掉了版面，这里兜底） ---- */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .pdf-scroll.presenting .page-slot { border-image-source: none; }
+
+/* ---- 高对比度（Windows 对比主题）：选中块的兜底 ----
+   原型 ae1 / ae2 给侧栏、菜单、设置分类、视图切换的选中块补了 Highlight，但后面 rd 层的「墨块 + 斜纹」写得更晚，
+   又把它盖掉了：对比主题下渐变被去掉，选中项看不出来。这里按同样的选择器、排在最后再写一次。 */
+@media (forced-colors: active) {
+  :root[data-cx='constructivist'][data-cx][data-style][data-theme] :is(.workspace-nav, .tag-nav, .view-switch, .context-menu, .settings-tabs) > .liquid-indicator { background: Highlight; opacity: .35; }
+}
+
+/* ---- 文档库统计行的小字（「份文档」「份收藏」「页 · 打开过的 PDF」「浏览器预览」）：压在机器背景上 ----
+   原型用 --muted，机器转到最深的色块时只有 2.93:1（浅色）/ 3.67:1（深色）。主人定：字加深、不垫底，用主题里已有的 --secondary；
+   对机器九台里每一种填色都 ≥ 5.2:1。字重、字号不变；图标不在内。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .library-summary span { color: var(--secondary); }

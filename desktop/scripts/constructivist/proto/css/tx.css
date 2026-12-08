@@ -1,0 +1,66 @@
+/* 由 scripts/build-tx.mjs 从设计稿 reader-design-typo/typo.css 生成，不要手改。
+ * 改动只有：选择器前缀（只在「印张」档生效）、图的路径、PDF 页边版改成每页一张（印完整页码，见 live-src/tx-leaf.js）。 */
+
+/* ===== light ===== */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme]{--tx-ink:#161412;--tx-red:#c3301b;--tx-pale:#e3e0d9;--tx-line:rgba(22,20,18,0.42);--tx-frame:rgba(22,20,18,0.6)}
+
+/* PDF：每页一张页边版，按页码个位数取。画在页自己的边框图上，所以不受页的 contain:paint 影响。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .pdf-viewport .page-slot{border-image-slice:360 760 0 760;border-image-width:360px 760px 0 760px;border-image-outset:24px 640px 0 640px;border-image-repeat:stretch round;box-shadow:0 0 0 1px var(--tx-frame)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .pdf-viewport .page-slot{border-image-source:var(--tx-leaf-l,linear-gradient(transparent,transparent))}
+
+/* Markdown：纸头、文末各一幅；每个二级标题旁一个真的节号。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-stage{overflow:clip;overflow-clip-margin:30px;padding-bottom:270px}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper{position:relative;box-shadow:0 0 0 1px var(--tx-frame);border-color:transparent;counter-reset:tx-sec}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper::before{content:'';position:absolute;left:-641px;right:-641px;top:-25px;height:120px;pointer-events:none;background:url(/cx/typo/md-head-l-light.svg) left top no-repeat,url(/cx/typo/md-head-r-light.svg) right top no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper::after{content:'';position:absolute;left:-641px;right:-641px;top:calc(100% + 1px);height:300px;pointer-events:none;background:url(/cx/typo/md-foot-l-light.svg) left top no-repeat,url(/cx/typo/md-foot-r-light.svg) right top no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2{counter-increment:tx-sec}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2::before{content:counter(tx-sec);position:absolute;top:-8px;right:calc(100% + var(--tx-pad,57px) - 22px);font:700 370px/.7 Bahnschrift,sans-serif;font-stretch:75%;height:259px;color:var(--tx-pale);clip-path:inset(-20px 22px -20px -700px);pointer-events:none;white-space:nowrap}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2::after{content:'';position:absolute;top:-16px;left:calc(-1 * var(--tx-pad,57px) - 640px);right:calc(-1 * var(--tx-pad,57px) - 640px);height:368px;pointer-events:none;background:no-repeat left top,no-repeat right top}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2:nth-of-type(5n+1)::after{background-image:url(/cx/typo/md-sec-0-l-light.svg),url(/cx/typo/md-sec-0-r-light.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2:nth-of-type(5n+2)::after{background-image:url(/cx/typo/md-sec-1-l-light.svg),url(/cx/typo/md-sec-1-r-light.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2:nth-of-type(5n+3)::after{background-image:url(/cx/typo/md-sec-2-l-light.svg),url(/cx/typo/md-sec-2-r-light.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2:nth-of-type(5n+4)::after{background-image:url(/cx/typo/md-sec-3-l-light.svg),url(/cx/typo/md-sec-3-r-light.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .markdown-paper h2:nth-of-type(5n+5)::after{background-image:url(/cx/typo/md-sec-4-l-light.svg),url(/cx/typo/md-sec-4-r-light.svg)}
+
+/* 标签栏：空着的那一段里放一幅块面构成，靠右；空间不够时从左边被裁掉。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .file-tabs::after{content:'';flex:1 1 0;min-width:0;align-self:stretch;margin:0 0 0 -2px;pointer-events:none;background:url(/cx/typo/tab-light.svg) right 14px top no-repeat}
+/* 工具栏：最后一个工具和搜索框之间一道文武线，跟着空隙伸缩。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .reader-tools::before{content:'';order:1;flex:1 1 0;min-width:0;align-self:stretch;margin:0 -10px 0 0;pointer-events:none;background:url(/cx/typo/rule-start-light.svg) left 14px top no-repeat,url(/cx/typo/rule-end-light.svg) right 32px top no-repeat,url(/cx/typo/rule-mid-light.svg) left 40px top / calc(100% - 192px) 52px no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .reader-tools>.reader-search{order:2;margin-left:0}
+
+/* 助手栏 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .ai-welcome{padding-bottom:48px;background:url(/cx/typo/bracket-open-light.svg) left 10px top 30px no-repeat,url(/cx/typo/bracket-close-light.svg) right 10px bottom 0 no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .ai-welcome .task-pick button{border-radius:0;border:1px solid var(--tx-ink);box-shadow:inset 4px 0 0 var(--tx-ink);padding-left:14px}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] .composer-field::before{content:'';position:absolute;left:-1px;top:-4px;width:72px;height:4px;background:var(--tx-ink);pointer-events:none}
+
+/* ===== dark ===== */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark']{--tx-ink:#eee9df;--tx-red:#e8553d;--tx-pale:#2d2b28;--tx-line:rgba(238,233,223,0.4);--tx-frame:rgba(238,233,223,0.6)}
+
+/* PDF：每页一张页边版，按页码个位数取。画在页自己的边框图上，所以不受页的 contain:paint 影响。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .pdf-viewport .page-slot{border-image-slice:360 760 0 760;border-image-width:360px 760px 0 760px;border-image-outset:24px 640px 0 640px;border-image-repeat:stretch round;box-shadow:0 0 0 1px var(--tx-frame)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .pdf-viewport .page-slot{border-image-source:var(--tx-leaf-d,linear-gradient(transparent,transparent))}
+
+/* Markdown：纸头、文末各一幅；每个二级标题旁一个真的节号。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-stage{overflow:clip;overflow-clip-margin:30px;padding-bottom:270px}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper{position:relative;box-shadow:0 0 0 1px var(--tx-frame);border-color:transparent;counter-reset:tx-sec}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper::before{content:'';position:absolute;left:-641px;right:-641px;top:-25px;height:120px;pointer-events:none;background:url(/cx/typo/md-head-l-dark.svg) left top no-repeat,url(/cx/typo/md-head-r-dark.svg) right top no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper::after{content:'';position:absolute;left:-641px;right:-641px;top:calc(100% + 1px);height:300px;pointer-events:none;background:url(/cx/typo/md-foot-l-dark.svg) left top no-repeat,url(/cx/typo/md-foot-r-dark.svg) right top no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2{counter-increment:tx-sec}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2::before{content:counter(tx-sec);position:absolute;top:-8px;right:calc(100% + var(--tx-pad,57px) - 22px);font:700 370px/.7 Bahnschrift,sans-serif;font-stretch:75%;height:259px;color:var(--tx-pale);clip-path:inset(-20px 22px -20px -700px);pointer-events:none;white-space:nowrap}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2::after{content:'';position:absolute;top:-16px;left:calc(-1 * var(--tx-pad,57px) - 640px);right:calc(-1 * var(--tx-pad,57px) - 640px);height:368px;pointer-events:none;background:no-repeat left top,no-repeat right top}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2:nth-of-type(5n+1)::after{background-image:url(/cx/typo/md-sec-0-l-dark.svg),url(/cx/typo/md-sec-0-r-dark.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2:nth-of-type(5n+2)::after{background-image:url(/cx/typo/md-sec-1-l-dark.svg),url(/cx/typo/md-sec-1-r-dark.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2:nth-of-type(5n+3)::after{background-image:url(/cx/typo/md-sec-2-l-dark.svg),url(/cx/typo/md-sec-2-r-dark.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2:nth-of-type(5n+4)::after{background-image:url(/cx/typo/md-sec-3-l-dark.svg),url(/cx/typo/md-sec-3-r-dark.svg)}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .markdown-paper h2:nth-of-type(5n+5)::after{background-image:url(/cx/typo/md-sec-4-l-dark.svg),url(/cx/typo/md-sec-4-r-dark.svg)}
+
+/* 标签栏：空着的那一段里放一幅块面构成，靠右；空间不够时从左边被裁掉。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .file-tabs::after{content:'';flex:1 1 0;min-width:0;align-self:stretch;margin:0 0 0 -2px;pointer-events:none;background:url(/cx/typo/tab-dark.svg) right 14px top no-repeat}
+/* 工具栏：最后一个工具和搜索框之间一道文武线，跟着空隙伸缩。 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .reader-tools::before{content:'';order:1;flex:1 1 0;min-width:0;align-self:stretch;margin:0 -10px 0 0;pointer-events:none;background:url(/cx/typo/rule-start-dark.svg) left 14px top no-repeat,url(/cx/typo/rule-end-dark.svg) right 32px top no-repeat,url(/cx/typo/rule-mid-dark.svg) left 40px top / calc(100% - 192px) 52px no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .reader-tools>.reader-search{order:2;margin-left:0}
+
+/* 助手栏 */
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .ai-welcome{padding-bottom:48px;background:url(/cx/typo/bracket-open-dark.svg) left 10px top 30px no-repeat,url(/cx/typo/bracket-close-dark.svg) right 10px bottom 0 no-repeat}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .ai-welcome .task-pick button{border-radius:0;border:1px solid var(--tx-ink);box-shadow:inset 4px 0 0 var(--tx-ink);padding-left:14px}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] .composer-field::before{content:'';position:absolute;left:-1px;top:-4px;width:72px;height:4px;background:var(--tx-ink);pointer-events:none}

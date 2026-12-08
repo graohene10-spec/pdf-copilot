@@ -37,6 +37,8 @@ import { startAutoCheck, stopAutoCheck } from './ui/updater'
 import { registerCustomFonts } from './ui/custom-fonts'
 import { covers, loadCovers, setCover, imageCover, pageCover, type Cover } from './library/covers'
 import { referenceCacheKey } from './reader/reference-cache'
+import { starBurst } from './ui/constructivist'
+import { backdropScene } from './background/visibility'
 const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue'))
 const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue'))
 const AiPane = defineAsyncComponent(() => import('./components/AiPane.vue'))
@@ -53,6 +55,7 @@ const SplitPicker = defineAsyncComponent(() => import('./components/SplitPicker.
 const UpdateCard = defineAsyncComponent(() => import('./components/UpdateCard.vue'))
 const ContextMenu = defineAsyncComponent(() => import('./components/ContextMenu.vue'))
 const ManifoldDoodle = defineAsyncComponent(() => import('./components/ManifoldDoodle.vue'))
+const MachineBackground = defineAsyncComponent(() => import('./components/MachineBackground.vue'))
 const TranslatePane = defineAsyncComponent(() => import('./components/TranslatePane.vue'))
 const LearningBoard = defineAsyncComponent(() => import('./components/LearningBoard.vue'))
 const { preferences, effectiveAppearance, load: loadPreferences, save: savePreferences } = useSettings()
@@ -1911,8 +1914,9 @@ async function askCaptureQuick(question: string) {
 }
 function selectionChanged() { if (window.getSelection()?.isCollapsed) selectionAction.value = undefined }
 function dismissSelectionAction() { selectionAction.value = undefined }
-async function toggleStar(doc: Doc) {
-  try { updateLocal(await library.update(sourceId(doc.id), { starred: !doc.starred })) }
+// star：卡片上的星星按钮。构成主义下收藏写入成功后，在它周围迸出几块小方块（M8）。
+async function toggleStar(doc: Doc, star?: EventTarget | null) {
+  try { const updated = await library.update(sourceId(doc.id), { starred: !doc.starred }); updateLocal(updated); if (updated.starred && star instanceof Element) starBurst(star) }
   catch (error) { notify(reason(error)) }
 }
 function readingProgress(id: string, value: { page: number; pageCount: number; progress: number }) {
@@ -1997,11 +2001,10 @@ async function removeDocument(quiet = false, target = removeTarget.value) {
 }
 let appliedBackground: string | undefined
 let glassContrast: ReturnType<typeof installGlassContrast> | undefined
-// 铅笔草稿与暖色极简的底板上那个自转的流形 / 训练中的神经网络：文档库默认显示，阅读时默认不显示（设置里可改）。液态玻璃不画。
-const manifoldVisible = computed(() => {
-  const appearance = effectiveAppearance.value
-  return (appearance.style === 'sketch' || appearance.style === 'warm') && appearance.manifold.show && (!active.value || appearance.manifold.reader)
-})
+// 铅笔草稿与暖色极简的底板上那个自转的流形 / 训练中的神经网络；构成主义是「机器造机器」，两者互斥。
+// 文档库默认显示，阅读时默认不显示，都听设置里「背景动画」「阅读时也显示」（background/visibility.ts）。液态玻璃不画。
+const manifoldVisible = computed(() => backdropScene(effectiveAppearance.value, Boolean(active.value)) === 'manifold')
+const machineVisible = computed(() => backdropScene(effectiveAppearance.value, Boolean(active.value)) === 'machine')
 function applyTheme() {
   const appearance = effectiveAppearance.value
   const selected = appearance.theme
@@ -2011,8 +2014,12 @@ function applyTheme() {
   // 暖色极简与铅笔草稿不用玻璃：按实色材质处理，玻璃运行时（折射、字色采样、镜面环）随之停下。
   const glass = isGlassStyle(appearance.style)
   // 新液态玻璃沿用液态玻璃的全部样式与运行时，只多一个材质标记。
-  const style = glass ? 'glass' : appearance.style
+  // 构成主义叠在暖色极简上（主人批过的样子就是这样）：data-style 写 warm，另挂 data-cx；别的风格摘掉 data-cx。
+  const constructivist = appearance.style === 'constructivist'
+  const style = glass ? 'glass' : constructivist ? 'warm' : appearance.style
   if (root.dataset.style !== style) root.dataset.style = style
+  if (constructivist) { if (root.dataset.cx !== 'constructivist') root.dataset.cx = 'constructivist' }
+  else if ('cx' in root.dataset) delete root.dataset.cx
   root.dataset.material = appearance.style === 'crystal' ? 'crystal' : 'classic'
   root.dataset.glass = !glass || appearance.glassTransparency === 0 ? 'solid' : 'custom'
   root.style.setProperty('--glass-transparency', String(appearance.glassTransparency / 100))
@@ -2386,8 +2393,8 @@ onMounted(async () => {
   window.addEventListener('resize', captureViewportChanged)
   systemTheme.addEventListener('change', applyTheme)
   try { await loadPreferences() } catch (error) { notify(`设置加载失败：${reason(error)}`) }
-  // 打开应用时先只看到流形底板，文档库收着；点「文档库」再展开。
-  if (!active.value && manifoldVisible.value) libraryShown.value = false
+  // 打开应用时先只看到底板（流形或机器），文档库收着；点「文档库」再展开。
+  if (!active.value && (manifoldVisible.value || machineVisible.value)) libraryShown.value = false
   await loadLibraryOrder()
   await loadGroups()
   void loadCovers()
@@ -2421,6 +2428,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
   <div class="app-shell" :class="{ 'sidebar-collapsed': !sidebarOpen, 'has-reader': active, 'chrome-collapsed': chromeCollapsed }">
     <i v-if="markBand" class="mark-band" :style="{ left: `${markBand.left}px`, top: `${markBand.top}px`, width: `${markBand.width}px`, height: `${markBand.height}px` }"></i>
     <ManifoldDoodle v-if="manifoldVisible" :shapes="effectiveAppearance.manifold.shapes" :covered="sceneCovered" />
+    <MachineBackground v-if="machineVisible" :covered="sceneCovered" />
     <Transition name="chrome-tag"><button v-if="chromeCollapsed" class="chrome-tag" data-tip="展开顶栏与侧栏" :data-tip-key="tipKey('chrome')" aria-label="展开顶栏与侧栏" @click="expandChrome"><AppIcon name="chevron-right" :size="14" /></button></Transition>
     <Transition name="sidebar" @before-enter="paneResizeStart($event, true)" @before-leave="paneResizeStart($event, false)" @after-enter="paneResizeEnd" @after-leave="paneResizeEnd" @enter-cancelled="paneResizeEnd($event, true)" @leave-cancelled="paneResizeEnd($event, true)">
     <aside ref="sidebarEl" class="app-sidebar" v-if="sidebarOpen" tabindex="-1" data-glass-interactive="panel" @pointerdown="sidePointerDown" @keydown="sideKeydown">
@@ -2495,7 +2503,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         <div v-else ref="collection" class="document-collection" :class="[display, { arrangeable: canArrange }]" :aria-description="canArrange ? '拖动卡片或按 Alt+方向键调整位置' : undefined">
           <article v-for="doc in visibleDocuments" :key="doc.id" class="document-card" :class="[doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === doc.id, picked: picked.has(doc.id), grouped: groupMarks.has(doc.id), 'group-start': groupMarks.get(doc.id)?.start, 'group-end': groupMarks.get(doc.id)?.end }]" :data-reorder-id="doc.id" tabindex="0" role="button" :aria-label="`打开 ${doc.name}`" :aria-selected="picked.size ? picked.has(doc.id) : undefined" @click="cardClick($event, doc)" @keydown.enter.self="openDocument(doc)" @keydown.space.self.prevent="openDocument(doc)" @keydown.f2.self.prevent="startRename(doc)" @keydown="reorderLibrary.keydown($event, doc.id)" @pointerdown="reorderLibrary.pointerdown($event, doc.id)">
             <i v-if="groupMarks.has(doc.id)" class="group-thread" aria-hidden="true"></i><span v-if="groupMarks.get(doc.id)?.start" class="group-chip">{{ groupMarks.get(doc.id)!.name }}</span>
-            <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(doc.id)) }"><img v-if="covers.has(sourceId(doc.id))" class="cover-image" :class="covers.get(sourceId(doc.id))!.kind" :src="covers.get(sourceId(doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="doc.kind === 'pdf' ? 'file' : 'markdown'" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': doc.starred }" @click.stop="toggleStar(doc)" :data-tip="doc.starred ? '取消收藏' : '收藏文档'" :aria-label="doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
+            <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(doc.id)) }"><img v-if="covers.has(sourceId(doc.id))" class="cover-image" :class="covers.get(sourceId(doc.id))!.kind" :src="covers.get(sourceId(doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="doc.kind === 'pdf' ? 'file' : 'markdown'" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': doc.starred }" @click.stop="toggleStar(doc, $event.currentTarget)" :data-tip="doc.starred ? '取消收藏' : '收藏文档'" :aria-label="doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
             <div class="document-card-body"><div class="document-card-title"><input v-if="renamingDoc === doc.id" v-model="renameText" class="card-rename" maxlength="120" aria-label="文件名" spellcheck="false" @vue:mounted="({ el }: any) => grabRename(el)" @click.stop @dblclick.stop @pointerdown.stop @keydown.stop @keydown.enter.prevent="commitRename" @keydown.esc.prevent="renamingDoc = ''" @blur="commitRename" /><h3 v-else :data-tip="doc.name">{{ doc.name.replace(/\.(pdf|md|markdown)$/i, '') }}</h3><span class="format-pill">{{ doc.kind === 'pdf' ? 'PDF' : 'MD' }}</span></div><p class="document-meta">{{ size(doc.size) }}<span>·</span>{{ doc.lastOpenedAt ? `阅读于 ${date(doc.lastOpenedAt)}` : `加入于 ${date(doc.addedAt)}` }}</p><div class="document-tags"><span v-for="tag in doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="doc.tags.length > 3">+{{ doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(doc)}%` }"></i></div><span>{{ doc.progress ? `${progressPercent(doc)}%` : '未读' }}</span></div><div v-if="bookProgress(doc.id)" class="document-progress learning"><div><i :style="{ width: `${bookProgress(doc.id)!.passed / bookProgress(doc.id)!.total * 100}%` }"></i></div><span>学习 {{ bookProgress(doc.id)!.passed }}/{{ bookProgress(doc.id)!.total }}</span></div></div>
             <button class="card-remove icon-button" @click.stop="removeTarget = doc" data-tip="从文档库移除" aria-label="从文档库移除"><AppIcon name="trash" :size="15" /></button>
             <span v-if="picked.has(doc.id)" class="card-pick" aria-hidden="true"><AppIcon name="check" :size="13" /></span>

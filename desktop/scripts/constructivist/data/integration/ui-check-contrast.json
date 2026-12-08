@@ -1,0 +1,150 @@
+{
+ "passed": 4,
+ "failed": 0,
+ "blocked": 0,
+ "errors": [],
+ "results": [
+  {
+   "name": "对比度（light）：令牌的字色对纸、桌面、色块都 ≥ 4.5",
+   "ok": true,
+   "detail": "正文 --ink / 纸 --surface 18.06；正文 --ink / 桌面 --canvas 16；次要字 --secondary / 纸 11.47；淡字 --muted / 纸 6.42；淡字 --muted / 桌面 5.69；选中块上的字 --cx-block-ink / --cx-block 18.06；主按钮字 / 朱红 --cx-red 5.59；朱红字 / 纸 5.49"
+  },
+  {
+   "name": "对比度（light）：文档库标题、统计行、说明压在机器背景上，最深的一帧也 ≥ 4.5",
+   "ok": true,
+   "detail": {
+    "samples": 41,
+    "lowest": 5.24,
+    "worst": {
+     ".library-heading h1#0「文档库」": {
+      "key": ".library-heading h1#0「文档库」",
+      "ratio": 8.29,
+      "median": 8.29,
+      "min": 8.27,
+      "at": 20
+     },
+     ".library-summary > div#0「8」": {
+      "key": ".library-summary > div#0「8」",
+      "ratio": 9.49,
+      "median": 11.32,
+      "min": 9.49,
+      "at": 0
+     },
+     ".library-summary > div#0「份文档」": {
+      "key": ".library-summary > div#0「份文档」",
+      "ratio": 6.04,
+      "median": 9.05,
+      "min": 6.04,
+      "at": 13
+     },
+     ".library-summary > div#1「0」": {
+      "key": ".library-summary > div#1「0」",
+      "ratio": 8.3,
+      "median": 8.3,
+      "min": 8.3,
+      "at": 13
+     },
+     ".library-summary > div#1「份收藏」": {
+      "key": ".library-summary > div#1「份收藏」",
+      "ratio": 5.24,
+      "median": 5.24,
+      "min": 5.22,
+      "at": 13
+     },
+     ".library-summary > div#2「0」": {
+      "key": ".library-summary > div#2「0」",
+      "ratio": 9.51,
+      "median": 10.67,
+      "min": 9.51,
+      "at": 15
+     },
+     ".library-summary > div#2「页 · 打开过的」": {
+      "key": ".library-summary > div#2「页 · 打开过的」",
+      "ratio": 5.24,
+      "median": 5.24,
+      "min": 5.24,
+      "at": 13
+     },
+     ".summary-note#0「浏览器预览」": {
+      "key": ".summary-note#0「浏览器预览」",
+      "ratio": 6.03,
+      "median": 6.03,
+      "min": 6.03,
+      "at": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "对比度（dark）：令牌的字色对纸、桌面、色块都 ≥ 4.5",
+   "ok": true,
+   "detail": "正文 --ink / 纸 --surface 13.74；正文 --ink / 桌面 --canvas 14.95；次要字 --secondary / 纸 9.4；淡字 --muted / 纸 5.95；淡字 --muted / 桌面 6.47；选中块上的字 --cx-block-ink / --cx-block 14.95；主按钮字 / 朱红 --cx-red 4.99；朱红字 / 纸 4.59"
+  },
+  {
+   "name": "对比度（dark）：文档库标题、统计行、说明压在机器背景上，最深的一帧也 ≥ 4.5",
+   "ok": true,
+   "detail": {
+    "samples": 41,
+    "lowest": 5.8,
+    "worst": {
+     ".library-heading h1#0「文档库」": {
+      "key": ".library-heading h1#0「文档库」",
+      "ratio": 8.48,
+      "median": 14.95,
+      "min": 8.48,
+      "at": 19
+     },
+     ".library-summary > div#0「8」": {
+      "key": ".library-summary > div#0「8」",
+      "ratio": 8.48,
+      "median": 8.48,
+      "min": 8.48,
+      "at": 19
+     },
+     ".library-summary > div#0「份文档」": {
+      "key": ".library-summary > div#0「份文档」",
+      "ratio": 5.8,
+      "median": 10.22,
+      "min": 5.8,
+      "at": 7
+     },
+     ".library-summary > div#1「0」": {
+      "key": ".library-summary > div#1「0」",
+      "ratio": 8.51,
+      "median": 8.51,
+      "min": 8.51,
+      "at": 23
+     },
+     ".library-summary > div#1「份收藏」": {
+      "key": ".library-summary > div#1「份收藏」",
+      "ratio": 5.81,
+      "median": 9.24,
+      "min": 5.81,
+      "at": 26
+     },
+     ".library-summary > div#2「0」": {
+      "key": ".library-summary > div#2「0」",
+      "ratio": 8.48,
+      "median": 8.48,
+      "min": 8.48,
+      "at": 18
+     },
+     ".library-summary > div#2「页 · 打开过的」": {
+      "key": ".library-summary > div#2「页 · 打开过的」",
+      "ratio": 5.8,
+      "median": 10.22,
+      "min": 5.8,
+      "at": 18
+     },
+     ".summary-note#0「浏览器预览」": {
+      "key": ".summary-note#0「浏览器预览」",
+      "ratio": 5.83,
+      "median": 9.37,
+      "min": 5.83,
+      "at": 20
+     }
+    }
+   }
+  }
+ ]
+}

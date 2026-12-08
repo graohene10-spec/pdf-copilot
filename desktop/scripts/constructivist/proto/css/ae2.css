@@ -1,0 +1,38 @@
+/* ======================================================================
+ * AE-2 · 在 AE-1 上再借三处（稍强）
+ * 叠在 a.css + ae1.css 之后。比 AE-1 多：
+ *   4. 侧栏选中项：墨黑块的左端斜切，A 的那道朱红竖条变成一道平行的朱红斜条；
+ *      右端仍贴着侧栏的墨线（拇指索引不变）。
+ *   5. 目录当前项：同一个斜切的左端 + 朱红斜条，灰底照 A。
+ *   6. 封面：下沿斜切（右高左低，E 的做法），里面仍是 A 的 Proun 小构图。
+ * 菜单、设置、其他按钮、列表仍是 A 的直角。标题不倾斜（理由见 proposal.md）。
+ *
+ * 焦点环：目录项会获得焦点，斜边只用背景渐变画；侧栏的选中块是一个不会获得焦点的
+ * 指示层，背景渐变即可；封面用 clip-path，但封面本身不获得焦点（焦点在整张卡片上），
+ * 封面里的收藏按钮在右上角，离斜边很远。
+ * ====================================================================== */
+
+:root[data-cx='a'][data-style][data-theme] {
+  /* ---- 4. 侧栏选中：左端 15° 斜切；朱红 4px 斜条 + 墨黑块 ---- */
+  & :is(.workspace-nav, .tag-nav) > .liquid-indicator { box-shadow: none;
+    background: linear-gradient(105deg, transparent 9.6px, var(--cx-red) 10px, var(--cx-red) 14px, var(--cx-block) 14.4px); }
+  & :is(.workspace-nav, .tag-nav) > button { padding-left: 17px; }
+
+  /* ---- 5. 目录当前项：斜切锚在左下角，行高变了（标题折行）斜度也不变 ---- */
+  & .document-outline button { padding-left: calc(16px + var(--depth, 0) * 14px); }
+  & .document-outline button.current { box-shadow: none;
+    background:
+      linear-gradient(105deg, transparent calc(100% - 23.2px), var(--cx-red) calc(100% - 23px), var(--cx-red) calc(100% - 19.4px), var(--surface-3) calc(100% - 19.2px)) left top / 24px 100% no-repeat,
+      linear-gradient(var(--surface-3), var(--surface-3)) 24px 0 / calc(100% - 24px) 100% no-repeat; }
+
+  /* ---- 6. 封面下沿斜切：右边比左边高 26px ---- */
+  & .document-cover:not(.has-image) { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 26px), 0 100%); box-shadow: none; }
+}
+
+@media (forced-colors: active) {
+  :root[data-cx='a'][data-style][data-theme] {
+    & .document-outline button.current { border-left: 3px solid Highlight; }
+    /* ae2 的选中块规则写在 ae1 的高对比度兜底之后，会把它盖掉，所以这里再写一次。 */
+    & :is(.workspace-nav, .tag-nav) > .liquid-indicator { background: Highlight; opacity: .35; }
+  }
+}

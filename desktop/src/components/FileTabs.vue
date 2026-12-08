@@ -2,6 +2,7 @@
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { vLiquidSelection } from '../ui/liquid-selection'
+import { isConstructivist, attachTabSlider } from '../ui/constructivist'
 const props = defineProps<{ tabs: { id: string; name: string; kind: string; phase: string }[]; activeId?: string; group?: string[]; visible?: string[]; libraryOpen?: boolean }>()
 const emit = defineEmits<{
   select: [id: string]; close: [id: string]; library: []
@@ -34,6 +35,8 @@ function measureFrame() {
   frame.value = { left: left - 2, width: right - left + 4 }
 }
 watch(() => [props.tabs.map(tab => tab.id).join(), (props.group || []).join()], () => { void nextTick(measureFrame); setTimeout(measureFrame, 420) })
+// 构成主义：当前标签的斜切块在标签之间滑动（M5），只在这个风格下挂
+watch([isConstructivist, strip], ([on], _, onCleanup) => { const element = stripElement(); if (on && element) onCleanup(attachTabSlider(element)) }, { flush: 'post' })
 let resizeObserver: ResizeObserver | undefined
 onMounted(() => { measureFrame(); resizeObserver = new ResizeObserver(measureFrame); const element = stripElement(); if (element) resizeObserver.observe(element) })
 

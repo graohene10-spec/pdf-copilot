@@ -7,6 +7,9 @@ import './styles/liquid-glass.css';
 import './styles/select.css';
 import './styles/themes.css';
 import './styles/refine.css';
+// 构成主义：全部挂在 [data-cx='constructivist'] 下，对其他风格没有作用。
+import './styles/constructivist.css';
+import './styles/constructivist-app.css';
 import { installLiquidGlass } from './ui/liquid-glass';
 import { installTooltips } from './ui/tooltip';
 import { installRefraction } from './ui/refraction';

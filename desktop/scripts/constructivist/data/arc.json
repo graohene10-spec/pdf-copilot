@@ -1,0 +1,41 @@
+[
+  {
+    "scene": "dna",
+    "doodle": {
+      "display": "none",
+      "w": 0
+    },
+    "errors": 0,
+    "first": []
+  },
+  {
+    "scene": "cayley",
+    "doodle": {
+      "display": "none",
+      "w": 0
+    },
+    "errors": 1603,
+    "first": [
+      {
+        "type": "console",
+        "text": "IndexSizeError: Failed to execute 'arc' on 'OffscreenCanvasRenderingContext2D': The radius provided (-1.22933) is negative.\n    at Yy (http://127.0.0.1:1949/assets/index-CbOPfgr2.js:19:20249)\n    at http://127.0.0.1:1949/assets/index-CbOPfg",
+        "url": "ManifoldDoodle-DeM9jACo.js"
+      },
+      {
+        "type": "console",
+        "text": "IndexSizeError: Failed to execute 'arc' on 'OffscreenCanvasRenderingContext2D': The radius provided (-1.22933) is negative.\n    at Yy (http://127.0.0.1:1949/assets/index-CbOPfgr2.js:19:20249)\n    at http://127.0.0.1:1949/assets/index-CbOPfg",
+        "url": "ManifoldDoodle-DeM9jACo.js"
+      },
+      {
+        "type": "console",
+        "text": "IndexSizeError: Failed to execute 'arc' on 'OffscreenCanvasRenderingContext2D': The radius provided (-1.22933) is negative.\n    at Yy (http://127.0.0.1:1949/assets/index-CbOPfgr2.js:19:20249)\n    at http://127.0.0.1:1949/assets/index-CbOPfg",
+        "url": "ManifoldDoodle-DeM9jACo.js"
+      },
+      {
+        "type": "console",
+        "text": "IndexSizeError: Failed to execute 'arc' on 'OffscreenCanvasRenderingContext2D': The radius provided (-1.22933) is negative.\n    at Yy (http://127.0.0.1:1949/assets/index-CbOPfgr2.js:19:20249)\n    at http://127.0.0.1:1949/assets/index-CbOPfg",
+        "url": "ManifoldDoodle-DeM9jACo.js"
+      }
+    ]
+  }
+]

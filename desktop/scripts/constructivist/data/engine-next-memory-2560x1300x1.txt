@@ -1,0 +1,2 @@
+empty page 2560×1300@1: {"tile":7.67,"canvas":0,"total":7.67} MiB
+2560×1300@1 (k 10): 204 samples over 4 level boundaries; GPU memory (tiles 4.17 + canvases) median 44.6 / p90 55.0 / peak 67.1 MiB (τ 114.4: 6 bands, 41 canvases); engine canvases median 40.4 / peak 72.1 MiB

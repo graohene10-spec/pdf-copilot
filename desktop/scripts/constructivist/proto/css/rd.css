@@ -1,0 +1,70 @@
+/* ======================================================================
+ * 第七轮：阅读视图换成「印张」（见 tx.css）。这一层只剩色块的结构词汇（第五轮定的，主人要保留）。
+ * 只在 <html data-cxr="tx">（印张）时生效；data-cxr="0"（原）时这一层和 tx.css 都不生效。
+ * 第五、六轮的 R-1 / R-2 阅读视图装饰（书桌构图、顶上两行的构图、书页框、助手栏的图、工具条粗线和分组竖线、
+ * 红色进度条、阅读位置、记忆格子、编号建议）都去掉了，存档在 rd-r6.css（不加载）。
+ *
+ * 色块的结构词汇（同一套用在所有色块上，读起来是一个系统，而不是零散的装饰）：
+ *   V1 朱红竖条   ：「在这里 / 打开着」的记号，贴在色块的起始边
+ *   V2 斜纹尾     ：色块末端一截斜纹，表示「这是一块标签 / 选中块」
+ *   V3 错位墨影   ：右下错开 3px 的墨色平面，表示「按下去了、开着」
+ *   V5 分色       ：一块里分两色（墨 + 朱红、朱红 + 墨边）
+ * 用法：
+ *   列表里的选中项（侧栏、菜单、设置分类）= 墨块 + V1 斜条 + V2 斜纹尾
+ *   开关打开（阅读助手、文档上下文、目录、视图切换）= 纸底 + 墨框 + V1 + V3，不再整块涂黑
+ *   标签（Markdown、数量、封面类型）= 墨块或朱红块 + V2 / V5
+ *   主操作（发送）= 朱红块 + 墨边（V5）
+ * ====================================================================== */
+
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme] {
+  --cx-hatch-ink: repeating-linear-gradient(-55deg, color-mix(in srgb, var(--cx-block-ink) 78%, transparent) 0 1.2px, transparent 1.2px 4px);
+
+  /* ---------- 开关打开：纸底 + 墨框 + 朱红竖条 + 错位墨影 ---------- */
+  & .topbar-actions .ai-toggle.active,
+  & .context-switch.on {
+    background: var(--surface); color: var(--ink); border: 1.5px solid var(--cx-rule);
+    box-shadow: inset 4px 0 0 var(--cx-red), 3px 3px 0 var(--cx-rule);
+  }
+  /* 左内边距开、关两种状态一样，切换时按钮不挪位置 */
+  & .topbar-actions .ai-toggle { padding-left: 14px; }
+  & .context-switch { padding-left: 10px; }
+  & .quiet-button.active { background: var(--surface) !important; color: var(--ink) !important;
+    box-shadow: inset 0 0 0 1.5px var(--cx-rule), inset 5px 0 0 var(--cx-red), 3px 3px 0 var(--cx-rule); }
+  & .view-switch > .liquid-indicator { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--cx-rule), inset 0 -4px 0 var(--cx-red); }
+  & .view-switch button.selected { color: var(--ink); }
+
+  /* ---------- 列表里的选中项：墨块 + 朱红斜条 + 末端斜纹 ---------- */
+  & :is(.workspace-nav, .tag-nav) > .liquid-indicator {
+    background: var(--cx-hatch-ink) right top / 9px 100% no-repeat,
+      linear-gradient(105deg, transparent 9.6px, var(--cx-red) 10px, var(--cx-red) 14px, var(--cx-block) 14.4px); }
+  & :is(.context-menu, .settings-tabs) > .liquid-indicator {
+    background: var(--cx-hatch-ink) right top / 9px 100% no-repeat, var(--cx-block); }
+
+  /* ---------- 标签 ---------- */
+  & .reader-format-label { background: var(--cx-hatch-ink) right top / 10px 100% no-repeat, var(--cx-block); padding-right: 17px; }
+  & .heading-count { background: linear-gradient(90deg, var(--cx-red) calc(100% - 5px), var(--cx-rule) 0); padding-right: 14px; }
+  & .document-cover:not(.has-image) .document-type-icon { box-shadow: inset 0 3px 0 var(--cx-red); }
+
+  /* ---------- 主操作：朱红块 + 墨边 ---------- */
+  & :is(.import-button, .send-button, .settings-save, .settings-footer .primary, .primary-button) { box-shadow: inset 5px 0 0 var(--cx-rule); }
+  /* 对话里自己问的那句：墨块 + 朱红竖条 + 末端斜纹（同列表选中项） */
+  & .user-question { background: var(--cx-hatch-ink) right top / 9px 100% no-repeat, var(--cx-block); box-shadow: inset 4px 0 0 var(--cx-red); padding-right: 24px; }
+}
+:root[data-cx='a'][data-cxr='tx'][data-style][data-theme='dark'] {
+  & .user-question { background: repeating-linear-gradient(-55deg, rgb(238 233 223 / .4) 0 1.2px, transparent 1.2px 4px) right top / 9px 100% no-repeat, #2f2c28; }
+}
+
+/* 背景循环：应用自带的底纹层（.app-shell::before，z-index 0）会盖在循环上，这个主题里不要它 */
+:root[data-cx='a'] .app-shell::before { display: none; }
+
+/* 原型自己的两个开关（不属于主题）：阅读视图「原 | 印张」、背景循环 */
+:is(#cx-strength, #cx-bg) { position: fixed; left: 14px; z-index: 9000; display: flex; align-items: stretch; font: 600 11px/1 Bahnschrift, 'Microsoft YaHei UI', sans-serif; letter-spacing: .04em;
+  border: 1px solid #161412; background: #fefdfa; box-shadow: 2px 2px 0 #c3301b; }
+#cx-strength { bottom: 64px; }
+#cx-bg { bottom: 96px; }
+:is(#cx-strength, #cx-bg) > span { padding: 5px 6px 5px 8px; color: #6b655c; }
+:is(#cx-strength, #cx-bg) button { all: unset; cursor: pointer; padding: 5px 8px; color: #161412; }
+:is(#cx-strength, #cx-bg) > * + * { border-left: 1px solid rgb(22 20 18 / .35); }
+:is(#cx-strength, #cx-bg) button[aria-checked='true'] { font-weight: 800; box-shadow: inset 0 -3px 0 #c3301b; }
+:is(#cx-strength, #cx-bg) button:disabled { cursor: default; color: #a39d93; }
+:is(#cx-strength, #cx-bg) button:focus-visible { outline: 2px solid #c3301b; outline-offset: 1px; }

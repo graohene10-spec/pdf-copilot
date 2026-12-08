@@ -1,0 +1,15 @@
+{
+ "base": {
+  "raw": 20616951,
+  "gzip": 13752288
+ },
+ "after": {
+  "raw": 20830546,
+  "gzip": 13797453
+ },
+ "delta": {
+  "raw": 213595,
+  "gzip": 45165
+ },
+ "note": "Vite 构建产物（不含 public/vendor）；基线 12fef14"
+}

@@ -1,0 +1,673 @@
+{
+ "passed": 59,
+ "failed": 0,
+ "blocked": 0,
+ "errors": [],
+ "results": [
+  {
+   "name": "设置：第 5 张卡是构成主义，排在最后",
+   "ok": true,
+   "detail": [
+    "液态玻璃风格",
+    "新液态玻璃风格",
+    "暖色极简风格",
+    "铅笔草稿风格",
+    "构成主义风格"
+   ]
+  },
+  {
+   "name": "设置：5 张一排，提示语「网格、色块与粗黑体」",
+   "ok": true,
+   "detail": {
+    "columns": 5,
+    "rows": 1,
+    "hint": "网格、色块与粗黑体"
+   }
+  },
+  {
+   "name": "设置：当前是液态玻璃时，构成主义的缩略图也照样画（新闻纸、朱红圆、墨黑斜杠）",
+   "ok": true,
+   "detail": {
+    "bg": "rgb(239, 235, 227)",
+    "circle": "rgb(195, 48, 27)",
+    "bar": "rgb(22, 20, 18)"
+   }
+  },
+  {
+   "name": "设置：构成主义下有「背景动画」「阅读时也显示」，没有流形的画面列表",
+   "ok": true,
+   "detail": {
+    "show": 1,
+    "reader": 1,
+    "scenes": 0
+   }
+  },
+  {
+   "name": "设置：选中保存后根上 data-style=warm、data-cx=constructivist",
+   "ok": true,
+   "detail": {
+    "style": "warm",
+    "cx": "constructivist",
+    "theme": "light"
+   }
+  },
+  {
+   "name": "设置：重新载入后仍是构成主义",
+   "ok": true,
+   "detail": {
+    "style": "warm",
+    "cx": "constructivist",
+    "theme": "light"
+   }
+  },
+  {
+   "name": "设置：换到暖色极简，data-style=warm、data-cx 摘掉",
+   "ok": true,
+   "detail": {
+    "style": "warm",
+    "cx": null,
+    "theme": "light"
+   }
+  },
+  {
+   "name": "设置：换到构成主义，data-style=warm、data-cx 挂上",
+   "ok": true,
+   "detail": {
+    "style": "warm",
+    "cx": "constructivist",
+    "theme": "light"
+   }
+  },
+  {
+   "name": "设置：换到铅笔草稿，data-style=sketch、data-cx 摘掉",
+   "ok": true,
+   "detail": {
+    "style": "sketch",
+    "cx": null,
+    "theme": "light"
+   }
+  },
+  {
+   "name": "设置：换到液态玻璃，data-style=glass、data-cx 摘掉",
+   "ok": true,
+   "detail": {
+    "style": "glass",
+    "cx": null,
+    "theme": "light"
+   }
+  },
+  {
+   "name": "设置：换到构成主义，data-style=warm、data-cx 挂上",
+   "ok": true,
+   "detail": {
+    "style": "warm",
+    "cx": "constructivist",
+    "theme": "light"
+   }
+  },
+  {
+   "name": "设置：深色下构成主义缩略图是深色的样子",
+   "ok": true,
+   "detail": {
+    "bg": "rgb(23, 22, 20)",
+    "circle": "rgb(232, 85, 61)",
+    "bar": "rgb(238, 233, 223)"
+   }
+  },
+  {
+   "name": "背景（全新设置）：文档库挂上机器，旧背景不挂",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 29,
+    "running": 40,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：启动时文档库收起、先露出机器（第 3 题，同另外两种有背景的风格）",
+   "ok": true,
+   "detail": {
+    "cards": 0,
+    "mounted": true,
+    "canvases": 24,
+    "running": 31,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：展开文档库时机器照旧",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "背景：打开文档就摘掉",
+   "ok": true,
+   "detail": {
+    "mounted": false,
+    "canvases": 0,
+    "running": 0,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：开「阅读时也显示」，阅读时也挂上",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 24,
+    "running": 31,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：关掉「阅读时也显示」又摘掉",
+   "ok": true,
+   "detail": {
+    "mounted": false,
+    "canvases": 0,
+    "running": 0,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：回到文档库又挂上",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 29,
+    "running": 40,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：换深浅色时机器跟着重新着色（同一块画布当场重画）",
+   "ok": true,
+   "detail": {
+    "before": {
+     "sum": 8360306,
+     "root": "rgb(242, 239, 232)"
+    },
+    "after": {
+     "sum": 3096372,
+     "root": "rgb(23, 22, 20)"
+    }
+   }
+  },
+  {
+   "name": "背景：管理对话整页盖住时暂停（在跑的动画 0）",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 23,
+    "running": 0,
+    "paused": 30,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：关掉管理对话接着走",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 27,
+    "running": 38,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景（第 2 题 a）：关掉「背景动画」就不挂机器",
+   "ok": true,
+   "detail": {
+    "mounted": false,
+    "canvases": 0,
+    "running": 0,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景：以前关过「背景动画」的老设置换到构成主义，不挂机器（要自己打开）",
+   "ok": true,
+   "detail": {
+    "mounted": false,
+    "canvases": 0,
+    "running": 0,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "背景（light，2560 宽）：挂上并在走，控制台没有报错",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 33,
+    "running": 52,
+    "paused": 0,
+    "still": false,
+    "old": false,
+    "errors": []
+   }
+  },
+  {
+   "name": "背景（dark，2560 宽）：挂上并在走，控制台没有报错",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 33,
+    "running": 52,
+    "paused": 0,
+    "still": false,
+    "old": false,
+    "errors": []
+   }
+  },
+  {
+   "name": "减少动态效果：机器静止一帧（不在走）",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 26,
+    "running": 0,
+    "paused": 37,
+    "still": true,
+    "old": false
+   }
+  },
+  {
+   "name": "减少动态效果：运行中关掉，重新挂上并走起来",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 30,
+    "running": 41,
+    "paused": 0,
+    "still": false,
+    "old": false
+   }
+  },
+  {
+   "name": "减少动态效果：运行中打开，又静止",
+   "ok": true,
+   "detail": {
+    "mounted": true,
+    "canvases": 26,
+    "running": 0,
+    "paused": 37,
+    "still": true,
+    "old": false
+   }
+  },
+  {
+   "name": "减少动态效果：收藏不迸发",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "印张 PDF（light）：可见的页都挂着按页码生成的版面",
+   "ok": true,
+   "detail": "36:+ 37:+"
+  },
+  {
+   "name": "印张 PDF（light）：双页时数字在外侧、不画内侧",
+   "ok": true,
+   "detail": "37:end 38:start"
+  },
+  {
+   "name": "印张 PDF（light）：放映时不画页边版（第 6 题）",
+   "ok": true,
+   "detail": [
+    {
+     "n": "1",
+     "vars": false,
+     "source": "none"
+    },
+    {
+     "n": "2",
+     "vars": false,
+     "source": "none"
+    },
+    {
+     "n": "3",
+     "vars": false,
+     "source": "none"
+    },
+    {
+     "n": "4",
+     "vars": false,
+     "source": "none"
+    }
+   ]
+  },
+  {
+   "name": "印张 PDF（light）：退出放映后版面回来",
+   "ok": true,
+   "detail": "37:+"
+  },
+  {
+   "name": "印张 PDF：页大小不一的 PDF 每页按自己的大小挂版面，太小的页不画",
+   "ok": true,
+   "detail": {
+    "pages": "1:417x589+ 2:589x417+ 3:294x417+ 4:428x554+ 5:210x210- 6:417x589+ 7:417x589+ 8:417x589+",
+    "min": {
+     "height": 336,
+     "width": 240
+    }
+   }
+  },
+  {
+   "name": "印张 PDF（dark）：可见的页都挂着按页码生成的版面",
+   "ok": true,
+   "detail": "36:+ 37:+"
+  },
+  {
+   "name": "印张 PDF（dark）：双页时数字在外侧、不画内侧",
+   "ok": true,
+   "detail": "37:end 38:start"
+  },
+  {
+   "name": "印张 PDF（dark）：放映时不画页边版（第 6 题）",
+   "ok": true,
+   "detail": [
+    {
+     "n": "1",
+     "vars": false,
+     "source": "none"
+    },
+    {
+     "n": "2",
+     "vars": false,
+     "source": "none"
+    },
+    {
+     "n": "3",
+     "vars": false,
+     "source": "none"
+    },
+    {
+     "n": "4",
+     "vars": false,
+     "source": "none"
+    }
+   ]
+  },
+  {
+   "name": "印张 PDF（dark）：退出放映后版面回来",
+   "ok": true,
+   "detail": "37:+"
+  },
+  {
+   "name": "印张 Markdown（light）：短笔记节号、纸头、纸尾、节旁配件都在",
+   "ok": true,
+   "detail": {
+    "numbers": [
+     "\"1\"",
+     "\"2\""
+    ],
+    "arts": [
+     true,
+     true
+    ],
+    "head": true,
+    "foot": true,
+    "hScroll": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "name": "印张 Markdown（light）：节号不撑出横向滚动条",
+   "ok": true,
+   "detail": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "印张 Markdown（light）：长笔记（分组排版）节号按节序号、五种配件轮换（第 5 题 a）",
+   "ok": true,
+   "detail": "1:\"1\"/0/800px 2:\"2\"/1/800px 3:\"3\"/2/800px 57:\"57\"/1/800px 123:\"123\"/2/800px 124:\"124\"/3/800px 125:\"125\"/4/800px 126:\"126\"/0/800px 127:\"127\"/1/800px 240:\"240\"/4/800px"
+  },
+  {
+   "name": "印张 Markdown（dark）：短笔记节号、纸头、纸尾、节旁配件都在",
+   "ok": true,
+   "detail": {
+    "numbers": [
+     "\"1\"",
+     "\"2\""
+    ],
+    "arts": [
+     true,
+     true
+    ],
+    "head": true,
+    "foot": true,
+    "hScroll": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "name": "印张 Markdown（dark）：节号不撑出横向滚动条",
+   "ok": true,
+   "detail": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "印张 Markdown（dark）：长笔记（分组排版）节号按节序号、五种配件轮换（第 5 题 a）",
+   "ok": true,
+   "detail": "1:\"1\"/0/800px 2:\"2\"/1/800px 3:\"3\"/2/800px 57:\"57\"/1/800px 123:\"123\"/2/800px 124:\"124\"/3/800px 125:\"125\"/4/800px 126:\"126\"/0/800px 127:\"127\"/1/800px 240:\"240\"/4/800px"
+  },
+  {
+   "name": "M5：当前标签的斜切块在标签之间滑过去",
+   "ok": true,
+   "detail": {
+    "before": {
+     "visible": true,
+     "instant": false,
+     "m": "translate(177px, 0px) scaleX(1.58)",
+     "anims": 0
+    },
+    "moving": {
+     "visible": true,
+     "instant": false,
+     "m": "translate(3px, 0px) scaleX(1.58)",
+     "anims": 3
+    }
+   }
+  },
+  {
+   "name": "M4：点目录里的另一项，当前项的斜切块滑过去",
+   "ok": true,
+   "detail": {
+    "o0": {
+     "visible": true,
+     "transform": "translate(8px, 85px)",
+     "anims": 0
+    },
+    "o1": {
+     "visible": true,
+     "transform": "translate(8px, 475px)",
+     "anims": 1
+    }
+   }
+  },
+  {
+   "name": "M4：滚动带出来的变化直接就位（不播动画）",
+   "ok": true,
+   "detail": {
+    "o2": {
+     "visible": true,
+     "transform": "translate(8px, 475px)",
+     "anims": 0
+    },
+    "o3": {
+     "visible": true,
+     "transform": "translate(8px, 505px)",
+     "anims": 0
+    }
+   }
+  },
+  {
+   "name": "M8：收藏成功时星星周围迸出 8 块",
+   "ok": true,
+   "detail": 8
+  },
+  {
+   "name": "M8：迸发 480ms 后收掉",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "换回暖色极简：滑块、页边版都摘掉",
+   "ok": true,
+   "detail": {
+    "tab": 0,
+    "out": 0,
+    "sliding": 0,
+    "leaves": 0
+   }
+  },
+  {
+   "name": "悬停预览小卡片（light）：在构成主义下出来，方角",
+   "ok": true,
+   "detail": {
+    "radius": "0px",
+    "border": "rgba(22, 20, 18, 0.5)",
+    "bg": "rgb(254, 253, 250)",
+    "font": "Bahnschrift, \"Segoe UI\", \"Micr"
+   }
+  },
+  {
+   "name": "悬停预览小卡片（dark）：在构成主义下出来，方角",
+   "ok": true,
+   "detail": {
+    "radius": "0px",
+    "border": "rgba(238, 233, 223, 0.42)",
+    "bg": "rgb(32, 30, 27)",
+    "font": "Bahnschrift, \"Segoe UI\", \"Micr"
+   }
+  },
+  {
+   "name": "Mermaid（light）：墨黑朱红、Bahnschrift（第 8 题）",
+   "ok": true,
+   "detail": {
+    "font": "Bahnschrift, \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Segoe UI\", sans-serif",
+    "fill": "rgb(254, 253, 250)",
+    "stroke": "rgb(195, 48, 27)",
+    "edge": "rgb(22, 20, 18)"
+   }
+  },
+  {
+   "name": "Mermaid（dark）：墨黑朱红、Bahnschrift（第 8 题）",
+   "ok": true,
+   "detail": {
+    "font": "Bahnschrift, \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Segoe UI\", sans-serif",
+    "fill": "rgb(44, 42, 38)",
+    "stroke": "rgb(232, 85, 61)",
+    "edge": "rgb(238, 233, 223)"
+   }
+  },
+  {
+   "name": "窄窗口 1000×680：标题栏的斜场跟着工具走，不盖住标题",
+   "ok": true,
+   "detail": {
+    "title": [
+     218,
+     96,
+     377,
+     147
+    ],
+    "tools": [
+     504,
+     78,
+     974,
+     165
+    ],
+    "fieldLeft": 434,
+    "wrapped": false,
+    "hScroll": 0
+   }
+  },
+  {
+   "name": "窄窗口 820×700：标题栏的斜场跟着工具走，不盖住标题（工具折到第二行）",
+   "ok": true,
+   "detail": {
+    "title": [
+     230,
+     96,
+     389,
+     147
+    ],
+    "tools": [
+     230,
+     165,
+     794,
+     237
+    ],
+    "fieldLeft": 160,
+    "wrapped": true,
+    "hScroll": 0
+   }
+  },
+  {
+   "name": "高对比度：AE 斜切件补系统色边框、斜场和旗尖收起、侧栏选中块用 Highlight（看得见）",
+   "ok": true,
+   "detail": {
+    "indicator": {
+     "bg": "rgb(55, 0, 110)",
+     "opacity": "0.35"
+    },
+    "importBorder": "solid rgb(0, 0, 0)",
+    "field": "none",
+    "wedge": "none",
+    "forced": true
+   }
+  },
+  {
+   "name": "高对比度：标签滑块收起、当前标签补边框；记下背景和页边版的样子",
+   "ok": true,
+   "detail": {
+    "background": {
+     "mounted": true,
+     "canvases": 29,
+     "running": 40,
+     "paused": 0,
+     "still": false,
+     "old": false
+    },
+    "pdf": {
+     "leaf": "url(\"data:image/svg+xml,%3Csvg",
+     "tab": "solid",
+     "slider": "none"
+    }
+   }
+  }
+ ]
+}

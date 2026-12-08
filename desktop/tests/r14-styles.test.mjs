@@ -8,10 +8,15 @@ test('interface style defaults to the sketch theme and keeps the sketch answer f
   assert.equal(defaults.appearance.style, 'sketch')
   assert.equal(normalizePreferences(undefined).appearance.style, 'sketch')
   assert.equal(defaults.appearance.sketchAnswerFont, 'mashanzheng')
-  assert.deepEqual(UI_STYLES.map(item => item.id), ['glass', 'crystal', 'warm', 'sketch'])
+  assert.deepEqual(UI_STYLES.map(item => item.id), ['glass', 'crystal', 'warm', 'sketch', 'constructivist'])
   // 新液态玻璃是另一套玻璃材质：能保存，并与原版共用玻璃设置。
   assert.equal(normalizePreferences({ appearance: { style: 'crystal' } }).appearance.style, 'crystal')
-  assert.deepEqual(UI_STYLES.map(item => isGlassStyle(item.id)), [true, true, false, false])
+  assert.deepEqual(UI_STYLES.map(item => isGlassStyle(item.id)), [true, true, false, false, false])
+  // 构成主义排在最后，提示语照现场版；存得住，校验通过；新装默认仍是铅笔草稿。
+  assert.deepEqual(UI_STYLES.at(-1), { id: 'constructivist', label: '构成主义', hint: '网格、色块与粗黑体' })
+  const constructivist = normalizePreferences({ appearance: { style: 'constructivist' } })
+  assert.equal(constructivist.appearance.style, 'constructivist')
+  assert.deepEqual(preferenceErrors(constructivist), [])
   const sketch = normalizePreferences({ appearance: { style: 'sketch', sketchAnswerFont: 'xiaowei' } })
   assert.equal(sketch.appearance.style, 'sketch')
   assert.equal(sketch.appearance.sketchAnswerFont, 'xiaowei')

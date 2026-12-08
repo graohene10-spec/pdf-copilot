@@ -1,0 +1,41 @@
+{
+  "library": {
+    "style": "warm",
+    "cx": "a",
+    "theme": "dark",
+    "manifoldShow": true,
+    "reader": false,
+    "bgScript": "machine",
+    "host": "mch-host",
+    "hostFirst": true,
+    "oldBackground": "none",
+    "shellTexture": "none",
+    "running": 33,
+    "paused": 0,
+    "paintedHost": true
+  },
+  "reading": {
+    "host": null
+  },
+  "readerOn": {
+    "host": "mch-host",
+    "running": 27
+  },
+  "readerOff": {
+    "host": null
+  },
+  "back": {
+    "host": "mch-host",
+    "running": 33
+  },
+  "covered": {
+    "host": "mch-host",
+    "running": 0,
+    "paused": 27
+  },
+  "uncovered": {
+    "running": 33,
+    "paused": 0
+  },
+  "errors": []
+}

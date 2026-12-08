@@ -1,0 +1,374 @@
+{
+ "summary": {
+  "checks": 34,
+  "passBefore": 0,
+  "passAfter": 0,
+  "same": 32,
+  "different": [
+   "markdown-search-ui-check",
+   "r14-ui-check"
+  ]
+ },
+ "rows": [
+  {
+   "name": "ai-attachment-ui-check",
+   "before": "fail @70",
+   "after": "fail @70",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "ai-controls-ui-check",
+   "before": "fail @113",
+   "after": "fail @113",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "ai-conversation-ui-check",
+   "before": "fail @81",
+   "after": "fail @81",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "ai-pane-actions-check",
+   "before": "fail @113",
+   "after": "fail @113",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "ai-r7-ui-check",
+   "before": "fail @54",
+   "after": "fail @54",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "ai-ui-check",
+   "before": "fail @54",
+   "after": "fail @54",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "capture-quick-ui-check",
+   "before": "fail @190",
+   "after": "fail @190",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "drop-wheel-ui-check",
+   "before": "fail @41",
+   "after": "fail @41",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "fullscreen-search-ui-check",
+   "before": "fail @212",
+   "after": "fail @212",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "glass-background-ui-check",
+   "before": "fail @64",
+   "after": "fail @64",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "glass-contrast-ui-check",
+   "before": "fail @159",
+   "after": "fail @159",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "glass-shape-ui-check",
+   "before": "fail @90",
+   "after": "fail @90",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "liquid-glass-ui-check",
+   "before": "fail @28",
+   "after": "fail @28",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "markdown-search-ui-check",
+   "before": "fail @59",
+   "after": "fail @99",
+   "same": false,
+   "blocked": [
+    0,
+    0
+   ],
+   "beforeError": {
+    "at": "59",
+    "error": "AssertionError [ERR_ASSERTION]: Search must not rewrite KaTeX, links or the document DOM\r",
+    "waiting": ""
+   },
+   "afterError": {
+    "at": "99",
+    "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\r",
+    "waiting": ""
+   }
+  },
+  {
+   "name": "outline-check",
+   "before": "fail @39",
+   "after": "fail @39",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "pdf-hscroll-dark-ui-check",
+   "before": "fail @57",
+   "after": "fail @57",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "pdf-ink-ui-check",
+   "before": "fail @214",
+   "after": "fail @214",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "pdf-search-ui-check",
+   "before": "fail @68",
+   "after": "fail @68",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "r8-ui-check",
+   "before": "fail @14",
+   "after": "fail @14",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "r9-ui-check",
+   "before": "fail @12",
+   "after": "fail @12",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "r10-ui-check",
+   "before": "fail @25",
+   "after": "fail @25",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "r11-ui-check",
+   "before": "fail @58",
+   "after": "fail @58",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "r12-ui-check",
+   "before": "fail @44",
+   "after": "fail @44",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "r13-ui-check",
+   "before": "fail @21",
+   "after": "fail @21",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "r14-ui-check",
+   "before": "fail @55",
+   "after": "fail @56",
+   "same": false,
+   "blocked": [
+    0,
+    0
+   ],
+   "beforeError": {
+    "at": "55",
+    "error": "locator.selectOption: Timeout Nms exceeded.\r",
+    "waiting": "getByRole('dialog', { name: '设置', exact: true }).getByLabel('服务商', { exact: true })\r"
+   },
+   "afterError": {
+    "at": "56",
+    "error": "locator.selectOption: Timeout Nms exceeded.\r",
+    "waiting": "getByRole('dialog', { name: '设置', exact: true }).getByLabel('服务商', { exact: true })\r"
+   }
+  },
+  {
+   "name": "reader-fit-check",
+   "before": "fail @152",
+   "after": "fail @152",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "reader-render-check",
+   "before": "fail @190",
+   "after": "fail @190",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "reader-tabs-cache-check",
+   "before": "fail @69",
+   "after": "fail @69",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "release-ui-review-check",
+   "before": "fail @66",
+   "after": "fail @66",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "same-book-ui-check",
+   "before": "fail @47",
+   "after": "fail @47",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "settings-ui-check",
+   "before": "fail @87",
+   "after": "fail @87",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "split-view-ui-check",
+   "before": "fail @58",
+   "after": "fail @58",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "tabs-ui-check",
+   "before": "fail @121",
+   "after": "fail @121",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  },
+  {
+   "name": "theme-sync-ui-check",
+   "before": "fail @39",
+   "after": "fail @39",
+   "same": true,
+   "blocked": [
+    0,
+    0
+   ]
+  }
+ ]
+}

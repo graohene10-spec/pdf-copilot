@@ -1,0 +1,73 @@
+/* ======================================================================
+ * 几何母题（静态部分）。每一块一个编号，和 proposal.md 的母题目录一一对应，可以逐条删。
+ * 词汇：圆、楔、杠、方块、弧、斜纹、网格、Proun 式叠放的平面。
+ * 原则：稀疏、成构图，不铺成花纹；书页、正文、助手回答里一概不画。
+ * 会动的部分在 motion.css 里，编号相同（G1 ↔ M9 等，见目录）。
+ * ====================================================================== */
+
+:root[data-cx='a'][data-style][data-theme] {
+
+  /* ---- G1 文档库空状态：网格上的一张小构图（方块、斜纹、红圆、墨黑斜杠） ----
+     出现在：空文档库、搜索没有结果、「我的收藏」为空、空分组。原来的书本插画藏起来。 */
+  & .library-empty .empty-art { position: relative; width: 176px; height: 116px; margin: 0 auto 22px;
+    background:
+      linear-gradient(var(--cx-block), var(--cx-block)) 20px 70px / 28px 28px no-repeat,
+      repeating-linear-gradient(120deg, var(--cx-rule) 0 2px, transparent 2px 7px) 112px 62px / 50px 40px no-repeat,
+      linear-gradient(var(--cx-rule), var(--cx-rule)) 0 100% / 100% 2px no-repeat,
+      repeating-linear-gradient(90deg, var(--cx-hair) 0 1px, transparent 1px 16px),
+      repeating-linear-gradient(0deg, var(--cx-hair) 0 1px, transparent 1px 16px); }
+  & .library-empty .empty-art svg { display: none; }
+  & .library-empty .empty-art::before { content: ''; position: absolute; left: 96px; top: 4px; width: 46px; height: 46px; border-radius: 50%; background: var(--cx-red); }
+  & .library-empty .empty-art::after { content: ''; position: absolute; left: -10px; right: -10px; top: 54px; height: 6px; background: var(--cx-block); rotate: -24deg; }
+  & .library-empty h2 { font-family: var(--cx-display); font-weight: 700; letter-spacing: .04em; }
+
+  /* ---- G2 侧栏分节标记：分组 = 朱红方块（A 原有），书签 = 朱红楔 ---- */
+  & .tag-heading:not(.group-heading) .sidebar-label::before { width: 11px; height: 10px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+
+  /* ---- G3 侧栏空状态：虚线的空位（分组 = 方块，书签 = 圆） ---- */
+  & .tag-empty { display: flex; align-items: center; gap: 8px; }
+  & .tag-empty::before { content: ''; flex: none; width: 10px; height: 10px; border: 1px dashed var(--cx-hair-strong); }
+  & .mark-nav > .tag-empty::before { border-radius: 50%; }
+
+  /* ---- G4 设置分节标记：两块叠放的平面（墨黑在下，朱红错开压上） ---- */
+  & .settings-content > h3 { display: flex; align-items: center; gap: 10px; }
+  & .settings-content > h3::before { content: ''; flex: none; width: 13px; height: 13px;
+    background: linear-gradient(var(--cx-red), var(--cx-red)) 5px 5px / 8px 8px no-repeat, linear-gradient(var(--cx-block), var(--cx-block)) 0 0 / 8px 8px no-repeat; }
+
+  /* ---- G5 设置窗口标题：标题后面一个朱红圆，再接两道墨黑短杠；替换应用原来那道渐变细线 ---- */
+  & .settings-dialog .dialog-header h2 { position: relative; padding-bottom: 0; background: none; animation: none; }
+  & .settings-dialog .dialog-header h2::after { content: ''; position: absolute; left: calc(100% + 14px); top: 50%; width: 11px; height: 11px; margin-top: -5px; border-radius: 50%; background: var(--cx-red); }
+  & .settings-dialog .dialog-header::before { content: ''; position: absolute; left: 104px; top: 50%; width: 70px; height: 11px; margin-top: -2px; pointer-events: none;
+    background: linear-gradient(var(--cx-block), var(--cx-block)) 0 0 / 70px 4px no-repeat, linear-gradient(var(--cx-block), var(--cx-block)) 18px 8px / 34px 2px no-repeat; }
+
+  /* ---- G6 弹出菜单：左上角一块朱红方块，压在墨线框的角上 ---- */
+  & .context-menu::before { content: ''; position: absolute; left: -1.5px; top: -1.5px; width: 9px; height: 9px; background: var(--cx-red); pointer-events: none; z-index: 2; }
+
+  /* ---- G7 阅读助手标题：底线上一道墨黑短杠，杠头一块朱红方块 ---- */
+  & .ai-header::after { content: ''; position: absolute; left: 16px; bottom: -1px; width: 44px; height: 7px; pointer-events: none;
+    background: linear-gradient(var(--cx-red), var(--cx-red)) 37px 0 / 7px 7px no-repeat, linear-gradient(var(--cx-block), var(--cx-block)) 0 4px / 36px 3px no-repeat; }
+
+  /* ---- G8 卡片进度：分段的方块条（每段 6px，间隔 2px）；学习进度用墨黑 ---- */
+  & .document-progress > div { height: 5px; border-radius: 0; overflow: hidden; background: repeating-linear-gradient(90deg, var(--cx-hair) 0 6px, transparent 6px 8px); }
+  & .document-progress > div > i { border-radius: 0; background: repeating-linear-gradient(90deg, var(--cx-red) 0 6px, transparent 6px 8px); box-shadow: none; }
+  & .document-progress.learning > div > i { background: repeating-linear-gradient(90deg, var(--cx-block) 0 6px, transparent 6px 8px); }
+
+  /* ---- G9 提示：浮动提示是直角墨线框（不要玻璃），左边一道朱红短杠；提示条左边一道墨黑竖杠、杠头朱红，底下的计时线改成朱红实线 ---- */
+  & .glass-tooltip { border-radius: 0; border-color: var(--cx-rule); background-color: var(--surface); background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: inset 3px 0 0 var(--cx-red), 3px 3px 0 rgb(22 20 18 / .12); }
+  & .toast-message { border: 1.5px solid var(--cx-rule); background: var(--surface); padding-left: 22px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  & .toast-message::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; pointer-events: none;
+    background: linear-gradient(var(--cx-red), var(--cx-red)) 0 0 / 6px 12px no-repeat, var(--cx-block); }
+  & .toast-message::after { height: 2px; border-radius: 0; left: 6px; right: 0; bottom: 0; background: var(--cx-red); }
+
+  /* ---- G10 阅读助手的空对话：头像上方一道半圆弧，弧的一端一个朱红点 ---- */
+  & .ai-welcome { position: relative; }
+  & .ai-welcome::before { content: ''; position: absolute; left: 50%; top: calc(8vh - 22px); width: 104px; height: 52px; margin-left: -52px; pointer-events: none;
+    border: 1.5px solid var(--cx-rule); border-bottom: 0; border-radius: 52px 52px 0 0; }
+  & .ai-welcome::after { content: ''; position: absolute; left: 50%; top: calc(8vh + 24px); width: 9px; height: 9px; margin-left: -57px; border-radius: 50%; background: var(--cx-red); pointer-events: none; }
+}
+
+@media (forced-colors: active) {
+  :root[data-cx='a'][data-style][data-theme] .library-empty .empty-art::before,
+  :root[data-cx='a'][data-style][data-theme] .library-empty .empty-art::after { forced-color-adjust: none; }
+}

@@ -16,6 +16,7 @@ import { selectionText } from '../reader/selection-text'
 import ReaderSearch from './ReaderSearch.vue'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
+import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
 
 const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
 const emit = defineEmits<{
@@ -153,6 +154,8 @@ const zoomOut = (around?: { x: number; y: number }) => queueZoom(Math.round(((zo
 const resetZoom = () => queueZoom(1)
 const outlineButton = ref<HTMLButtonElement>()
 const outlinePanel = ref<HTMLElement>()
+// 构成主义：目录当前项的斜切块（M4）。点目录时滑过去，滚动带出来的变化直接就位。
+watch([isConstructivist, outlinePanel], ([on, panel], _, onCleanup) => { if (on && panel) onCleanup(attachOutlineSlider(panel)) }, { flush: 'post' })
 // ---- 目录里的当前章节：阅读位置以上的最后一个标题，和 PDF 目录一样高亮 ----
 // 只在目录开着时算（打开那一下、开着时的滚动帧里顺带算一次），不给滚动和拖宽添活。
 const currentHeading = ref(-1)
@@ -672,7 +675,7 @@ async function renderDocument() {
   totalLines = text.split('\n').length
   headings.value = []; headingLines = []; headingReach = 0
   const tokens = markdown.parse(text, {})
-  let headingCount = 0, blocks = 0
+  let headingCount = 0, h2Count = 0, blocks = 0
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     if (token.block && token.level === 0 && token.nesting !== -1) blocks++
@@ -680,6 +683,8 @@ async function renderDocument() {
     if (token.type === 'heading_open') {
       const id = `heading-${++headingCount}`
       token.attrSet('id', id)
+      // 二级标题的节序号（构成主义「印张」的大节号和节旁配件按它取：长文分组排版时 CSS 计数器只在组内计数）
+      if (token.tag === 'h2') { token.attrSet('data-sec', String(++h2Count)); token.attrSet('data-sec-art', String((h2Count - 1) % 5)) }
       headings.value.push({ title: tokens[i + 1]?.content || '', id, level: Number(token.tag.slice(1)) })
       headingLines.push(token.map ? token.map[0] + 1 : 0)
     }

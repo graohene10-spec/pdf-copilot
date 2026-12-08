@@ -1,0 +1,3 @@
+r14-ui-check 不套 offline-guard：scripts\r14-ui-check.mjs:56
+settings-ui-check 不套 offline-guard：scripts\settings-ui-check.mjs:87
+ai-r7-ui-check 不套 offline-guard：scripts/ai-r7-ui-check.mjs:54

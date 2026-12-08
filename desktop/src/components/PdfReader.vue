@@ -29,6 +29,8 @@ import ReferenceButton from './ReferenceButton.vue'
 import { createRefScan, type RefScan } from '../reader/ai-refscan-run'
 import RefScanDialog from './RefScanDialog.vue'
 import { library } from '../sdk'
+import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
+import { attachLeaves } from '../reader/print-leaves'
 
 const props = withDefaults(defineProps<{
   data: Uint8Array
@@ -74,6 +76,9 @@ const error = ref('')
 const capture = ref(false)
 // 放映中：进放映前的缩放（退出时还原）、一屏的高度、连按翻页时已经瞄准的那一页。
 const presenting = ref(false)
+// 构成主义「印张」：每页一张页边版（版面画在页的边框图上）；放映时不画（第 6 题）。
+const pageStack = shallowRef<HTMLElement>()
+watch([isConstructivist, presenting, pageStack], ([on, present, stack], _, onCleanup) => { if (on && !present && stack) onCleanup(attachLeaves(stack)) }, { flush: 'post' })
 let beforePresent: { fit: boolean; scale: number } | undefined
 let presentHeight = 0, presentAim = 0
 // 工具条：鼠标靠近屏幕顶边就滑下来，离开工具条就收回。
@@ -689,6 +694,8 @@ function nextPage() { return presenting.value ? turnPage(1) : goToPage(page.valu
 function previousPage() { return presenting.value ? turnPage(-1) : goToPage(page.value - 1) }
 const outlineButton = ref<HTMLButtonElement>()
 const outlinePanel = ref<HTMLElement>()
+// 构成主义：目录当前项的斜切块（M4）。点目录时滑过去，翻页带出来的变化直接就位。
+watch([isConstructivist, outlinePanel], ([on, panel], _, onCleanup) => { if (on && panel) onCleanup(attachOutlineSlider(panel)) }, { flush: 'post' })
 // 目录一打开（或带着打开的目录恢复文档）就一下定位到当前章节，放在面板正中；之后读到哪儿不再跟着滚。
 // 页码还在后台解析时当前章节还定不下来，解析完再定；那之前读者自己滚过目录就不动了。
 let centerPending = outlineOpen.value, outlineResolved = false, outlineScroll = 0
@@ -984,6 +991,7 @@ onMounted(async () => {
     onSelectionPending() {},
     onError(reason: any) { if (active) emit('error', reason?.message || String(reason)) },
   })
+  pageStack.value = viewer.stack
   viewer.secondaryCapture(props.rightCapture)
   viewer.setSpread(props.pageLayout === 'spread', props.coverAlone)
   observer = new ResizeObserver(() => { if (active) { positionFrozenViewport(); scheduleLayout() } })

@@ -1,5 +1,6 @@
-// Round 14: two interface styles beside liquid glass — 暖色极简 and 铅笔草稿. Each switches off the glass runtime,
-// brings its own fonts, keeps every interface label on one line, and the sketch answer font is selectable.
+// Round 14: interface styles beside liquid glass — 暖色极简 and 铅笔草稿 (构成主义 joined later as the fifth card; it has its
+// own check, constructivist-ui-check). Each switches off the glass runtime, brings its own fonts, keeps every interface
+// label on one line, and the sketch answer font is selectable.
 import { chromium } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { createServer } from 'node:http';
@@ -60,7 +61,7 @@ try {
 
   // ---- The style picker sits beside liquid glass; glass-only settings leave with it ------------------------------
   const group = dialog.getByRole('radiogroup', { name: '界面风格', exact: true });
-  assert.equal(await group.getByRole('radio').count(), 4);
+  assert.equal(await group.getByRole('radio').count(), 5);
   assert.equal(await group.getByRole('radio', { name: '液态玻璃风格', exact: true }).getAttribute('aria-checked'), 'true');
   assert.equal(await dialog.getByLabel('玻璃透明度', { exact: true }).count(), 1);
   await group.getByRole('radio', { name: '铅笔草稿风格' }).click();

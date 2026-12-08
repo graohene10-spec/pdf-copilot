@@ -1,0 +1,45 @@
+browser 149.0.7827.55
+
+2560×1300 light (k 10; blocks centred on τ 48.00, 50.40, 58.80, 61.22):
+  idle   : 160 fps, dropped 0/400, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 248/248, longest still run 0
+  block1 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.3 ms; screencast changed 149/149, longest still run 0
+  block2 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.3 ms; screencast changed 149/149, longest still run 0
+  block3 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 149/149, longest still run 0
+  block4 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 148/148, longest still run 0
+  bands mounted while running: 12; lead before switch-on min 1.03 s (2:12), median 1.77 s
+  end of block at τ 48.51: 6 bands live, bands on but missing: none
+  end of block at τ 50.90: 5 bands live, bands on but missing: none
+  end of block at τ 59.30: 5 bands live, bands on but missing: none
+  end of block at τ 61.72: 7 bands live, bands on but missing: none
+  whole run: 160 fps, dropped 0/3985, missing content 0, interval p95 6.3 / max 6.4 ms
+  frames flagged main-thread animation: 2027/4067; page errors 0
+
+1440×900 light (k 10; blocks centred on τ 48.00, 50.40, 58.80, 61.22):
+  idle   : 160 fps, dropped 0/400, missing content 0, interval p95 6.3 / max 6.5 ms; screencast changed 249/249, longest still run 0
+  block1 : 160 fps, dropped 0/241, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 149/149, longest still run 0
+  block2 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 149/149, longest still run 0
+  block3 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 149/149, longest still run 0
+  block4 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 149/149, longest still run 0
+  bands mounted while running: 12; lead before switch-on min 1.01 s (2:12), median 1.77 s
+  end of block at τ 48.50: 6 bands live, bands on but missing: none
+  end of block at τ 50.91: 5 bands live, bands on but missing: none
+  end of block at τ 59.31: 5 bands live, bands on but missing: none
+  end of block at τ 61.73: 7 bands live, bands on but missing: none
+  whole run: 160 fps, dropped 0/3987, missing content 0, interval p95 6.3 / max 6.5 ms
+  frames flagged main-thread animation: 2028/4070; page errors 0
+
+2560×1300 dark (k 10; blocks centred on τ 48.00, 50.40, 58.80, 61.22):
+  idle   : 160 fps, dropped 0/400, missing content 0, interval p95 6.3 / max 6.5 ms; screencast changed 247/247, longest still run 0
+  block1 : 160 fps, dropped 0/241, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 149/149, longest still run 0
+  block2 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.4 ms; screencast changed 149/149, longest still run 0
+  block3 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.3 ms; screencast changed 149/149, longest still run 0
+  block4 : 160 fps, dropped 0/242, missing content 0, interval p95 6.3 / max 6.3 ms; screencast changed 150/150, longest still run 0
+  bands mounted while running: 12; lead before switch-on min 1.01 s (2:12), median 1.77 s
+  end of block at τ 48.50: 6 bands live, bands on but missing: none
+  end of block at τ 50.90: 5 bands live, bands on but missing: none
+  end of block at τ 59.31: 5 bands live, bands on but missing: none
+  end of block at τ 61.73: 7 bands live, bands on but missing: none
+  whole run: 160 fps, dropped 0/3988, missing content 0, interval p95 6.3 / max 6.6 ms
+  frames flagged main-thread animation: 2022/4072; page errors 0
+
+main thread 2560×1300, 4 s: 641 rAF frames, worst gaps 6.5/6.5/6.4 ms, gaps > 20 ms: 0

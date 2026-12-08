@@ -400,9 +400,11 @@ function failureText(item: RenderFailure) {
               <label class="setting-row"><span>回答字体</span><select v-model="draft.appearance.sketchAnswerFont" :disabled="saving" aria-label="回答字体"><option v-for="item in SKETCH_ANSWER_FONTS" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
               <p class="answer-font-preview" :style="{ fontFamily: sketchAnswerStack }">换别的形状也行，定律照样成立——只是没法算。Gauss 1835</p>
             </template>
-            <template v-if="draft.appearance.style === 'sketch' || draft.appearance.style === 'warm'">
+            <!-- 背景动画：铅笔草稿、暖色极简是流形与神经网络（可选轮换的画面）；构成主义是「机器造机器」，同样听这两个开关，没有画面可选。 -->
+            <template v-if="draft.appearance.style === 'sketch' || draft.appearance.style === 'warm' || draft.appearance.style === 'constructivist'">
               <label class="setting-check"><input v-model="draft.appearance.manifold.show" type="checkbox" :disabled="saving" aria-label="背景动画" /><span>背景动画</span></label>
               <label class="setting-check"><input v-model="draft.appearance.manifold.reader" type="checkbox" :disabled="saving || !draft.appearance.manifold.show" aria-label="阅读时也显示背景动画" /><span>阅读时也显示</span></label>
+              <template v-if="draft.appearance.style !== 'constructivist'">
               <div class="scene-list" :class="{ off: !draft.appearance.manifold.show }" role="group" aria-label="轮换的画面" @mouseleave="scenePeek = undefined">
                 <div class="scene-list-head"><span>轮换的画面</span><small>{{ draft.appearance.manifold.shapes.length }} / {{ SCENES.length }}</small><button type="button" :disabled="saving || !draft.appearance.manifold.show" @click="setAllScenes(draft.appearance.manifold.shapes.length < SCENES.length)">{{ draft.appearance.manifold.shapes.length < SCENES.length ? '全选' : '只留一个' }}</button></div>
                 <div v-for="group in SCENE_GROUPS" :key="group.kind" class="scene-group">
@@ -411,6 +413,7 @@ function failureText(item: RenderFailure) {
                 </div>
               </div>
               <Teleport to="body"><Transition name="scene-peek"><figure v-if="scenePeek" :key="scenePeek.id" class="scene-peek" :style="{ left: `${scenePeek.left}px`, top: `${scenePeek.top}px` }"><ManifoldDoodle preview :shapes="[scenePeek.id]" /><figcaption>{{ scenePeek.name }}</figcaption></figure></Transition></Teleport>
+              </template>
             </template>
             </div>
             <template v-if="isGlassStyle(draft.appearance.style)">
@@ -642,7 +645,7 @@ button{color:var(--control-ink)}
 .backdrop-swatch:focus-visible .swatch-art{outline:2px solid var(--accent);outline-offset:3px}
 .custom-swatch .swatch-art{background:var(--fill-3);border-style:dashed}
 .custom-swatch[aria-checked='true'] .swatch-art{border-style:solid}
-.style-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.style-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:0 0 14px}
 .style-card{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;height:auto;padding:0;border:0;background:transparent;box-shadow:none;color:var(--control-ink);text-align:left;cursor:pointer;animation:zg-settle-in var(--dur-smooth) var(--spring-smooth) both;animation-delay:calc(var(--i, 0) * 35ms)}
 .style-card:disabled{cursor:default;opacity:.6}
 .style-card:hover:not(:disabled){background:transparent;border-color:transparent}
@@ -666,6 +669,13 @@ button{color:var(--control-ink)}
 .style-sketch .style-art .art-side{transform:rotate(-2deg)}
 .style-sketch .style-art .art-page{transform:rotate(1.4deg);border-width:0;box-shadow:2px 3px 6px -2px rgb(60 50 30 / .4)}
 .style-sketch .style-art .art-pane{transform:rotate(-1deg);background:#fff2a8}
+/* 构成主义：新闻纸、墨黑侧栏条、朱红圆、一道墨黑斜杠（照现场版原型的缩略图）。 */
+.style-constructivist .style-art{background:#efebe3}
+.style-constructivist .style-art i{background:#f8f6f1;border:1px solid #161412;border-radius:0}
+.style-constructivist .style-art .art-side{background:#efebe3;box-shadow:inset 0 9px 0 -4px #c3301b}
+.style-constructivist .style-art .art-pane::after{content:'';position:absolute;left:18%;right:18%;top:20%;height:9px;background:#161412}
+.style-constructivist .style-art::after{content:'';position:absolute;right:30%;bottom:14%;width:16px;height:16px;border-radius:50%;background:#c3301b}
+.style-constructivist .style-art::before{content:'';position:absolute;left:-10%;right:-10%;top:62%;height:3px;background:#161412;rotate:-18deg;z-index:1}
 /* 深色主题下，预览也画成各风格的深色样子。 */
 :root[data-theme='dark'] .style-glass .style-art i{background:rgb(255 255 255 / .12);box-shadow:inset 0 1px 0 rgb(255 255 255 / .22),0 0 0 .5px rgb(255 255 255 / .1),0 4px 10px -4px rgb(0 0 0 / .5)}
 :root[data-theme='dark'] .style-glass .style-art .art-page,:root[data-theme='dark'] .style-crystal .style-art .art-page{background:#1d1d1e}
@@ -677,6 +687,11 @@ button{color:var(--control-ink)}
 :root[data-theme='dark'] .style-sketch .style-art i{background:#2e2c28;border-color:#ece6d6;box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
 :root[data-theme='dark'] .style-sketch .style-art .art-page{box-shadow:2px 3px 6px -2px rgb(0 0 0 / .6)}
 :root[data-theme='dark'] .style-sketch .style-art .art-pane{background:#5e5427}
+:root[data-theme='dark'] .style-constructivist .style-art{background:#171614}
+:root[data-theme='dark'] .style-constructivist .style-art i{background:#201e1b;border-color:#eee9df}
+:root[data-theme='dark'] .style-constructivist .style-art .art-side{background:#171614}
+:root[data-theme='dark'] .style-constructivist .style-art .art-pane::after,:root[data-theme='dark'] .style-constructivist .style-art::before{background:#eee9df}
+:root[data-theme='dark'] .style-constructivist .style-art::after{background:#e8553d}
 .style-sketch .style-art .art-side::before{content:'';position:absolute;top:-4px;left:28%;width:44%;height:7px;background:rgb(226 206 140 / .85);transform:rotate(-4deg)}
 .style-name{font-size:13px;font-weight:600;white-space:nowrap}
 .style-card small{font-size:11.5px;color:var(--surface-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}

@@ -1,0 +1,325 @@
+{
+  "kind": "pdf",
+  "throttle": 4,
+  "runMs": 6000,
+  "layout": {
+    "ml": 917,
+    "mr": 931,
+    "height": 523224,
+    "zoom": "−100%＋"
+  },
+  "summary": {
+    "0": {
+      "meanMs": 24.19,
+      "p50": 18.7,
+      "p95": 50.1,
+      "over50": 15,
+      "loaf": 10,
+      "paintMs": 1386,
+      "rasterMs": 12.3,
+      "measuresDuringScroll": 0
+    },
+    "tx": {
+      "meanMs": 22.9,
+      "p50": 18.7,
+      "p95": 43.8,
+      "over50": 14,
+      "loaf": 10,
+      "paintMs": 1429.1,
+      "rasterMs": 13.2,
+      "measuresDuringScroll": 8
+    }
+  },
+  "runs": [
+    {
+      "rep": 0,
+      "cxr": "0",
+      "frames": {
+        "n": 190,
+        "p50": 25,
+        "p95": 68.8,
+        "max": 256.3
+      },
+      "over50": 19,
+      "loaf": 8,
+      "loafMs": 1096,
+      "measuresDuringScroll": 0,
+      "distance": 7000,
+      "paintMs": 1284.5,
+      "rasterMs": 12.4,
+      "top": "RunTask:12376 ProxyMain::BeginMainFrame:5474 Layerize:1360 Paint:1285 HitTest:1062 FunctionCall:978 FireAnimationFrame:958 UpdateLayoutTree:928 HandlePostMessage:350 Layout:246",
+      "start": {
+        "cxr": "0",
+        "visible": "1- 2-",
+        "attached": 8
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "11- 12- 13-",
+        "attached": 8
+      },
+      "meanMs": 31.58
+    },
+    {
+      "rep": 0,
+      "cxr": "tx",
+      "frames": {
+        "n": 269,
+        "p50": 18.7,
+        "p95": 43.8,
+        "max": 168.9
+      },
+      "over50": 14,
+      "loaf": 11,
+      "loafMs": 969,
+      "measuresDuringScroll": 8,
+      "distance": 8600,
+      "paintMs": 1429.1,
+      "rasterMs": 14,
+      "top": "RunTask:12332 ProxyMain::BeginMainFrame:5329 Layerize:1441 Paint:1429 HitTest:833 UpdateLayoutTree:833 FunctionCall:717 FireAnimationFrame:699 HandlePostMessage:349 Layout:251",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+ 2+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "14+ 15+ 16+",
+        "attached": 14
+      },
+      "meanMs": 22.3
+    },
+    {
+      "rep": 1,
+      "cxr": "tx",
+      "frames": {
+        "n": 262,
+        "p50": 18.7,
+        "p95": 43.8,
+        "max": 150
+      },
+      "over50": 14,
+      "loaf": 10,
+      "loafMs": 1016,
+      "measuresDuringScroll": 7,
+      "distance": 8300,
+      "paintMs": 1430.9,
+      "rasterMs": 13.2,
+      "top": "RunTask:12337 ProxyMain::BeginMainFrame:5313 Paint:1431 Layerize:1346 UpdateLayoutTree:920 HitTest:784 FunctionCall:704 FireAnimationFrame:674 HandlePostMessage:360 Layout:229",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+ 2+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "13+ 14+ 15+",
+        "attached": 14
+      },
+      "meanMs": 22.9
+    },
+    {
+      "rep": 1,
+      "cxr": "0",
+      "frames": {
+        "n": 293,
+        "p50": 18.7,
+        "p95": 43.8,
+        "max": 150
+      },
+      "over50": 11,
+      "loaf": 10,
+      "loafMs": 879,
+      "measuresDuringScroll": 0,
+      "distance": 8900,
+      "paintMs": 1367,
+      "rasterMs": 11.9,
+      "top": "RunTask:12268 ProxyMain::BeginMainFrame:5228 Layerize:1445 Paint:1367 HitTest:811 UpdateLayoutTree:771 FunctionCall:750 FireAnimationFrame:688 HandlePostMessage:369 Layout:227",
+      "start": {
+        "cxr": "0",
+        "visible": "1- 2-",
+        "attached": 14
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "14- 15- 16-",
+        "attached": 14
+      },
+      "meanMs": 20.48
+    },
+    {
+      "rep": 2,
+      "cxr": "0",
+      "frames": {
+        "n": 248,
+        "p50": 18.7,
+        "p95": 50.1,
+        "max": 206.3
+      },
+      "over50": 15,
+      "loaf": 10,
+      "loafMs": 1120,
+      "measuresDuringScroll": 0,
+      "distance": 8100,
+      "paintMs": 1386,
+      "rasterMs": 12,
+      "top": "RunTask:12400 ProxyMain::BeginMainFrame:5361 Paint:1386 Layerize:1330 UpdateLayoutTree:1017 FunctionCall:874 FireAnimationFrame:831 HitTest:790 HandlePostMessage:353 Layout:232",
+      "start": {
+        "cxr": "0",
+        "visible": "1- 2-",
+        "attached": 14
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "13- 14- 15-",
+        "attached": 14
+      },
+      "meanMs": 24.19
+    },
+    {
+      "rep": 2,
+      "cxr": "tx",
+      "frames": {
+        "n": 146,
+        "p50": 31.2,
+        "p95": 100,
+        "max": 356.4
+      },
+      "over50": 26,
+      "loaf": 8,
+      "loafMs": 1138,
+      "measuresDuringScroll": 2,
+      "distance": 6200,
+      "paintMs": 1381.1,
+      "rasterMs": 11.5,
+      "top": "RunTask:12489 ProxyMain::BeginMainFrame:5289 Paint:1381 Layerize:1244 HitTest:936 UpdateLayoutTree:883 FunctionCall:571 FireAnimationFrame:541 HandlePostMessage:467 Layout:205",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+ 2+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "10+ 11+ 12+",
+        "attached": 14
+      },
+      "meanMs": 41.1
+    },
+    {
+      "rep": 3,
+      "cxr": "tx",
+      "frames": {
+        "n": 149,
+        "p50": 31.2,
+        "p95": 100.1,
+        "max": 306.2
+      },
+      "over50": 23,
+      "loaf": 8,
+      "loafMs": 1257,
+      "measuresDuringScroll": 3,
+      "distance": 6000,
+      "paintMs": 1565.3,
+      "rasterMs": 13.2,
+      "top": "RunTask:12549 ProxyMain::BeginMainFrame:5338 Paint:1565 Layerize:1081 UpdateLayoutTree:1033 HitTest:914 FunctionCall:779 FireAnimationFrame:761 HandlePostMessage:443 Layout:234",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+ 2+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "10+ 11+ 12+",
+        "attached": 14
+      },
+      "meanMs": 40.27
+    },
+    {
+      "rep": 3,
+      "cxr": "0",
+      "frames": {
+        "n": 194,
+        "p50": 24.9,
+        "p95": 112.6,
+        "max": 218.9
+      },
+      "over50": 21,
+      "loaf": 11,
+      "loafMs": 1172,
+      "measuresDuringScroll": 0,
+      "distance": 7000,
+      "paintMs": 1455.3,
+      "rasterMs": 14.4,
+      "top": "RunTask:12435 ProxyMain::BeginMainFrame:5239 Paint:1455 Layerize:1188 FunctionCall:1013 FireAnimationFrame:978 UpdateLayoutTree:866 HitTest:810 HandlePostMessage:469 Layout:241",
+      "start": {
+        "cxr": "0",
+        "visible": "1- 2-",
+        "attached": 14
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "11- 12- 13-",
+        "attached": 14
+      },
+      "meanMs": 30.93
+    },
+    {
+      "rep": 4,
+      "cxr": "0",
+      "frames": {
+        "n": 266,
+        "p50": 12.6,
+        "p95": 50.1,
+        "max": 193.8
+      },
+      "over50": 15,
+      "loaf": 10,
+      "loafMs": 1083,
+      "measuresDuringScroll": 0,
+      "distance": 8200,
+      "paintMs": 1397.1,
+      "rasterMs": 12.3,
+      "top": "RunTask:12332 ProxyMain::BeginMainFrame:5348 Paint:1397 Layerize:1351 FunctionCall:952 UpdateLayoutTree:942 FireAnimationFrame:935 HitTest:813 HandlePostMessage:366 Layout:231",
+      "start": {
+        "cxr": "0",
+        "visible": "1- 2-",
+        "attached": 14
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "13- 14- 15-",
+        "attached": 14
+      },
+      "meanMs": 22.56
+    },
+    {
+      "rep": 4,
+      "cxr": "tx",
+      "frames": {
+        "n": 292,
+        "p50": 12.6,
+        "p95": 43.7,
+        "max": 156.3
+      },
+      "over50": 12,
+      "loaf": 11,
+      "loafMs": 968,
+      "measuresDuringScroll": 8,
+      "distance": 8600,
+      "paintMs": 1354.4,
+      "rasterMs": 12.5,
+      "top": "RunTask:12356 ProxyMain::BeginMainFrame:5330 Layerize:1457 Paint:1354 HitTest:854 UpdateLayoutTree:838 FunctionCall:769 FireAnimationFrame:752 HandlePostMessage:337 Layout:240",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+ 2+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "14+ 15+ 16+",
+        "attached": 14
+      },
+      "meanMs": 20.55
+    }
+  ]
+}

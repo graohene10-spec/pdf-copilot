@@ -1,0 +1,209 @@
+{
+  "kind": "pdf",
+  "throttle": 4,
+  "runMs": 6000,
+  "layout": {
+    "ml": 485,
+    "mr": 499,
+    "height": 1430424,
+    "zoom": "−280%＋"
+  },
+  "summary": {
+    "0": {
+      "meanMs": 9.69,
+      "p50": 6.3,
+      "p95": 18.9,
+      "over50": 4,
+      "loaf": 3,
+      "paintMs": 934.1,
+      "rasterMs": 6.3,
+      "measuresDuringScroll": 0
+    },
+    "tx": {
+      "meanMs": 9.76,
+      "p50": 6.3,
+      "p95": 18.9,
+      "over50": 4,
+      "loaf": 3,
+      "paintMs": 966.6,
+      "rasterMs": 6.3,
+      "measuresDuringScroll": 0
+    }
+  },
+  "runs": [
+    {
+      "rep": 0,
+      "cxr": "0",
+      "frames": {
+        "n": 619,
+        "p50": 6.3,
+        "p95": 18.9,
+        "max": 118.7
+      },
+      "over50": 4,
+      "loaf": 3,
+      "loafMs": 266,
+      "measuresDuringScroll": 0,
+      "distance": 9300,
+      "paintMs": 924.9,
+      "rasterMs": 7.9,
+      "top": "RunTask:10247 ProxyMain::BeginMainFrame:3703 Layerize:1146 Paint:925 HitTest:762 UpdateLayoutTree:291 FunctionCall:275 FireAnimationFrame:250 Commit:172 HandlePostMessage:89",
+      "start": {
+        "cxr": "0",
+        "visible": "1-",
+        "attached": 8
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "6-",
+        "attached": 8
+      },
+      "meanMs": 9.69
+    },
+    {
+      "rep": 0,
+      "cxr": "tx",
+      "frames": {
+        "n": 613,
+        "p50": 6.3,
+        "p95": 25,
+        "max": 112.5
+      },
+      "over50": 4,
+      "loaf": 3,
+      "loafMs": 226,
+      "measuresDuringScroll": 0,
+      "distance": 9600,
+      "paintMs": 967,
+      "rasterMs": 6.6,
+      "top": "RunTask:10426 ProxyMain::BeginMainFrame:3841 Layerize:1173 Paint:967 HitTest:913 FunctionCall:399 FireAnimationFrame:373 UpdateLayoutTree:228 Commit:175 GPUTask:86",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "6+ 7+",
+        "attached": 11
+      },
+      "meanMs": 9.79
+    },
+    {
+      "rep": 1,
+      "cxr": "tx",
+      "frames": {
+        "n": 615,
+        "p50": 6.3,
+        "p95": 18.9,
+        "max": 125
+      },
+      "over50": 4,
+      "loaf": 3,
+      "loafMs": 265,
+      "measuresDuringScroll": 0,
+      "distance": 9500,
+      "paintMs": 958,
+      "rasterMs": 6.3,
+      "top": "RunTask:10370 ProxyMain::BeginMainFrame:3815 Layerize:1140 Paint:958 HitTest:883 FunctionCall:356 FireAnimationFrame:323 UpdateLayoutTree:283 Commit:173 HandlePostMessage:93",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "6+",
+        "attached": 11
+      },
+      "meanMs": 9.76
+    },
+    {
+      "rep": 1,
+      "cxr": "0",
+      "frames": {
+        "n": 632,
+        "p50": 6.3,
+        "p95": 18.8,
+        "max": 106.3
+      },
+      "over50": 4,
+      "loaf": 3,
+      "loafMs": 214,
+      "measuresDuringScroll": 0,
+      "distance": 9600,
+      "paintMs": 934.1,
+      "rasterMs": 6.3,
+      "top": "RunTask:10186 ProxyMain::BeginMainFrame:3674 Layerize:1166 Paint:934 HitTest:787 FunctionCall:326 FireAnimationFrame:297 UpdateLayoutTree:230 Commit:162 HandlePostMessage:87",
+      "start": {
+        "cxr": "0",
+        "visible": "1-",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "6- 7-",
+        "attached": 11
+      },
+      "meanMs": 9.49
+    },
+    {
+      "rep": 2,
+      "cxr": "0",
+      "frames": {
+        "n": 578,
+        "p50": 6.3,
+        "p95": 25,
+        "max": 143.8
+      },
+      "over50": 4,
+      "loaf": 4,
+      "loafMs": 336,
+      "measuresDuringScroll": 0,
+      "distance": 9500,
+      "paintMs": 958.3,
+      "rasterMs": 6.3,
+      "top": "RunTask:10763 ProxyMain::BeginMainFrame:3976 Layerize:1245 Paint:958 HitTest:870 FunctionCall:463 FireAnimationFrame:438 UpdateLayoutTree:299 Commit:192 HandlePostMessage:90",
+      "start": {
+        "cxr": "0",
+        "visible": "1-",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "0",
+        "visible": "6-",
+        "attached": 11
+      },
+      "meanMs": 10.38
+    },
+    {
+      "rep": 2,
+      "cxr": "tx",
+      "frames": {
+        "n": 628,
+        "p50": 6.3,
+        "p95": 18.9,
+        "max": 125
+      },
+      "over50": 4,
+      "loaf": 3,
+      "loafMs": 265,
+      "measuresDuringScroll": 0,
+      "distance": 9600,
+      "paintMs": 966.6,
+      "rasterMs": 6.3,
+      "top": "RunTask:10275 ProxyMain::BeginMainFrame:3704 Layerize:1144 Paint:967 HitTest:771 FunctionCall:330 FireAnimationFrame:313 UpdateLayoutTree:280 Commit:163 HandlePostMessage:86",
+      "start": {
+        "cxr": "tx",
+        "visible": "1+",
+        "attached": 11
+      },
+      "end": {
+        "cxr": "tx",
+        "visible": "6+ 7+",
+        "attached": 11
+      },
+      "meanMs": 9.55
+    }
+  ]
+}

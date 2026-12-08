@@ -1,0 +1,58 @@
+/* ======================================================================
+ * AE-1 · A 为底，只借 E 的三处斜线（轻）
+ * 叠在 a.css 之后：新闻纸、墨黑、唯一的朱红、实心墨黑的拇指索引、粗细两级的线，全部照 A。
+ * 只改三处：
+ *   1. 文档库标题栏：右端一块朱红斜场 + 一道平行的墨黑斜条，只占标题栏本身的高度，
+ *      不伸进顶栏；标题保持水平。
+ *   2. 当前文件标签：右边斜切一刀（只切一边）。
+ *   3. 「加入文档」：右边斜切一刀，像一面旗。
+ * 其余（列表、菜单、其他按钮、设置）一律保持 A 的直角。
+ *
+ * 焦点环：会获得焦点的部件（标签、按钮）只用背景渐变画斜边，不用 clip-path，
+ * 所以 2px 焦点环完整、不被裁；clip-path 只用在不会获得焦点的伪元素上。
+ * 斜度：控件上的斜边 15°（105deg），标题栏的大斜场 30°，与 E 相同。
+ * ====================================================================== */
+
+:root[data-cx='a'][data-style][data-theme] {
+  --cx-red-field: var(--cx-red);
+
+  /* ---- 1. 文档库标题栏：朱红斜场在右端，工具压在上面；墨黑斜条与它平行 ---- */
+  & .library-header { position: relative; isolation: isolate; padding-top: 18px; padding-bottom: 18px; }
+  & .library-header::before { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; right: 0; width: 540px; pointer-events: none;
+    background: var(--cx-red-field); clip-path: polygon(52px 0, 100% 0, 100% 100%, 0 100%); }
+  /* A 在粗线左端的那一小段朱红，换成这道墨黑斜条（::after 复用）。 */
+  & .library-header::after { left: auto; right: calc(540px - 52px + 10px); top: 0; bottom: 0; width: 59px; height: auto; pointer-events: none;
+    background: var(--cx-rule); clip-path: polygon(52px 0, 59px 0, 7px 100%, 0 100%); }
+  & :is(.library-search, .library-sort, .view-switch) { border-color: var(--cx-rule); }
+
+  /* ---- 2. 当前文件标签：左、上照 A（墨线框 + 顶上一道朱红），右边是一条 15° 的斜墨线 ----
+     斜线、顶上的朱红条与填充都画在背景里（第一层是朱红条，按同一角度在斜线外沿收住）：
+     上边一直到右上角，右下角让出约 10px 的三角。 */
+  & .tab-strip.liquid-group > .file-tab.selected,
+  & .tab-strip > .file-tab.selected { border: 0; border-top: 1px solid var(--cx-rule); border-left: 1px solid var(--cx-rule); box-shadow: none; padding-right: 12px;
+    background:
+      linear-gradient(105deg, var(--cx-red) calc(100% - 1.2px), transparent calc(100% - 1px)) left top / 100% 4px no-repeat,
+      linear-gradient(105deg, var(--surface) calc(100% - 11.9px), var(--cx-rule) calc(100% - 11.7px), var(--cx-rule) calc(100% - 10.1px), transparent calc(100% - 9.9px)); }
+
+  /* ---- 3. 加入文档：右边斜切，像一面旗 ---- */
+  & .import-button { background: linear-gradient(105deg, var(--cx-red) calc(100% - 13px), transparent calc(100% - 12px)); }
+  & .import-button:hover:not(:disabled) { background: linear-gradient(105deg, var(--cx-red-hover) calc(100% - 13px), transparent calc(100% - 12px)); }
+  & .import-button kbd { margin-right: 10px; }
+}
+
+:root[data-cx='a'][data-style][data-theme='dark'] {
+  /* 深色：斜场压暗一档（大面积的亮朱红太刺眼），墨黑斜条反成纸色。 */
+  --cx-red-field: #a82a17;
+}
+
+/* 高对比度（Windows 对比主题）：渐变背景会被浏览器去掉，斜切的部件补一道系统色边框。 */
+@media (forced-colors: active) {
+  :root[data-cx='a'][data-style][data-theme] {
+    & .import-button { border: 1px solid ButtonText; }
+    & .tab-strip.liquid-group > .file-tab.selected,
+    & .tab-strip > .file-tab.selected { border: 1px solid CanvasText; border-bottom: 0; }
+    /* 应用本来有 .liquid-indicator { background: Highlight } 的兜底，但主题里更具体的 background 把它盖掉了
+       （A 也一样）：这里按主题的选择器再写一次。 */
+    & :is(.workspace-nav, .tag-nav, .view-switch, .context-menu, .settings-tabs) > .liquid-indicator { background: Highlight; opacity: .35; }
+  }
+}

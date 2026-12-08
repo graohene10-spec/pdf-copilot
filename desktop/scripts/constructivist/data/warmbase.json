@@ -1,0 +1,265 @@
+[
+  {
+    "name": "library",
+    "elements": 253,
+    "changedByRegion": {
+      "other": 6,
+      ".app-sidebar": 7,
+      ".app-topbar": 2,
+      ".library-view": 10
+    },
+    "changedProps": {
+      "paddingLeft": 3,
+      "paddingTop": 2,
+      "fontFamily": 5,
+      "fontSize": 1,
+      "letterSpacing": 1,
+      "lineHeight": 1,
+      "borderTopColor": 6,
+      "borderLeftColor": 6,
+      "borderTopWidth": 2,
+      "borderLeftWidth": 2,
+      "backgroundColor": 4,
+      "marginLeft": 7,
+      "opacity": 8
+    },
+    "samples": {
+      "other": [
+        "div.app-shell: paddingLeft,paddingTop",
+        "div.manifold-doodle: fontFamily",
+        "canvas.manifold-canvas.manifold-layer: fontFamily",
+        "canvas.manifold-canvas: fontFamily",
+        "div.manifold-notes: fontFamily",
+        "p.manifold-note.slot-0: fontFamily,fontSize,letterSpacing,lineHeight"
+      ],
+      ".app-sidebar": [
+        "aside.app-sidebar: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth",
+        "kbd.: backgroundColor,borderTopColor,borderLeftColor,marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft",
+        "button.: backgroundColor,borderTopColor,borderLeftColor"
+      ],
+      ".app-topbar": [
+        "header.app-topbar: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,paddingLeft",
+        "div.topbar-actions: backgroundColor,borderTopColor,borderLeftColor,paddingLeft,paddingTop,marginLeft"
+      ],
+      ".library-view": [
+        "div.library-tools: marginLeft",
+        "span.summary-note: marginLeft",
+        "article.document-card.markdown: opacity",
+        "article.document-card.markdown: opacity",
+        "article.document-card.markdown: opacity",
+        "article.document-card.pdf: opacity"
+      ]
+    }
+  },
+  {
+    "name": "markdown+assistant",
+    "elements": 228,
+    "changedByRegion": {
+      "other": 1,
+      ".app-sidebar": 7,
+      ".app-topbar": 3,
+      ".file-tabs": 3,
+      ".reader-tools": 5,
+      ".markdown-scroll": 1,
+      ".ai-pane": 5
+    },
+    "changedProps": {
+      "paddingLeft": 6,
+      "paddingTop": 3,
+      "borderTopColor": 15,
+      "borderLeftColor": 14,
+      "borderTopWidth": 5,
+      "borderLeftWidth": 4,
+      "backgroundColor": 8,
+      "marginLeft": 7,
+      "fontWeight": 3,
+      "display": 1,
+      "boxShadow": 2,
+      "color": 1,
+      "outlineColor": 1
+    },
+    "samples": {
+      "other": [
+        "div.app-shell.has-reader: paddingLeft,paddingTop"
+      ],
+      ".app-sidebar": [
+        "aside.app-sidebar: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth",
+        "kbd.: backgroundColor,borderTopColor,borderLeftColor,marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft",
+        "button.: backgroundColor,borderTopColor,borderLeftColor"
+      ],
+      ".app-topbar": [
+        "header.app-topbar.with-tabs: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,paddingLeft",
+        "div.topbar-actions: backgroundColor,borderTopColor,borderLeftColor,paddingLeft,paddingTop",
+        "button.ai-toggle.active: fontWeight,marginLeft"
+      ],
+      ".file-tabs": [
+        "button.tab-library: backgroundColor,borderTopColor,borderLeftColor,fontWeight",
+        "span.: fontWeight",
+        "span.liquid-indicator.visible: backgroundColor,display"
+      ],
+      ".reader-tools": [
+        "div.reader-tools: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,paddingLeft",
+        "div.reader-zoom: backgroundColor,borderTopColor,borderLeftColor",
+        "button.: borderTopColor,borderLeftColor",
+        "button.zoom-fit: borderTopColor,borderLeftColor",
+        "button.: borderTopColor,borderLeftColor"
+      ],
+      ".markdown-scroll": [
+        "article.markdown-paper: marginLeft"
+      ],
+      ".ai-pane": [
+        "aside.ai-pane: borderTopColor,borderTopWidth",
+        "header.ai-header.draggable: backgroundColor,borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,boxShadow,paddingLeft,marginLeft",
+        "div.ai-composer: paddingLeft,paddingTop",
+        "i.context-slash: boxShadow",
+        "button.send-button: color,borderTopColor,borderLeftColor,outlineColor"
+      ]
+    }
+  },
+  {
+    "name": "pdf+assistant",
+    "elements": 1449,
+    "changedByRegion": {
+      "other": 3,
+      ".app-sidebar": 5,
+      ".app-topbar": 3,
+      ".file-tabs": 3,
+      ".reader-tools": 2,
+      ".ai-pane": 70
+    },
+    "changedProps": {
+      "paddingTop": 4,
+      "borderTopColor": 11,
+      "borderLeftColor": 10,
+      "borderTopWidth": 5,
+      "borderLeftWidth": 4,
+      "backgroundColor": 6,
+      "marginLeft": 6,
+      "paddingLeft": 7,
+      "fontWeight": 3,
+      "display": 2,
+      "boxShadow": 2,
+      "opacity": 4,
+      "fontSize": 59,
+      "letterSpacing": 44,
+      "lineHeight": 44,
+      "color": 1,
+      "outlineColor": 1
+    },
+    "samples": {
+      "other": [
+        "div.app-shell.has-reader: paddingTop",
+        "div.pdf-hscroll: display",
+        "span.pdf-hscroll-thumb: backgroundColor"
+      ],
+      ".app-sidebar": [
+        "aside.app-sidebar: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth",
+        "kbd.: backgroundColor,borderTopColor,borderLeftColor,marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft"
+      ],
+      ".app-topbar": [
+        "header.app-topbar.with-tabs: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,paddingLeft",
+        "div.topbar-actions: backgroundColor,borderTopColor,borderLeftColor,paddingLeft,paddingTop",
+        "button.ai-toggle.active: fontWeight,marginLeft"
+      ],
+      ".file-tabs": [
+        "button.tab-library: fontWeight",
+        "span.: fontWeight",
+        "span.liquid-indicator.visible: backgroundColor,display"
+      ],
+      ".reader-tools": [
+        "div.reader-tools: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,paddingLeft",
+        "div.reader-zoom: backgroundColor,borderTopColor,borderLeftColor"
+      ],
+      ".ai-pane": [
+        "aside.ai-pane: borderTopColor,borderTopWidth",
+        "header.ai-header.draggable: backgroundColor,borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,boxShadow,paddingLeft,marginLeft",
+        "article.ai-message.user: opacity",
+        "div.user-question: borderTopColor,borderLeftColor",
+        "article.ai-message.assistant: opacity",
+        "div.answer-body: fontSize,letterSpacing,lineHeight"
+      ]
+    }
+  },
+  {
+    "name": "settings",
+    "elements": 1645,
+    "changedByRegion": {
+      "other": 3,
+      ".app-sidebar": 5,
+      ".app-topbar": 3,
+      ".file-tabs": 3,
+      ".reader-tools": 2,
+      ".ai-pane": 70,
+      ".settings-dialog": 3
+    },
+    "changedProps": {
+      "paddingTop": 4,
+      "borderTopColor": 11,
+      "borderLeftColor": 10,
+      "borderTopWidth": 5,
+      "borderLeftWidth": 4,
+      "backgroundColor": 6,
+      "marginLeft": 6,
+      "paddingLeft": 7,
+      "fontWeight": 3,
+      "display": 2,
+      "boxShadow": 5,
+      "opacity": 4,
+      "fontSize": 59,
+      "letterSpacing": 44,
+      "lineHeight": 44,
+      "color": 1,
+      "outlineColor": 1
+    },
+    "samples": {
+      "other": [
+        "div.app-shell.has-reader: paddingTop",
+        "div.pdf-hscroll: display",
+        "span.pdf-hscroll-thumb: backgroundColor"
+      ],
+      ".app-sidebar": [
+        "aside.app-sidebar: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth",
+        "kbd.: backgroundColor,borderTopColor,borderLeftColor,marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft",
+        "span.: marginLeft"
+      ],
+      ".app-topbar": [
+        "header.app-topbar.with-tabs: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,paddingLeft",
+        "div.topbar-actions: backgroundColor,borderTopColor,borderLeftColor,paddingLeft,paddingTop",
+        "button.ai-toggle.active: fontWeight,marginLeft"
+      ],
+      ".file-tabs": [
+        "button.tab-library: fontWeight",
+        "span.: fontWeight",
+        "span.liquid-indicator.visible: backgroundColor,display"
+      ],
+      ".reader-tools": [
+        "div.reader-tools: borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,paddingLeft",
+        "div.reader-zoom: backgroundColor,borderTopColor,borderLeftColor"
+      ],
+      ".ai-pane": [
+        "aside.ai-pane: borderTopColor,borderTopWidth",
+        "header.ai-header.draggable: backgroundColor,borderTopColor,borderLeftColor,borderTopWidth,borderLeftWidth,boxShadow,paddingLeft,marginLeft",
+        "article.ai-message.user: opacity",
+        "div.user-question: borderTopColor,borderLeftColor",
+        "article.ai-message.assistant: opacity",
+        "div.answer-body: fontSize,letterSpacing,lineHeight"
+      ],
+      ".settings-dialog": [
+        "div.settings-group: boxShadow",
+        "div.settings-group: boxShadow",
+        "div.settings-group.font-files: boxShadow"
+      ]
+    }
+  }
+]
