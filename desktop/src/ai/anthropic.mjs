@@ -65,9 +65,10 @@ export async function streamAnthropic(options, chatPayload) {
     message = await stream.finalMessage();
   } catch (error) {
     if (signal?.aborted) throw signal.reason || error;
-    if (error instanceof Anthropic.AuthenticationError) throw new Error('Claude 拒绝了这个 API Key，请在设置里检查。');
-    if (error instanceof Anthropic.RateLimitError) throw new Error('Claude 接口限流了，请稍后再试。');
-    if (error instanceof Anthropic.APIError) throw new Error(`服务返回 HTTP ${error.status ?? ''}：${String(error.message || '').split(apiKey).join('[已隐藏]').slice(0, 500)}`);
+    // 状态码带上，和其他服务一样：限流、服务端出错时调用方可以等一会儿再试。
+    if (error instanceof Anthropic.AuthenticationError) throw Object.assign(new Error('Claude 拒绝了这个 API Key，请在设置里检查。'), { status: error.status });
+    if (error instanceof Anthropic.RateLimitError) throw Object.assign(new Error('Claude 接口限流了，请稍后再试。'), { status: error.status });
+    if (error instanceof Anthropic.APIError) throw Object.assign(new Error(`服务返回 HTTP ${error.status ?? ''}：${String(error.message || '').split(apiKey).join('[已隐藏]').slice(0, 500)}`), { status: error.status });
     throw error;
   }
   if (message.usage) onUsage?.({ input: message.usage.input_tokens, output: message.usage.output_tokens });

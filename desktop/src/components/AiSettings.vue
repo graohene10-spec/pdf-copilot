@@ -4,7 +4,7 @@ import ModelCombo from './ModelCombo.vue'
 import { ref, reactive, computed, onBeforeUnmount } from 'vue'
 import { PROVIDERS, PROTOCOLS, getProvider } from '../ai/providers.mjs'
 import { nativeModelInventory, codexCheck, checkCodex, antigravityInventory, antigravityCheck, checkAntigravity, isNative } from '../ai/native-models'
-import { loadAiSettings, loadApiKey, saveAiSettings, saveCredential, supportsFast, TRANSLATION_DEFAULTS, EXPLAIN_DEFAULTS, VISUAL_DEFAULTS, ASK_DEFAULTS, PREDICT_DEFAULTS } from '../ai/settings.mjs'
+import { loadAiSettings, loadApiKey, saveAiSettings, saveCredential, supportsFast, TRANSLATION_DEFAULTS, EXPLAIN_DEFAULTS, VISUAL_DEFAULTS, ASK_DEFAULTS, PREDICT_DEFAULTS, REFSCAN_DEFAULTS, refscanSettings } from '../ai/settings.mjs'
 import { concreteChoice } from '../ai/translate-model'
 import { ANTIGRAVITY_RISK, antigravityAccepted, confirmAntigravity } from '../ai/antigravity-consent'
 import { codexTimings } from '../ai/native.mjs'
@@ -25,6 +25,7 @@ main.translation = tr0; main.explain = ex0
 main.visual = { ...VISUAL_DEFAULTS, ...(main.visual || {}) }
 main.ask = { ...ASK_DEFAULTS, ...(main.ask || {}) }
 main.predict = { ...PREDICT_DEFAULTS, ...(main.predict || {}) }
+main.refscan = { ...REFSCAN_DEFAULTS, ...(main.refscan || {}) }
 // 每家服务的地址和协议各记一份，功能只管选哪一家。
 const connections = reactive<Record<string, { baseUrl: string; protocol: string }>>({})
 for (const item of PROVIDERS as any[]) connections[item.id] = { baseUrl: main.connections?.[item.id]?.baseUrl || item.baseUrl || '', protocol: main.connections?.[item.id]?.protocol || item.protocol || 'chat' }
@@ -56,7 +57,10 @@ async function copyTimings() {
 }
 const codexReady = computed(() => nativeModels.value.length > 0)
 let disposed = false
-void Promise.all((PROVIDERS as any[]).filter(item => !isNative(item.id)).map(async item => { try { const value = await loadApiKey(item.id); if (!keyEdited.has(item.id)) keys[item.id] = value || '' } catch { keys[item.id] ||= '' } })).finally(() => { keysLoading.value = false })
+void Promise.all((PROVIDERS as any[]).filter(item => !isNative(item.id)).map(async item => { try { const value = await loadApiKey(item.id); if (!keyEdited.has(item.id)) keys[item.id] = value || '' } catch { keys[item.id] ||= '' } }))
+  // 引用识别还没选过服务：读到各家的 Key 后按 refscanSettings 的规则补上，补好之前不让保存。
+  .then(async () => { if (!main.refscan.provider) { Object.assign(main.refscan, (await refscanSettings(main)).refscan); settle(slots.find(slot => slot.id === 'refscan')!) } })
+  .finally(() => { keysLoading.value = false })
 const local = (id: string) => id === 'custom' && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(connections[id]?.baseUrl || '')
 const antigravityReady = computed(() => antigravityInventory.value.length > 0)
 const connected = (id: string) => id === 'codex' ? codexReady.value : id === 'antigravity' ? antigravityReady.value : Boolean(keys[id]) || local(id)
@@ -80,7 +84,10 @@ const slots: Slot[] = [
   { id: 'visual', label: '可视化讲解', note: '快速解释里的 Intelligent UI', target: main.visual, follow: true },
   { id: 'ask', label: '自由提问', note: '双击解释卡片的标题提问', target: main.ask, follow: true },
   { id: 'predict', label: '猜你想问', note: '输入框里的预判问题', target: main.predict, follow: true },
+  { id: 'refscan', label: '引用识别', note: '工具条上的 AI 识别引用', target: main.refscan },
 ]
+// 引用识别一本书要发几百个请求：只列填 API Key 的服务，本机登录的账号可能因此被封。
+const providersOf = (slot: Slot): any[] => (PROVIDERS as any[]).filter(item => slot.id !== 'refscan' || !isNative(item.id))
 const following = (slot: Slot) => Boolean(slot.follow) && slot.target.share === 'assistant'
 const modelsOf = (id: string): any[] => id === 'codex' ? nativeModels.value : id === 'antigravity' ? antigravityInventory.value : (getProvider(id) as any)?.models || []
 const effortsOf = (slot: Slot): string[] => (modelsOf(slot.target.provider).find(item => item.id === slot.target.model)?.efforts || (slot.target.provider === 'kimi' || slot.target.provider === 'qwen' ? [] : ['none', 'low', 'medium', 'high'])).filter(Boolean)
@@ -188,13 +195,14 @@ defineExpose({ save, hasChanges: () => edited.value })
         <p class="slot-name"><b>{{ slot.label }}</b><small>{{ slot.id === 'predict' && following(slot) && main.provider === 'antigravity' ? 'Antigravity 不预判，可另选一家' : slot.note }}</small></p>
         <label>服务<select :value="following(slot) ? '' : slot.target.provider" :aria-label="`${slot.label}用的服务`" @input.stop @change.stop="pickProvider(slot, $event.target as HTMLSelectElement)">
           <option v-if="slot.follow" value="">跟阅读助手一样</option>
-          <option v-for="item in (PROVIDERS as any[])" :key="item.id" :value="item.id">{{ item.name }}{{ connected(item.id) ? '' : '（未连接）' }}</option>
+          <option v-for="item in providersOf(slot)" :key="item.id" :value="item.id">{{ item.name }}{{ connected(item.id) ? '' : '（未连接）' }}</option>
         </select></label>
         <template v-if="!following(slot)">
           <label>模型<select v-if="isNative(slot.target.provider)" v-model="slot.target.model" :aria-label="`${slot.label}模型`" :disabled="refreshing" @change="settle(slot)"><option v-if="slot.target.model && !modelsOf(slot.target.provider).some(item => item.id === slot.target.model)" :value="slot.target.model">{{ slot.target.model }}</option><option v-for="item in modelsOf(slot.target.provider).filter(item => item.id)" :key="item.id" :value="item.id">{{ item.name || item.id }}</option></select><ModelCombo v-else v-model="slot.target.model" :models="modelsOf(slot.target.provider)" :label="`${slot.label}模型`" @change="settle(slot)" /></label>
           <label v-if="effortsOf(slot).length">思考强度<select v-model="slot.target.effort" :aria-label="`${slot.label}思考强度`"><option v-if="slot.id === 'assistant'" value="">模型默认</option><option v-for="item in effortsOf(slot)" :key="item" :value="item">{{ EFFORT[item] || item }}</option></select></label>
           <label v-if="tiersOf(slot).length">速度<select :value="tierOf(slot)" :aria-label="`${slot.label}响应速度`" @change="setTier(slot, ($event.target as HTMLSelectElement).value)"><option value="">标准</option><option v-for="item in tiersOf(slot)" :key="item.id" :value="item.id">{{ TIER[item.id] || item.name || item.id }}</option></select></label>
-          <label v-else-if="supportsFast(slot.target.provider)" class="check"><input v-model="slot.target.fast" type="checkbox" /> Fast：更快出字，额度消耗更多</label>
+          <label v-else-if="supportsFast(slot.target.provider) && slot.id !== 'refscan'" class="check"><input v-model="slot.target.fast" type="checkbox" /> Fast：更快出字，额度消耗更多</label>
+          <label v-if="slot.id === 'refscan'">同时请求<select v-model.number="slot.target.concurrency" aria-label="引用识别同时请求"><option v-for="n in [1, 2, 4, 8, 16]" :key="n" :value="n">{{ n }}</option></select></label>
         </template>
       </div>
     </div>

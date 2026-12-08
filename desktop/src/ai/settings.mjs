@@ -88,6 +88,26 @@ export function predictSettings(main = loadAiSettings()) {
   if (own.share !== 'own') return { ...main, predict: own };
   return { ...main, provider: own.provider, baseUrl: own.baseUrl, protocol: own.protocol, model: own.model, effort: own.effort, fast: false, tier: '', predict: own };
 }
+/**
+ * 引用识别用的 AI：一本书要发几百个请求，只用填 API Key 的服务（本机登录的账号可能因此被封）；concurrency 是同时发几个请求。
+ * 没选过服务时：阅读助手用的是 API Key 服务就跟它（自定义接口连模型一起跟），不然取第一家填了 Key 的，都没有就 DeepSeek。
+ * 强度留空时取模型最低的一档（见 concreteChoice）；自定义接口没有强度列表，发 low。
+ */
+export const REFSCAN_DEFAULTS = Object.freeze({ provider: '', baseUrl: '', protocol: 'chat', model: '', effort: '', concurrency: 4 });
+export async function refscanSettings(main = loadAiSettings()) {
+  const { PROVIDERS, getProvider } = await import('./providers.mjs');
+  const api = PROVIDERS.map(item => item.id).filter(id => id !== 'codex' && id !== 'antigravity');
+  const own = { ...REFSCAN_DEFAULTS, ...(main.refscan || {}) };
+  let provider = api.includes(own.provider) ? own.provider : api.includes(main.provider) ? main.provider : '';
+  if (!provider) for (const id of api) if (await loadApiKey(id)) { provider = id; break; }
+  provider ||= 'deepseek';
+  const info = getProvider(provider), chosen = provider === own.provider, assistant = !chosen && provider === main.provider;
+  const connection = chosen ? own : assistant ? main : main.connections?.[provider] || {};
+  const model = chosen ? own.model : assistant && info.custom ? main.model : '';
+  const effort = (chosen ? own.effort : '') || (info.custom ? 'low' : '');
+  const refscan = { ...own, provider, baseUrl: connection.baseUrl || info.baseUrl, protocol: connection.protocol || info.protocol || 'chat', model, effort };
+  return { ...main, provider, baseUrl: refscan.baseUrl, protocol: refscan.protocol, model, effort, fast: false, tier: '', refscan };
+}
 /** 翻译窗口里改模型 / 强度 / Fast：只动 translation 这一块。 */
 export function saveTranslationChoice(patch) {
   let stored = {};

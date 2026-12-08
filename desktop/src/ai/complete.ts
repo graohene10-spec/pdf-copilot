@@ -2,7 +2,7 @@
  * 一次性的模型调用（翻译、/btw、/compress）：读当前 AI 设置，流式返回文字，并把用量记进账本。
  * fast：用小而快的模型（与问题预判相同的选择），翻译这类不需要深思的事用它。
  */
-import { loadAiSettings, loadApiKey, translationSettings, explainSettings, visualSettings, askSettings } from './settings.mjs'
+import { loadAiSettings, loadApiKey, translationSettings, explainSettings, visualSettings, askSettings, refscanSettings } from './settings.mjs'
 import { fastModel } from './predict'
 import { estimateTokens } from './workspace'
 import { recordUsage, type UsageKind } from './usage'
@@ -51,7 +51,9 @@ export type CompleteOptions = { kind: UsageKind; messages: { role: 'user' | 'ass
   /** 解释卡片上的自由提问：用「自由提问」那一栏选的 AI。 */
   ask?: boolean
   /** 后台自己发的（整理记忆、自动压缩）：读者没确认过 Antigravity 时不弹确认框，这次就不发。 */
-  background?: boolean }
+  background?: boolean
+  /** 整段换掉阅读助手的系统提示；json：要模型只回 JSON（引用识别）。 */
+  system?: string; json?: boolean }
 
 /** 选中文字时调用：快速解释用的是 Codex 的话，先把下一段会话备好（见 native.mjs 的 warmNativeThread）。 */
 let prewarmedAt = 0, previousKey = ''
@@ -82,22 +84,28 @@ function slotOf(options: Pick<CompleteOptions, 'kind' | 'visual' | 'ask'>) {
 }
 /** 这次调用会用 Antigravity，而读者还没确认过：先问过再动界面（快速解释、翻译在建卡片之前问）。 */
 export function completeNeedsConsent(options: Pick<CompleteOptions, 'kind' | 'visual' | 'ask'>) { return needsAntigravityConsent(slotOf(options).settings.provider) }
+/** 引用识别用哪家、哪个模型和强度：打开确认框时先看一眼（对话框里显示模型名）。 */
+export async function refscanChoice() {
+  const settings: any = await refscanSettings()
+  return { settings, choice: await translationChoice(settings, '引用识别') }
+}
 export async function complete(options: CompleteOptions): Promise<string> {
-  const { slot, visual, settings } = slotOf(options)
+  // 引用识别有自己的一栏（只用 API Key 服务），没选过时按 refscanSettings 的规则挑。
+  const { slot, visual, settings } = options.kind === 'refscan' ? { slot: '', visual: null, settings: await refscanSettings() as any } : slotOf(options)
   // 第一次用 Antigravity 前先问，取消了就什么都不发；后台自己发的不弹框，没确认过就不发。
   if (needsAntigravityConsent(settings.provider) && !(await antigravityAllowed(!options.background))) throw new AntigravityDeclined()
-  const own = visual ? visual[slot].share === 'own' : options.kind === 'translate' || options.kind === 'explain'
+  const own = visual ? visual[slot].share === 'own' : options.kind === 'translate' || options.kind === 'explain' || options.kind === 'refscan'
   const apiKey = isNative(settings.provider) ? '' : await loadApiKey(settings.provider)
   const keyless = settings.provider === 'custom' && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(settings.baseUrl || '')
   if (!isNative(settings.provider) && !apiKey && !keyless) throw new Error('请先在设置里连接 AI 服务。')
   options.signal.throwIfAborted()
-  const choice = own ? await translationChoice(settings, slot === 'visual' ? '可视化讲解' : slot === 'ask' ? '自由提问' : options.kind === 'explain' ? '快速解释' : '翻译', options.kind === 'explain')
+  const choice = own ? await translationChoice(settings, slot === 'visual' ? '可视化讲解' : slot === 'ask' ? '自由提问' : options.kind === 'explain' ? '快速解释' : options.kind === 'refscan' ? '引用识别' : '翻译', options.kind === 'explain')
     : options.fast ? fastModel(settings) : { model: settings.model || '', effort: settings.effort || '' }
   const { streamChat } = await import('./providers.mjs')
   let text = '', reported: { input?: number; output?: number; reasoning?: number } | undefined
   const started = Date.now()
   try {
-    await streamChat({ ...settings, ...choice, quickExplain: options.kind === 'explain', useSavedTier: options.kind === 'explain' && Boolean(settings.model && settings.effort), fast: own ? settings.fast : options.fast ? false : settings.fast, tier: own ? settings.tier : options.fast ? '' : settings.tier, apiKey, signal: options.signal, messages: options.messages, ...(options.extraInstructions ? { extraInstructions: options.extraInstructions } : {}),
+    await streamChat({ ...settings, ...choice, quickExplain: options.kind === 'explain', useSavedTier: options.kind === 'explain' && Boolean(settings.model && settings.effort), fast: own ? settings.fast : options.fast ? false : settings.fast, tier: own ? settings.tier : options.fast ? '' : settings.tier, apiKey, signal: options.signal, messages: options.messages, ...(options.extraInstructions ? { extraInstructions: options.extraInstructions } : {}), system: options.system, json: options.json,
       onDelta: (delta: string) => { text += delta; options.onDelta?.(delta, text) }, onReasoning: (delta: string) => options.onReasoning?.(delta),
       onUsage: (usage: { input?: number; output?: number; reasoning?: number }) => { reported = { input: (reported?.input || 0) + (usage.input || 0), output: (reported?.output || 0) + (usage.output || 0), reasoning: (reported?.reasoning || 0) + (usage.reasoning || 0) } } })
     // 刚用过的连接还在池里，不必马上再预热。

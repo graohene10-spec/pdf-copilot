@@ -93,7 +93,7 @@ function makeLine(boxes: Box[], h: number): Line {
   return { boxes, offsets, text, x: boxes[0].x, right: boxes.at(-1)!.right, y: boxes[0].y }
 }
 
-function layout(page: PageText) {
+export function layout(page: PageText) {
   const boxes: Box[] = []
   for (const [item, it] of page.items.entries()) {
     if (!it.str || it.dir === 'ttb' || it.dir === 'rtl' || Math.abs(it.transform[1]) > Math.abs(it.transform[0]) * .2) continue
