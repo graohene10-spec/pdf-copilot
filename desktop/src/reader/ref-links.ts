@@ -1,21 +1,25 @@
-// 书内超链接：定理、引理、式子这类带编号的引用。后台把整本书的文字读一遍建索引（references.ts），
+// 书内超链接：定理、引理、式子这类带编号的引用。读者点「识别」时把整本书的文字读一遍建索引（references.ts），
 // 页面画好后在引用处铺一层透明按钮，带一条淡淡的下划线。原书自带的链接在同一处时让给原书。
 import { pacer } from './pace.mjs'
 import { createReferenceIndex, type RefLink, type RefDefinition } from './references'
 
 export type { RefLink, RefDefinition }
 
-/** 一页一页取文字，取完整本书再配对（引用常常写在被引的那条前面）。stale() 为真就中途放弃。 */
-export async function buildReferenceIndex(pdf: any, outline: { title: string; page: number | null; depth: number }[], stale: () => boolean) {
+/** 一页一页取文字，取完整本书再配对（引用常常写在被引的那条前面）。每读完一页报一次读到第几页；stale() 为真就中途放弃。
+ *  textless：整本书一个字也没取到（扫描版没有文字层）。 */
+export async function buildReferenceIndex(pdf: any, outline: { title: string; page: number | null; depth: number }[], stale: () => boolean, progress: (pages: number) => void) {
   const index = createReferenceIndex({ outline }), pause = pacer(12)
+  let textless = true
   for (let number = 1; number <= pdf.numPages; number++) {
     const page = await pdf.getPage(number)
     const content = await page.getTextContent()
     if (stale()) return null
+    if (textless) textless = !content.items.some((item: any) => item.str?.trim())
     index.addPage({ page: number, items: content.items, styles: content.styles, view: page.view })
+    progress(number)
     await pause()
   }
-  return index.finish().links
+  return { links: index.finish().links, textless }
 }
 
 /** 在一页的链接层里铺引用按钮。位置按页面大小的百分比记：页面先拉伸着等重画时也对得上。 */

@@ -2,7 +2,8 @@ import type { RefDefinition, RefLink } from './references'
 
 // Keep the key stable so replacing a file or upgrading pdf.js overwrites the old index.
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
-const FORMAT = 3
+// Bumped whenever the recognition rules change. Formats 1-3 share one layout, so older indexes still load (as stale).
+export const FORMAT = 3
 const VALUE_LIMIT = 1024 * 1024
 
 /** Small indexes are JSON. Compress only when the JSON would exceed the setting limit. */
@@ -23,14 +24,17 @@ export async function unpackReferences(value: string | null) {
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
 }
 
-export async function referenceSignature(pdf: { fingerprints: (string | null)[]; numPages: number }, version: string, data: Uint8Array) {
+/** The book itself. A different identity means a different file, and its index no longer applies. */
+export async function referenceIdentity(pdf: { fingerprints: (string | null)[]; numPages: number }, data: Uint8Array) {
   // Some PDFs keep their trailer ID across edits. Hash the bytes already read by the library.
   const digest = await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>)
   const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-  return JSON.stringify([version, pdf.fingerprints, pdf.numPages, data.byteLength, hash])
+  return JSON.stringify([pdf.fingerprints, pdf.numPages, data.byteLength, hash])
 }
 
-export function serializeReferences(links: Map<number, RefLink[]>, signature: string) {
+// Stored as [format, signature, definitions, pages, textless?]. The signature keeps the old shape
+// [pdf.js version, ...identity], so indexes built since 0.10.165 still read.
+export function serializeReferences(links: Map<number, RefLink[]>, identity: string, version: string, textless = false) {
   const targets = new Map<RefDefinition, number>()
   const pages = Array.from(links, ([page, refs]) => [page, refs.map(({ target, label, segments }) => {
     let id = targets.get(target)
@@ -38,16 +42,21 @@ export function serializeReferences(links: Map<number, RefLink[]>, signature: st
     return [id, label === target.label ? 0 : label, ...segments.flatMap(s => [s.item, s.start, s.end])]
   })])
   const definitions = Array.from(targets.keys(), t => [t.kind, t.number, t.label, t.page, t.x, t.y, ...t.column])
-  return JSON.stringify([FORMAT, signature, definitions, pages])
+  return JSON.stringify([FORMAT, JSON.stringify([version, ...JSON.parse(identity)]), definitions, pages, ...(textless ? [1] : [])])
 }
 
-export function deserializeReferences(raw: string | null, signature: string, pageCount: number): Map<number, RefLink[]> | null {
+export type StoredReferences = { links: Map<number, RefLink[]>; stale: boolean; textless: boolean }
+
+/** Null when the index belongs to another file or is damaged. Older rules or another pdf.js still load, marked stale. */
+export function deserializeReferences(raw: string | null, identity: string, version: string, pageCount: number): StoredReferences | null {
   if (!raw) return null
   const validPage = (n: number) => Number.isSafeInteger(n) && n >= 1 && n <= pageCount
   const offset = (n: number) => Number.isSafeInteger(n) && n >= 0
   try {
-    const [format, stored, definitions, pages] = JSON.parse(raw)
-    if (format !== FORMAT || stored !== signature || !Array.isArray(definitions) || !Array.isArray(pages)) return null
+    const [format, signature, definitions, pages, textless] = JSON.parse(raw)
+    if (!Number.isSafeInteger(format) || format < 1 || format > FORMAT || typeof signature !== 'string' || !Array.isArray(definitions) || !Array.isArray(pages)) return null
+    const [built, ...book] = JSON.parse(signature)
+    if (JSON.stringify(book) !== identity) return null
     const targets: RefDefinition[] = []
     for (const row of definitions) {
       if (!Array.isArray(row) || row.length !== 8) return null
@@ -74,6 +83,6 @@ export function deserializeReferences(raw: string | null, signature: string, pag
       }
       links.set(page, refs)
     }
-    return links
+    return { links, stale: format !== FORMAT || built !== version, textless: textless === 1 }
   } catch { return null }
 }

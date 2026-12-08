@@ -1,44 +1,68 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReferenceIndex } from '../src/reader/references.ts'
-import { deserializeReferences, packReferences, referenceSignature, serializeReferences, unpackReferences } from '../src/reader/reference-cache.ts'
+import { FORMAT, deserializeReferences, packReferences, referenceIdentity, serializeReferences, unpackReferences } from '../src/reader/reference-cache.ts'
 
 function item(str, x, y, width = str.length * 6, height = 12, fontName = 'Body') {
   return { str, transform: [height, 0, 0, height, x, y], width, height, fontName }
 }
 const page = (n, ...items) => ({ page: n, items, view: [0, 0, 600, 800] })
+const BOOK = JSON.stringify([['fixture', null], 1, 2, 'hash'])
 function read(pages, options) {
   const index = createReferenceIndex(options)
   for (const page of pages) index.addPage(page)
   const result = index.finish()
-  const raw = serializeReferences(result.links, 'fixture')
-  assert.deepEqual(deserializeReferences(raw, 'fixture', Math.max(...pages.map(p => p.page))), result.links)
+  const raw = serializeReferences(result.links, BOOK, '6.4')
+  assert.deepEqual(deserializeReferences(raw, BOOK, '6.4', Math.max(...pages.map(p => p.page))).links, result.links)
   return result
 }
 
-test('索引格式、PDF.js 版本、文件指纹、页数或实际内容变化均触发缓存未命中', async () => {
+test('换了文件（指纹、页数、字节或内容变了）索引作废；只是识别规则或 PDF.js 版本变了，旧索引照常读出、标为过期', async () => {
   const pdf = { fingerprints: ['original', null], numPages: 2 }
   const bytes = Uint8Array.of(7, 9)
-  const signature = await referenceSignature(pdf, '6.4', bytes)
-  const raw = serializeReferences(new Map(), signature)
-  assert.deepEqual(deserializeReferences(raw, signature, 2), new Map())
+  const identity = await referenceIdentity(pdf, bytes)
+  const raw = serializeReferences(new Map(), identity, '6.4')
+  assert.deepEqual(deserializeReferences(raw, identity, '6.4', 2), { links: new Map(), stale: false, textless: false })
+  assert.equal(deserializeReferences(raw, identity, '6.5', 2).stale, true)
   const older = JSON.parse(raw)
   older[0]--
-  assert.equal(deserializeReferences(JSON.stringify(older), signature, 2), null)
+  assert.equal(deserializeReferences(JSON.stringify(older), identity, '6.4', 2).stale, true)
+  older[0] = FORMAT + 1
+  assert.equal(deserializeReferences(JSON.stringify(older), identity, '6.4', 2), null)
   for (const changed of [
-    referenceSignature(pdf, '6.5', bytes),
-    referenceSignature({ ...pdf, fingerprints: ['other', null] }, '6.4', bytes),
-    referenceSignature({ ...pdf, fingerprints: ['original', 'updated'] }, '6.4', bytes),
-    referenceSignature({ ...pdf, numPages: 3 }, '6.4', bytes),
-    referenceSignature(pdf, '6.4', Uint8Array.of(7)),
-    referenceSignature(pdf, '6.4', Uint8Array.of(9, 7)),
-  ]) assert.equal(deserializeReferences(raw, await changed, 2), null)
+    referenceIdentity({ ...pdf, fingerprints: ['other', null] }, bytes),
+    referenceIdentity({ ...pdf, fingerprints: ['original', 'updated'] }, bytes),
+    referenceIdentity({ ...pdf, numPages: 3 }, bytes),
+    referenceIdentity(pdf, Uint8Array.of(7)),
+    referenceIdentity(pdf, Uint8Array.of(9, 7)),
+  ]) assert.equal(deserializeReferences(raw, await changed, '6.4', 2), null)
+})
+
+test('0.10.165～0.10.168 自动建好的缓存（签名是 [PDF.js 版本, 指纹, 页数, 字节数, SHA-256]）按已识别读出', async () => {
+  const pdf = { fingerprints: ['abc', null], numPages: 2 }
+  const bytes = Uint8Array.of(1, 2, 3)
+  const identity = await referenceIdentity(pdf, bytes)
+  const [, , , hash] = JSON.parse(identity)
+  // 0.10.168 的 referenceSignature 写法。
+  const signature = JSON.stringify(['6.4.299', pdf.fingerprints, pdf.numPages, bytes.byteLength, hash])
+  const definition = ['theorem', '1.2', 'Theorem 1.2', 2, 40, 600, 40, 560]
+  for (const format of [1, 2, 3]) {
+    const stored = deserializeReferences(JSON.stringify([format, signature, [definition], [[1, [[0, 0, 0, 4, 16]]]]]), identity, '6.4.299', 2)
+    assert.equal(stored.stale, format !== 3)
+    assert.equal(stored.links.get(1)[0].target.label, 'Theorem 1.2')
+    assert.deepEqual(stored.links.get(1)[0].segments, [{ item: 0, start: 4, end: 16 }])
+  }
+})
+
+test('没有文字层的书记一笔，读回来仍是没有文字层', () => {
+  const raw = serializeReferences(new Map(), BOOK, '6.4', true)
+  assert.deepEqual(deserializeReferences(raw, BOOK, '6.4', 1), { links: new Map(), stale: false, textless: true })
 })
 
 test('损坏的设置值、目标或文字区间可安全回退', () => {
   const { links } = read([page(1, item('Lemma 2.1. A bound.', 45, 680), item('See Lemma 2.1.', 45, 600))])
-  const raw = serializeReferences(links, 'fixture')
-  for (const invalid of [null, '', '[', '{}']) assert.equal(deserializeReferences(invalid, 'fixture', 1), null)
+  const raw = serializeReferences(links, BOOK, '6.4')
+  for (const invalid of [null, '', '[', '{}', JSON.stringify([3, 'not json', [], []])]) assert.equal(deserializeReferences(invalid, BOOK, '6.4', 1), null)
   for (const damage of [
     value => { value[2][0][3] = 0 },
     value => { value[2][0][6] = null },
@@ -48,12 +72,12 @@ test('损坏的设置值、目标或文字区间可安全回退', () => {
   ]) {
     const value = JSON.parse(raw)
     damage(value)
-    assert.equal(deserializeReferences(JSON.stringify(value), 'fixture', 1), null)
+    assert.equal(deserializeReferences(JSON.stringify(value), BOOK, '6.4', 1), null)
   }
 })
 
 test('小索引直接入库，超出 1 MiB 的 UTF-8 值压缩后仍可无损读回', async () => {
-  const raw = serializeReferences(new Map(), 'fixture')
+  const raw = serializeReferences(new Map(), BOOK, '6.4')
   assert.equal(await packReferences(raw), raw)
   assert.equal(await unpackReferences(raw), raw)
   const large = JSON.stringify('定理'.repeat(180_000))
@@ -277,11 +301,6 @@ test('分类编号的不同种类可以同号，标签独占一行无从比字�
   const result = read([restart], { outline: [{ title: '线性代数', page: 1, depth: 0 }] })
   assert.equal(result.definitions.length, 5)
   assert.equal(result.links.get(1)[0].target.y, 612)
-})
-
-test('旧规则建的索引（格式 1、2）不再读用，打开时重建', () => {
-  for (const format of [1, 2]) assert.equal(deserializeReferences(JSON.stringify([format, 'fixture', [], []]), 'fixture', 1), null)
-  assert.deepEqual(deserializeReferences(serializeReferences(new Map(), 'fixture'), 'fixture', 1), new Map())
 })
 
 test('习题小节里只印编号的题头认作习题；小节外、不连号、章标题之后的不算；乱序加入结果相同', () => {

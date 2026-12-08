@@ -23,7 +23,9 @@ import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
 import GeoLoader from './GeoLoader.vue'
 import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
-import { deserializeReferences, packReferences, referenceCacheKey, referenceSignature, serializeReferences, unpackReferences } from '../reader/reference-cache'
+import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
+import { finishedState, indexingState, progressState, refIdle, restoredState, type RefState } from '../reader/reference-status'
+import ReferenceButton from './ReferenceButton.vue'
 import { library } from '../sdk'
 
 const props = withDefaults(defineProps<{
@@ -42,6 +44,8 @@ const props = withDefaults(defineProps<{
   coverAlone?: boolean
   /** 这份文档开了「右键拖动截图」：按住右键拖出一块区域交给阅读助手（给没有文字层的扫描版用）。 */
   rightCapture?: boolean
+  /** 书内链接菜单里出现「用 AI 识别…（耗 token）」，点了发 aiScan。 */
+  aiScan?: boolean
 }>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
 const emit = defineEmits<{
   ready: [value: { pdf: any; page: number }]
@@ -53,6 +57,7 @@ const emit = defineEmits<{
   zoomStep: [value: number]
   present: [value: boolean]
   assistant: []
+  aiScan: []
   /** 远距离跳转前的位置：外面在这里留一个「跳转前」书签。 */
   leave: [value: { page: number; fraction: number }, kept: (done: boolean) => void]
 }>()
@@ -64,9 +69,8 @@ const pageInput = ref(props.initialPage)
 const total = ref(0)
 const scale = ref(1)
 const loading = ref(true)
-// 引用索引正在后台建立（命中缓存、建到一半作废都不算）：工具条上亮一个小指示。
-const referencesIndexing = ref(false)
-let indexingEpoch = 0
+// 书内链接的识别状态（工具条上的按钮）：只在读者点「识别」时读整本书，结果存在本地，之后打开直接用。
+const refState = ref<RefState>(refIdle)
 const error = ref('')
 const capture = ref(false)
 // 放映中：进放映前的缩放（退出时还原）、一屏的高度、连按翻页时已经瞄准的那一页。
@@ -518,32 +522,43 @@ function showReferences(links: Map<number, RefLink[]>) {
   references = links
   for (const view of viewer?.views?.values() || []) if (view.ready && !view.disposed) underlineSoon(view, links)
 }
+// 本书的身份（打开时算一次）和目录页码就绪：识别要用。
+let identityReady: Promise<string | null> = Promise.resolve(null), outlineReady: Promise<void> = Promise.resolve()
+let refRun = 0, refBefore = refIdle
 async function restoreReferences(current: number, key: string) {
-  const [signature, raw] = await Promise.all([
-    referenceSignature(pdf, pdfjs.version, props.data), library.getSetting(key).then(unpackReferences).catch(() => null),
+  const [identity, raw] = await Promise.all([
+    referenceIdentity(pdf, props.data), library.getSetting(key).then(unpackReferences).catch(() => null),
   ])
-  if (current === epoch) {
-    const links = deserializeReferences(raw, signature, pdf.numPages)
-    if (links) showReferences(links)
+  if (current === epoch && refState.value.phase === 'none') {
+    const stored = deserializeReferences(raw, identity, pdfjs.version, pdf.numPages)
+    if (stored) { showReferences(stored.links); refState.value = restoredState(stored) }
   }
-  return signature
+  return identity
 }
-async function indexReferences(current: number, key: string | undefined, pending: Promise<string | null> | null) {
-  const signature = await pending
-  if (current !== epoch || references) return
+/** 识别（或重新识别）：读完整本书才换上新结果并存起来；中途停止或换了文档就丢掉，回到之前的状态，旧链接一直留着。 */
+async function startReferences() {
+  if (!pdf || refState.value.phase === 'indexing') return
+  const current = epoch, run = ++refRun, document = pdf, key = props.documentId && referenceCacheKey(props.documentId)
+  refBefore = refState.value
+  refState.value = indexingState(refBefore)
+  const identity = await identityReady
+  await outlineReady
+  const stale = () => run !== refRun || current !== epoch
+  if (stale()) return
   const outlineSpots = outline.value.map(item => ({ title: item.title, page: item.page ?? null, depth: item.depth }))
-  indexingEpoch = current; referencesIndexing.value = true
-  const links = await buildReferenceIndex(pdf, outlineSpots, () => current !== epoch).catch(() => null)
-  if (indexingEpoch === current) referencesIndexing.value = false
-  if (!links || current !== epoch) return
-  showReferences(links)
-  if (key && signature) {
+  const result = await buildReferenceIndex(document, outlineSpots, stale, pages => { if (!stale()) refState.value = progressState(refState.value, pages, document.numPages) }).catch(() => null)
+  if (stale()) return
+  if (!result) { refState.value = refBefore; return }
+  showReferences(result.links)
+  refState.value = finishedState(result.links, result.textless)
+  if (key && identity) {
     try {
-      const value = await packReferences(serializeReferences(links, signature))
+      const value = await packReferences(serializeReferences(result.links, identity, pdfjs.version, result.textless))
       if (value && current === epoch) await library.setSetting(key, value)
     } catch { /* 本次阅读继续使用刚建好的索引。 */ }
   }
 }
+function stopReferences() { ++refRun; refState.value = refBefore }
 /** 下划线等空下来再铺：页面刚提交的那一帧里量文字位置会逼浏览器把整页重排一遍，晚一点出现不要紧。
  *  到时这一页又重画了（换了链接层）或索引重建了，就不铺这一回。 */
 function underlineSoon(view: any, index: Map<number, RefLink[]>) {
@@ -835,7 +850,9 @@ async function load() {
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
   loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []; outlineResolved = false; centerPending = outlineOpen.value
-  references = null; referencesIndexing.value = false; peeks.value = []; searchLeft = false
+  references = null; refState.value = refIdle; ++refRun; peeks.value = []; searchLeft = false
+  let outlineDone = () => {}
+  outlineReady = new Promise(resolve => { outlineDone = resolve })
   releaseViewport()
   releaseCommitWaiters()
   viewer?.reset()
@@ -852,7 +869,7 @@ async function load() {
     if (epoch !== current) return
     pdf = document; total.value = pdf.numPages
     const cacheKey = props.documentId && referenceCacheKey(props.documentId)
-    const cached = cacheKey ? restoreReferences(current, cacheKey).catch(() => null) : null
+    identityReady = cacheKey ? restoreReferences(current, cacheKey).catch(() => null) : Promise.resolve(null)
     await viewer.setDocument(pdf)
     if (epoch !== current) return
     fitMode = props.initialView ? props.initialView.scale === null : props.initialZoom === 'fit'; fitting.value = fitMode
@@ -899,9 +916,9 @@ async function load() {
       await pause()
     }
     if (epoch === current) { outlineResolved = true; await nextTick(); centerOutline() }
-    // 目录的页码都有了，再在后台读整本书的文字，认出定理、式子的编号引用。
-    if (epoch === current) void indexReferences(current, cacheKey, cached)
+    outlineDone()
   } catch (reason: any) {
+    outlineDone()
     if (current !== epoch) return
     error.value = reason?.message || '无法读取 PDF。'
     loading.value = false; if (active) emit('error', error.value)
@@ -1280,7 +1297,7 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
         </Transition></Teleport>
       </div>
       <button v-if="presenting" type="button" class="quiet-button" :class="{ active: assistantOpen }" :aria-expanded="assistantOpen" :data-tip="assistantOpen ? '关闭阅读助手' : '打开阅读助手'" :data-tip-key="shortcuts?.ai" @click="emit('assistant')"><AppIcon name="sparkle" :size="17" />阅读助手</button>
-      <span class="ref-indexing" :data-tip="referencesIndexing ? '正在识别书内引用' : undefined" :role="referencesIndexing ? 'status' : undefined" :aria-label="referencesIndexing ? '正在识别书内引用' : undefined"><Transition name="ref-indexing"><GeoLoader v-if="referencesIndexing" :size="18" /></Transition></span>
+      <ReferenceButton :state="refState" :ai="aiScan" :disabled="loading" @start="startReferences" @stop="stopReferences" @ai="emit('aiScan')" />
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCount" :total="searchMatches.length" :status="searchStatus" :shortcut="findShortcut" @next="nextSearch" @previous="previousSearch" @clear="clearSearch" />
     </div>
     <div class="reader-engine-body">
@@ -1324,11 +1341,9 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
 .page-view-cover input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 放映：工具条浮在页面上方、平时收起，鼠标靠近顶边就滑下来；页面一屏一页，翻页时停在整页上。 */
 .pdf-reader.presenting { position: relative; }
-/* 引用索引的小指示：位置一直留着（紧挨搜索框左边），出现、消失只淡入淡出，工具条不挪动。 */
-.ref-indexing { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: auto; }
-.reader-tools > .ref-indexing + .reader-search { margin-left: 0; }
-.ref-indexing-enter-active, .ref-indexing-leave-active { transition: opacity var(--dur-4) var(--ease-soft); }
-.ref-indexing-enter-from, .ref-indexing-leave-to { opacity: 0; }
+/* 书内链接按钮紧挨搜索框左边。 */
+.reader-tools > .ref-button-host { margin-left: auto; }
+.reader-tools > .ref-button-host + .reader-search { margin-left: 0; }
 .pdf-reader.presenting > .reader-tools { position: absolute; top: 0; left: 0; right: 0; z-index: 30; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .4); transform: translateY(calc(-100% - 12px)); transition: transform var(--dur-2) var(--ease-soft); }
 .pdf-reader.presenting > .reader-tools.shown, .pdf-reader.presenting > .reader-tools:has(:focus-visible), .pdf-reader.presenting > .reader-tools.pinned { transform: none; }
 .pdf-viewport > .pdf-scroll.presenting { padding: 0; scroll-snap-type: y mandatory; scrollbar-width: none; scrollbar-gutter: auto; }
