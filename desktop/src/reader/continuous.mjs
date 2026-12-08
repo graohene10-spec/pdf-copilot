@@ -404,9 +404,10 @@ export class ContinuousPdfViewer extends PageWindow {
       if (known) buffer.photos = photoLayer(buffer.canvas, viewport, known);
       buffer.task = null;
       if (!valid()) return;
-      // pdf.js 按文档声明的语言（/Lang，没有就不带语言）量字宽，文字层却继承界面的 zh-CN：同一个 serif 换成了另一套字体，
-      // 英文书的整行被拉宽约两成，选区和书内链接越往行尾越偏右。文字层用和 pdf.js 一样的语言。
-      buffer.text.lang = await (this.textLang ??= pdf.getMetadata().then(({ info }) => info?.Language || '', () => ''));
+      // pdf.js 按文档声明的语言（/Lang）量字宽，没声明就不带语言；文字层却继承界面的 zh-CN，同一个 serif 换成了另一套字体，
+      // 西文整行被拉宽一到三成，选区和书内链接越往行尾越偏右。文字层用和 pdf.js 一样的语言：没声明时写 und（未定），
+      // 写空串在网页里仍按 zh-CN 选字体。
+      buffer.text.lang = await (this.textLang ??= pdf.getMetadata().then(({ info }) => info?.Language || 'und', () => 'und'));
       if (!valid()) return;
       buffer.layer = new this.pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: buffer.text, viewport });
       await buffer.layer.render();
