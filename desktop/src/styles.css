@@ -2242,7 +2242,7 @@ kbd {
   box-shadow: none;
 }
 
-/* 认出来的定理、式子编号引用：一条淡淡的下划线；指上去和原书链接一样铺一层浅底色。 */
+/* 认出来的定理、式子编号引用：一条看得见的下划线；指上去铺一层浅底色，线也更深。 */
 .ref-link {
   position: absolute;
   pointer-events: auto;
@@ -2253,14 +2253,14 @@ kbd {
   border: 0;
   border-radius: 0;
   background: transparent;
-  box-shadow: inset 0 -1.5px color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--accent) 70%, transparent);
   transition: none;
 }
 
 .ref-link:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border: 0;
-  box-shadow: inset 0 -1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: inset 0 -2px var(--accent);
 }
 
 .capture-mode {
