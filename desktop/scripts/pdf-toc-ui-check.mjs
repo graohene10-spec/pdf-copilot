@@ -335,6 +335,11 @@ try {
       await nudge(2)
       check(`真书：稍微滚一下（只按页内位置算），当前章节还是「${item.title}」`, await currentTitle() === item.title, await currentTitle())
     }
+    // 点一条、切到文档库再回来（没有滚动）：当前章节照旧。
+    const again = picks[Math.min(1, picks.length - 1)]
+    await entries().filter({ has: page.locator('.outline-title', { hasText: again.title }) }).first().click(); await sleep(900)
+    await openDoc(name); await openOutline(); await sleep(300)
+    check(`真书：点「${again.title}」后切到文档库再回来，当前章节还是它`, await currentTitle() === again.title, await currentTitle())
     // 总结的「范围」里列出认出来的章（只打开设置表格，不点「开始」）。
     const aiPane = () => page.locator('.ai-pane:not(.pane-leave-active)')
     await page.getByRole('button', { name: '阅读助手', exact: true }).click()
@@ -414,6 +419,10 @@ try {
     await entries().filter({ hasText: '第 3 章 群作用' }).click(); await sleep(700)
     await nudge(2)
     check('同页第一条：点「第 3 章 群作用」，稍微滚一下还是亮它（不是同页后面的「3.1 轨道」）', await currentTitle() === '第 3 章 群作用', await currentTitle())
+    // 切到文档库再回来（没有滚动）：当前章节照旧。
+    await entries().filter({ hasText: '3.1 轨道' }).click(); await sleep(700); await nudge(2)
+    await openDoc(TOC); await openOutline(); await sleep(300)
+    check('切到文档库再回来：当前章节还是「3.1 轨道」', await currentTitle() === '3.1 轨道', await currentTitle())
     for (const title of ['2.1 核与像', '2.2 同构定理']) {
       await entries().filter({ hasText: title }).click(); await sleep(700)
       const at = await landing(15, title)
@@ -528,7 +537,14 @@ try {
     for (const title of ['文末下一节', '文末上一节']) {
       await entries().filter({ hasText: title }).click(); await sleep(900)
       check(`文末那一屏（滚不到落点）：点自带书签「${title}」，亮的是它`, await currentTitle() === title, await currentTitle())
+      // 给主人看：点「文末下一节」，它停在屏幕中间（滚不到落点），亮的还是它。
+      if (title === '文末下一节') await shot('选择-文末一屏点了亮它')
     }
+    // 自己滚到底（不是点目录）：最后一页的下沿露出来，露出来的最后一条亮。
+    await page.locator(`${reader} .pdf-scroll`).evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight })
+    await sleep(600)
+    check('自己滚到底：最后一屏里露出来的最后一条（文末下一节）亮', await currentTitle() === '文末下一节', await currentTitle())
+    await shot('选择-滚到底亮最后露出的一条')
     await entries().filter({ hasText: '冷跳丁节' }).click(); await sleep(900)
     await nudge(2)
     const builtInHere = await currentTitle()

@@ -529,7 +529,8 @@ async function land(spot: Spot) {
 /** 点目录里的一条：跳过去，这一条马上亮起来并一直亮着，直到读者滚开。 */
 async function openOutlineEntry(item: OutlineEntry, index: number) {
   const pin = pinned.value = { index }, before = viewer?.explicitPosition
-  await (item.spot ? land(item.spot) : destination(item.dest))
+  try { await (item.spot ? land(item.spot) : destination(item.dest)) }
+  catch { /* 书签指向的页解析不出：没跳，下面照常把这一条放开。 */ }
   if (pinned.value !== pin) return
   const mark = viewer?.explicitPosition
   pinned.value = mark && mark !== before && container.value && Math.abs(mark.top - container.value.scrollTop) <= 1 ? { index, mark } : undefined
@@ -554,6 +555,8 @@ function trackReading() {
   })
 }
 onBeforeUnmount(() => cancelAnimationFrame(readingFrame))
+// 切回这份文档时（标签页、文档库回来）不一定有滚动：重新算一次读到哪儿。
+onActivated(() => trackReading())
 /** 落点那一行亮一下：从落点往下找最近的一行字（给了横坐标就从那里起，不连到另一栏去），一会儿就淡掉。 */
 function markLine(view: any, fraction: number, spot: Spot) {
   const box = view.slot.getBoundingClientRect(), y = box.top + fraction * box.height
