@@ -8,7 +8,8 @@
 //   port     必填，只用 1540–1559（别的端口上可能有别的服务）。
 //   loops    每课连放几遍，默认 2：第二遍检查循环复位。
 //   chapters 只检查这几课（课的编号），默认全部。
-//   shots=1  每一拍字幕出来 0.5 秒后截一张图（文件名带风格、课、小节、拍号），另外每个小节开场、结束各一张。
+//   shots=1  每一拍字幕出来 0.5 秒后截一张图（文件名带风格、课、小节、拍号），另外每个小节开场、结束各一张；
+//            打开教程时先拍一张整个教程窗口（…-dialog.png，左边的课程列表在里面）。
 //   shots=2  在 shots=1 之外，每次点击那一刻再截一张（菜单开着、按钮按下的样子都拍得到）。
 //   extra=ink:1:1500,view:5:2600  另外在「小节:第几拍:字幕出来后几毫秒」各截一张（要和 shots=1/2 一起用）。
 //   cache    Vite 的依赖缓存放哪，默认系统临时目录下 kaizhi-tour-audit-vite-<port>；不放进 node_modules。
@@ -203,6 +204,11 @@ await page.waitForTimeout(500)
 const box = await page.locator('.tour.full .tour-view').boundingBox()
 clip = { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) }
 report.view = clip
+// 截图时先拍一张整个教程窗口（左边的课程列表也在里面）。
+if (shots) {
+  const whole = await page.locator('.tour.full .tour-dialog').boundingBox()
+  await page.screenshot({ path: resolve(out, `tour-audit-${name}-${tag}-dialog.png`), clip: { x: Math.round(whole.x), y: Math.round(whole.y), width: Math.round(whole.width), height: Math.round(whole.height) } }).catch(error => report.errors.push(`shot dialog: ${error.message}`))
+}
 
 for (const chapter of chapters) {
   if (only && !only.includes(chapter.id)) continue
