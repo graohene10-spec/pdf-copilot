@@ -806,6 +806,16 @@
   filter: sepia(.35) saturate(.8);
 }
 
+/* 列表里滤镜不加在封面上：带滤镜的封面会成为行尾收藏星标的定位框，把星标裁掉。
+   改由封面里的东西各自带滤镜：图、描边、图标；没换封面的，垫一层照抄封面底色和描边的底，颜色和原来一样。 */
+:root[data-style='sketch'] .list .document-cover { filter: none; }
+:root[data-style='sketch'] .list .document-cover:not(.has-image) { display: grid; grid-template: 100% / 100%; place-items: center; }
+:root[data-style='sketch'] .list .document-cover:not(.has-image)::before { content: ''; grid-area: 1 / 1; place-self: stretch; border-radius: inherit; background: inherit; box-shadow: inherit; }
+:root[data-style='sketch'] .list .document-type-icon { grid-area: 1 / 1; }
+:root[data-style='sketch'] .list :is(.cover-image, .document-type-icon),
+:root[data-style='sketch'] .list .document-cover:not(.has-image)::before,
+:root[data-style='sketch'] .list .document-cover.has-image::after { filter: sepia(.35) saturate(.8); }
+
 /* 标签：彩色便签。 */
 :root[data-style='sketch'] .tag-dot {
   border-radius: 2px;
