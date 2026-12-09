@@ -96,7 +96,9 @@ export const links: Play = async (stage, scene, say) => {
   await click(stage, '.tk-peek-eq .tk-pin')
   second.pinned = true; state.hover = ''
   await stage.wait(300)
-  await dock(stage, second, '.tk-peek-eq', { x: page.x + page.width - 90, y: page.y + 480 })
+  // 第二张放在第一张下面；各风格字体不同、书页位置差几像素，底边留 10 像素别出画。
+  const tall = stage.box('.tk-peek-eq').height
+  await dock(stage, second, '.tk-peek-eq', { x: page.x + page.width - 90, y: Math.min(page.y + 480, 800 - tall - 10) })
   await stage.wait(500)
 
   // 跳过去：书页换成第 64 页，滚动条旁原处多一个空心的刻度。
