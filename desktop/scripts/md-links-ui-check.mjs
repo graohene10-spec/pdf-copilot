@@ -142,6 +142,27 @@ async function menu() {
 }
 async function closeMenu() { await page.keyboard.press('Escape'); await page.locator('.ref-menu').waitFor({ state: 'detached' }) }
 const linkTexts = () => page.evaluate(() => [...document.querySelectorAll('.markdown-paper .md-ref-link')].map(link => ({ text: link.textContent, label: link.refTarget?.label, first: link.hasAttribute('tabindex') })))
+/** 滚到「如图 2.1 所示」那一段，关掉这份文档、刷新整个页面、再从文档库打开：返回关之前和重开后的滚动位置。 */
+async function reopenAfterReload() {
+  await page.locator('.markdown-paper p', { hasText: '如图 2.1 所示' }).evaluate(element => element.scrollIntoView({ block: 'start' }))
+  await settle()
+  await page.waitForTimeout(1500)
+  const readAt = await scrollTop()
+  await page.getByRole('button', { name: `关闭 ${NAME} 标签`, exact: true }).click()
+  await page.waitForTimeout(800)
+  await page.reload()
+  await page.getByRole('button', { name: '打开设置', exact: true }).waitFor()
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: /全部文档/ }).click()
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: `打开 ${NAME}`, exact: true }).click()
+  await page.locator('.markdown-paper h1').waitFor()
+  await page.waitForTimeout(400)
+  await settle()
+  return { readAt: Math.round(readAt), reopenedAt: Math.round(await scrollTop()) }
+}
+/** 当前阅读器工具栏里「书内链接」按钮右边到搜索框左边的距离。 */
+const toolbarGap = () => page.evaluate(() => { const bar = [...document.querySelectorAll('.reader-pane:not([hidden]) .reader-tools')].find(item => item.offsetParent), host = bar?.querySelector('.ref-button-host'), search = bar?.querySelector('.reader-search'); return host && search ? Math.round(search.getBoundingClientRect().left - host.getBoundingClientRect().right) : null })
 const scrollTop = () => page.evaluate(() => document.querySelector('.reader-pane:not([hidden]) .markdown-scroll')?.scrollTop ?? -1)
 async function settle() {
   // 等滚动停下来（跳转是一帧帧滑过去的）。
@@ -197,6 +218,11 @@ try {
   await page.mouse.move(5, 5)
   await page.locator('.page-peek').waitFor({ state: 'detached' })
 
+  // ---- 没识别时关掉、刷新、再打开，读到的位置回来多准：后面识别过的同一步拿它对比 ----
+  report.readingPosition = { before: await reopenAfterReload() }
+  assert.equal(await page.locator('.markdown-paper .md-ref-link').count(), 0)
+  check('没识别时刷新重开：读到的位置', report.readingPosition.before)
+
   // ---- 点「识别」：有下划线；菜单「已识别 N 处」，那一项变成「重新识别」 ----
   state = await menu()
   await state.panel.getByRole('button', { name: '识别' }).click()
@@ -251,6 +277,18 @@ try {
   await page.waitForTimeout(300)
   const marksAfter = await page.locator('.bookmark-hit[data-tip^="跳转前"]').count()
   assert.ok(marksAfter > 0, '远跳要留一个「跳转前」书签')
+  // 目录：跳过去以后，当前这一节是「2 函数的极限」。看完收起来，不改变排版。
+  const outlineButton = reader().locator('.reader-tools').getByRole('button', { name: /目录/ }).first()
+  await outlineButton.click()
+  await page.locator('.document-outline button[aria-current="location"]').waitFor()
+  await page.waitForTimeout(300)
+  const outlineCurrent = (await page.locator('.document-outline button[aria-current="location"]').textContent()).trim()
+  assert.equal(outlineCurrent, '2 函数的极限')
+  await shot('跳转后的目录')
+  await outlineButton.click()
+  await page.locator('.document-outline').waitFor({ state: 'detached' })
+  await page.waitForTimeout(300)
+  check('跳转后目录里亮的是目标所在的那一节', outlineCurrent)
   // 指着「跳转前」书签看它的提示（按位置移过去，不让 Playwright 替它滚动外面的容器）。
   // 右边滚动条旁的那一道刻度（书页上的那张小书签在出发的地方，已经滚出屏幕了）。
   const markBox = await page.locator('.bookmark:not(.on-page) .bookmark-hit[data-tip^="跳转前"]').first().boundingBox()
@@ -334,6 +372,57 @@ try {
   await page.mouse.click(5, 300)
   check('拖着选过引用：不跳，选中的字里带着引用，右键菜单照常有翻译、解释', `选中「${picked}」`)
 
+  // ---- 标记：在引用上画一笔，画得上、不跳、不出卡片；撤销掉，不留到后面的截图里 ----
+  await summary.evaluate(element => element.scrollIntoView({ block: 'center' }))
+  await settle()
+  const strokes = () => page.locator('.markdown-paper .ink-layer path.ink-stroke:not(.ink-live)').count()
+  const strokesBefore = await strokes(), inkStay = await scrollTop()
+  await reader().locator('.reader-tools').getByRole('button', { name: '标记', exact: true }).click()
+  await page.getByRole('toolbar', { name: '标记工具', exact: true }).waitFor()
+  const cite = await summary.locator('.md-ref-link', { hasText: '定理 2.3' }).boundingBox()
+  await page.mouse.move(cite.x - 30, cite.y + cite.height / 2); await page.mouse.down()
+  for (let i = 1; i <= 12; i++) await page.mouse.move(cite.x - 30 + i * 18, cite.y + cite.height / 2 + (i % 2 ? 6 : -6))
+  await page.mouse.up()
+  await page.waitForTimeout(500)
+  const strokesAfter = await strokes()
+  assert.equal(strokesAfter, strokesBefore + 1, '画在引用上的一笔要留下')
+  assert.equal(Math.round(await scrollTop()), Math.round(inkStay), '画的时候不该跳')
+  assert.equal(await page.locator('.page-peek:visible').count(), 0, '画的时候不该出卡片')
+  await shot('标记画在引用上')
+  await page.getByRole('toolbar', { name: '标记工具', exact: true }).getByRole('button', { name: '撤销' }).click()
+  await page.waitForTimeout(300)
+  assert.equal(await strokes(), strokesBefore)
+  await page.getByRole('toolbar', { name: '标记工具', exact: true }).getByRole('button', { name: '退出标记' }).click()
+  await page.getByRole('toolbar', { name: '标记工具', exact: true }).waitFor({ state: 'detached' })
+  check('标记：在引用上画一笔画得上，不跳、不出卡片；撤销后没有了')
+
+  // ---- 框选：框住带引用的一段，照常弹出框选后的提问（或打开助手），不跳；框里的字带着完整的引用 ----
+  const frameStay = await scrollTop(), frame = await summary.boundingBox()
+  const frameClient = await page.evaluate(() => document.querySelector('.reader-pane:not([hidden]) .markdown-scroll').clientHeight)
+  await reader().locator('.crop-toggle').click()
+  await page.waitForTimeout(200)
+  await page.mouse.move(frame.x - 6, frame.y - 6); await page.mouse.down()
+  await page.mouse.move(frame.x + frame.width + 6, frame.y + frame.height + 6, { steps: 10 }); await page.mouse.up()
+  const after = page.locator('.capture-quick-overlay, .ai-pane').first()
+  await after.waitFor()
+  await page.waitForTimeout(400)
+  const capturedBy = await after.evaluate(element => element.classList.contains('capture-quick-overlay') ? '框选快捷提问' : '阅读助手')
+  assert.equal(Math.round(await scrollTop()), Math.round(frameStay), '框选不该跳')
+  await shot('框选带引用的一段')
+  const regionText = await page.evaluate(async box => {
+    const url = part => performance.getEntriesByType('resource').map(item => item.name).find(name => name.includes(part)) || part
+    const { regionText } = await import(url('/src/reader/markdown-capture.ts'))
+    return regionText(document.querySelector('.reader-pane:not([hidden]) .markdown-paper'), { left: box.x - 6, top: box.y - 6, width: box.width + 12, height: box.height + 12 })
+  }, frame)
+  for (const expected of ['本文的核心是定理 2.3', '式 (2.4)', 'Theorem 2.5']) assert.ok(regionText.includes(expected), regionText)
+  if (capturedBy === '框选快捷提问') await page.getByRole('button', { name: '取消框选提问', exact: true }).click()
+  else await page.keyboard.press('Escape')
+  await page.waitForTimeout(400)
+  // 取消提问后框选的那块还留着（给阅读助手用，底下多出「已框选……」一条，正文窗口矮一截）：点它的 × 清掉，回到框选前的样子，免得影响后面量阅读位置。
+  await page.getByRole('button', { name: '清除选区', exact: true }).click()
+  await page.waitForFunction(before => document.querySelector('.reader-pane:not([hidden]) .markdown-scroll').clientHeight === before, frameClient)
+  check('框选带引用的一段：照常弹出，不跳，框里的字带着完整的引用', { after: capturedBy, text: regionText.slice(0, 40) })
+
   // ---- 查看源码：按钮置灰，没有链接，也不出卡片（钉住的藏起来）；切回来链接又在，钉住的原样回来 ----
   await summary.evaluate(element => element.scrollIntoView({ block: 'center' }))
   await settle()
@@ -372,18 +461,16 @@ try {
   await page.locator('.page-peek.pinned .peek-button').click()
   check('切到文档库时钉住的卡片收起，切回来原样回来')
 
-  // ---- 关掉再打开：仍是已识别，不用再点 ----
+  // ---- 关掉、刷新整个页面再打开：仍是已识别，不用再点（识别标记是从设置里读回来的）；读到的位置和没识别时一样准 ----
   const count = firsts.length
-  await page.getByRole('button', { name: `关闭 ${NAME} 标签`, exact: true }).click()
-  await page.waitForTimeout(800)
-  await page.getByRole('button', { name: /全部文档/ }).click()
-  await page.waitForTimeout(800)
-  await page.getByRole('button', { name: `打开 ${NAME}`, exact: true }).click()
+  report.readingPosition.after = await reopenAfterReload()
   await page.locator('.markdown-paper .md-ref-link').first().waitFor()
+  const { before: posBefore, after: posAfter } = report.readingPosition
+  assert.ok(Math.abs((posAfter.reopenedAt - posAfter.readAt) - (posBefore.reopenedAt - posBefore.readAt)) <= 2, JSON.stringify(report.readingPosition))
   state = await menu()
   assert.equal(state.status, `已识别 ${count} 处`)
   await closeMenu()
-  check('关掉再打开：直接有下划线，菜单仍是「已识别」', state.status)
+  check('关掉、刷新页面再打开：直接有下划线，菜单仍是「已识别」；读到的位置和没识别时一样', { status: state.status, ...report.readingPosition })
 
   // ---- 认不出的文档：「没有认出书内链接」 ----
   await addMarkdown('没有编号.md', PLAIN)
@@ -439,6 +526,7 @@ try {
     assert.ok(extra.before === 'none' || extra.before === 'normal', JSON.stringify(extra))
     await shot(dark ? '构成主义深色' : '构成主义浅色')
     await page.mouse.move(5, 5)
+    if (!dark) report.constructivistGap = { markdown: await toolbarGap() }
     check(`构成主义${dark ? '深色' : '浅色'}：卡片里没有纸的装饰、不横向溢出`, { bg: card.bg, ...extra })
   }
   await appearance('sketch', false)
@@ -463,6 +551,17 @@ try {
   await page.mouse.move(5, 5)
   await shot('PDF卡片照常')
   check('PDF：悬停原书链接出卡片（白纸底、画好的书页），钉住、拖动照常', pdfCard)
+  await page.locator('.page-peek.pinned .peek-button').click()
+  // 构成主义下 PDF 的工具栏：「书内链接」按钮和搜索框之间隔多远，和 Markdown 对一下。
+  await appearance('constructivist', false)
+  report.constructivistGap.pdf = await toolbarGap()
+  await shot('PDF构成主义工具栏')
+  await appearance('sketch', false)
+  report.sketchGap = { markdown: order.gap, pdf: await toolbarGap() }
+  assert.equal(report.sketchGap.markdown, report.sketchGap.pdf, JSON.stringify(report.sketchGap))
+  // 构成主义在按钮和搜索框之间画一道装饰线，占掉工具栏剩下的空：两边都有，长短看工具栏还剩多少地方。
+  assert.ok(report.constructivistGap.markdown > 20 && report.constructivistGap.pdf > 20, JSON.stringify(report.constructivistGap))
+  check('按钮到搜索框的距离：手绘风格下 Markdown 和 PDF 一样；构成主义下两边中间都是那道装饰线', { sketch: report.sketchGap, constructivist: report.constructivistGap })
 
   assert.deepEqual(errors, [])
   report.passed = true
