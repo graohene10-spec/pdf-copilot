@@ -7,12 +7,14 @@ import { OPS } from 'pdfjs-dist'
 import PeekFrame from './PeekFrame.vue'
 import { imageUnits, classifyImages, photoLayer } from '../reader/dark-pages.mjs'
 import { layout } from '../reader/references'
+import type { PeekDock } from '../reader/peek-follow'
 
 /** fraction：目标那一处在页面里的高度比例（0 是页顶）；原书链接只给了页码时没有，从这页第一行字开始。
  *  column：书内链接的目标所在那一栏的横向范围（页面坐标）；原书链接没有，按这一页字的范围截。
  *  hidden：暂时藏起来（放映时），画好的页、滚到的位置、窗口位置都留着，露出来时原样回来。
- *  scroll：切走再切回来时小窗重新挂上，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。 */
-const props = defineProps<{ pdf: any; page: number; fraction?: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number }>()
+ *  scroll：切走再切回来时小窗重新挂上，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。
+ *  dock / anchor / layer：钉住后跟着书页走用的（锚是链接所在的那一页），原样交给 PeekFrame。 */
+const props = defineProps<{ pdf: any; page: number; fraction?: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null }>()
 const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
 const restored = props.scroll !== undefined
 const frame = ref<InstanceType<typeof PeekFrame>>()
@@ -83,7 +85,7 @@ onBeforeUnmount(() => { gone = true; for (const task of tasks) task.cancel() })
 </script>
 
 <template>
-  <PeekFrame ref="frame" :title="label ? `${label} · 第 ${page} 页` : `第 ${page} 页`" :go-label="`跳到第 ${page} 页`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
+  <PeekFrame ref="frame" :title="label ? `${label} · 第 ${page} 页` : `第 ${page} 页`" :go-label="`跳到第 ${page} 页`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" :dock="dock" :anchor="anchor" :layer="layer" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
 </template>
 
 <style scoped>

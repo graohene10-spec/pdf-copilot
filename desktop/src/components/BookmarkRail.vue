@@ -208,7 +208,7 @@ function paneDown(event: PointerEvent) {
   if (target.closest('.bookmark')) return
   // 书签旁边的空白：阅读区右缘一条，让开滚动条；底下是书页或别的控件时不算。
   const blank = props.marks.length > 0 && event.clientX >= box.right - 140 && event.clientX <= box.right - 12 && event.clientY >= box.top + 56
-    && !target.closest('.page-slot, .markdown-paper, button, input, textarea, a, .explain-card, .reading-pill, .document-outline')
+    && !target.closest('.page-slot, .markdown-paper, button, input, textarea, a, .explain-card, .page-peek, .reading-pill, .document-outline')
   if (!blank) { if (picked.size) picked.clear(); return }
   event.preventDefault(); event.stopPropagation(); swallow = true
   window.getSelection()?.removeAllRanges()
