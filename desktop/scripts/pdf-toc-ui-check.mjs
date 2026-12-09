@@ -102,7 +102,7 @@ function coverBook(pages = 40) {
   })
   return writePdf(list, { boxes: [[500, 560]], outline: COVER_HEADS.map(([page, title, y]) => [title, page, coverTop(y)]) })
 }
-const BUILT_IN = 'PDF 阅读示例.pdf', TOC = '目录识别示例.pdf', PLAIN = '没有标题的讲义.pdf', SCAN = '扫描版讲义.pdf', LOOK = '按钮样子.pdf', COVER = '封面小一号.pdf'
+const BUILT_IN = 'PDF 阅读示例.pdf', TOC = '目录识别示例.pdf', PLAIN = '没有标题的讲义.pdf', SCAN = '扫描版讲义.pdf', LOOK = '按钮样子.pdf', COVER = '封面小一号.pdf', STUDY = '拿来总结的小书.pdf'
 
 // ---- Vite + 浏览器 ----
 // 工作区没有 public/vendor（打包时才从 pdfjs-dist 拷过去）：CMap、标准字体、解码器在这里临时从 node_modules/pdfjs-dist 供给，不落盘。
@@ -333,10 +333,24 @@ try {
       await nudge(2)
       check(`真书：稍微滚一下（只按页内位置算），当前章节还是「${item.title}」`, await currentTitle() === item.title, await currentTitle())
     }
-    writeFileSync(join(out, 'book-report.json'), JSON.stringify({ name, pages, seconds, count: list.length, list, jumps, progress: seen }, null, 1))
+    // 总结的「范围」里列出认出来的章（只打开设置表格，不点「开始」）。
+    const aiPane = () => page.locator('.ai-pane:not(.pane-leave-active)')
+    await page.getByRole('button', { name: '阅读助手', exact: true }).click()
+    await aiPane().getByRole('button', { name: '总结这份文档', exact: true }).click()
+    await aiPane().locator('.sum-card').waitFor(); await sleep(600)
+    const scope = aiPane().locator('.sum-line', { hasText: '范围' })
+    if (await scope.getAttribute('aria-expanded') !== 'true') { await scope.click(); await sleep(600) }
+    const chapters = await aiPane().locator('.sum-chapters .sum-chapter').evaluateAll(buttons => buttons.map(button => `${button.querySelector('span').textContent} ${button.querySelector('small')?.textContent || ''}`.trim()))
+    check(`真书：总结的「范围」里列出认出来的章（${chapters.length} 条）`, chapters.length > 3, chapters)
+    // 截图：表格从「范围」那一行起露出来，章节列表滚到中间几章。
+    await aiPane().locator('.sum-card').evaluate(card => card.scrollIntoView({ block: 'start' }))
+    await aiPane().locator('.sum-chapters').evaluate(list => { const rows = list.querySelectorAll('.sum-chapter'); list.scrollTop = rows[Math.min(rows.length - 1, 4)].offsetTop - list.offsetTop })
+    await shot('总结-按章节选-Rotman')
+    await aiPane().locator('.sum-cancel').click(); await sleep(400)
+    writeFileSync(join(out, 'book-report.json'), JSON.stringify({ name, pages, seconds, count: list.length, list, jumps, chapters, progress: seen }, null, 1))
   } else {
     // ================= 现造的书 =================
-    await addFiles([{ name: TOC, data: tocBook() }, { name: PLAIN, data: plainBook(40) }, { name: SCAN, data: scanBook() }, { name: LOOK, data: plainBook(2) }, { name: COVER, data: coverBook() }])
+    await addFiles([{ name: TOC, data: tocBook() }, { name: PLAIN, data: plainBook(40) }, { name: SCAN, data: scanBook() }, { name: LOOK, data: plainBook(2) }, { name: COVER, data: coverBook() }, { name: STUDY, data: tocBook() }])
     await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
 
     // ---- 1. 没有书签、没认过：「此文档没有目录。」+「识别目录」 ----
@@ -510,6 +524,37 @@ try {
     const builtInAbove = await currentTitle()
     check('自带书签带页内位置：点「冷跳丁节」稍微滚一下还亮它；往上滚回它起点上面，亮回上一条「冷跳丙节」', builtInHere === '冷跳丁节' && builtInAbove === '冷跳丙节', { builtInHere, builtInAbove })
     await closeTab(COVER)
+
+    // ---- 8d. 总结、学习的选章节：没识别过时照旧没有章节；表格开着时识别，章节直接出来（不用重开），页范围对 ----
+    // 只打开设置表格，不点「开始」，不调用模型。
+    await openDoc(STUDY); await openOutline()
+    const aiPane = () => page.locator('.ai-pane:not(.pane-leave-active)')
+    await page.getByRole('button', { name: '阅读助手', exact: true }).click()
+    await aiPane().getByRole('button', { name: '总结这份文档', exact: true }).click()
+    await aiPane().locator('.sum-card').waitFor()
+    await aiPane().locator('.sum-line', { hasText: '范围' }).click(); await sleep(500)
+    check('总结：没识别过目录的书，「范围」里照旧没有按章节选', !(await aiPane().locator('.sum-chapters').count()))
+    await detectButton().click(); await waitIndexed(); await sleep(600)
+    // 点了目录栏，表格里展开的那一行会收起：再展开「范围」看章节。
+    const scopeLine = aiPane().locator('.sum-line', { hasText: '范围' })
+    if (await scopeLine.getAttribute('aria-expanded') !== 'true') { await scopeLine.click(); await sleep(500) }
+    const sumChapters = () => aiPane().locator('.sum-chapters .sum-chapter').evaluateAll(buttons => buttons.map(button => `${button.querySelector('span').textContent} ${button.querySelector('small')?.textContent || ''}`.trim()))
+    const chapterRows = ['第 1 章 群的定义 2–11', '第 2 章 同态 12–22', '第 3 章 群作用 23–35', '第 4 章 西罗定理 36']
+    const summaryList = await sumChapters()
+    check('总结：表格开着时识别出目录，「范围」里直接列出各章和页范围（不用重开表格）', JSON.stringify(summaryList) === JSON.stringify(chapterRows), summaryList)
+    await aiPane().getByRole('button', { name: '展开「第 3 章 群作用」的小节' }).evaluate(button => button.click()); await sleep(400)
+    const summaryParts = await sumChapters()
+    check('总结：展开第 3 章，列出它的两节和页码；章节列表看得见', summaryParts.includes('3.1 轨道 23–31') && summaryParts.includes('3.2 稳定子 31–36') && await aiPane().locator('.sum-chapters').isVisible(), summaryParts)
+    await shot('总结-按章节选')
+    await aiPane().locator('.sum-cancel').click(); await sleep(600)
+    await aiPane().getByRole('button', { name: '学习这一段', exact: true }).click()
+    await aiPane().locator('.learn-card').waitFor(); await sleep(400)
+    const learnList = await aiPane().locator('.learn-chapters .learn-chapter').evaluateAll(buttons => buttons.map(button => `${button.querySelector('span').textContent} ${button.querySelector('small')?.textContent || ''}`.trim()))
+    check('学习：「范围」里列出认出来的各章和页范围', JSON.stringify(learnList) === JSON.stringify(chapterRows), learnList)
+    await shot('学习-按章节选')
+    await aiPane().locator('.learn-cancel').click(); await sleep(400)
+    await page.getByRole('button', { name: '关闭阅读助手', exact: true }).click().catch(() => {}); await sleep(600)
+    await closeTab(STUDY)
 
     // ---- 9. 五种风格下的按钮样子（给自己核对）、深色、构成主义 ----
     for (const [style, theme] of [['sketch', 'light'], ['glass', 'light'], ['crystal', 'light'], ['warm', 'light'], ['constructivist', 'light'], ['sketch', 'dark'], ['constructivist', 'dark']]) {
