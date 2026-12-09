@@ -31,8 +31,9 @@ const sheets: { page: any; viewport: any; canvas: HTMLCanvasElement; drawn: numb
 // 画在新的画布上，画好了才换上去，换之前一直显示旧的（糊一点，但不闪、不空）。缩回去也照样重画，把多占的像素还回去。
 /** 一张画布最多这么多像素（约 32MB）：放得再大也不超过它。 */
 const SHARP_PIXELS = 8_000_000
-/** painted：头一遍画完了没有（没画完不重画，免得和它抢同一张纸）；sharpRun：第几次重画，新的一次开始后旧的那次就此停下。 */
-let painted = false, sharpTimer = 0, sharpRun = 0
+/** painted：头一遍画完了没有（没画完不重画，免得和它抢同一张纸）；sharpRun：第几次重画，新的一次开始后旧的那次就此停下；
+ *  sharpTask：正在重画的那一张（只留这一个：画完的任务还抓着它的画布，攒着不放会把换下来的画布都留在内存里）。 */
+let painted = false, sharpTimer = 0, sharpRun = 0, sharpTask: any
 async function sharpen() {
   if (gone || !painted) return
   const run = ++sharpRun, dpr = window.devicePixelRatio || 1
@@ -42,11 +43,13 @@ async function sharpen() {
     if (Math.abs(want - sheet.drawn) < .05) continue
     const canvas = document.createElement('canvas'), density = dpr * want
     canvas.width = Math.floor(sheet.viewport.width * density); canvas.height = Math.floor(sheet.viewport.height * density)
-    const task = sheet.page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport: sheet.viewport, transform: density === 1 ? null : [density, 0, 0, density, 0, 0], background: 'white' })
-    tasks.push(task)
+    const task = sharpTask = sheet.page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport: sheet.viewport, transform: density === 1 ? null : [density, 0, 0, density, 0, 0], background: 'white' })
     try { await task.promise } catch { return }
     if (gone || run !== sharpRun) return
-    sheet.canvas.replaceWith(canvas); sheet.canvas = canvas; sheet.drawn = want
+    // 换下来的画布马上把像素还回去，不等回收。
+    const old = sheet.canvas
+    old.replaceWith(canvas); old.width = old.height = 0
+    sheet.canvas = canvas; sheet.drawn = want
   }
 }
 watch(() => frame.value?.scale, () => { clearTimeout(sharpTimer); sharpTimer = window.setTimeout(() => void sharpen(), 400) })
@@ -110,7 +113,7 @@ onMounted(async () => {
   painted = true
   void sharpen()
 })
-onBeforeUnmount(() => { gone = true; clearTimeout(sharpTimer); for (const task of tasks) task.cancel() })
+onBeforeUnmount(() => { gone = true; clearTimeout(sharpTimer); sharpTask?.cancel(); for (const task of tasks) task.cancel() })
 </script>
 
 <template>
