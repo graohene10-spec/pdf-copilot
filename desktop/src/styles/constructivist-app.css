@@ -82,7 +82,7 @@
    分组：第一张卡原来往下错 6 像素给组名让位（直角卡片排成的行就不齐了），组名又被卡片自己裁掉、根本看不见，
    只剩卡片之间一条说不清是什么的淡红细线。卡片不再错位；组名是封面左上角的一块黑底标签，墨线贴在卡片左沿。 */
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid .document-cover.has-image { margin: 0; height: 150px; border-radius: 0; box-shadow: inset 0 -1px 0 var(--cx-hair); }
-:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid > .document-card.group-start { margin-top: 0; }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid > .document-card.group-start { margin-top: 0; overflow: hidden; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid .group-thread { left: 0; top: 0; bottom: 0; z-index: 2; width: 4px; border-radius: 0; background: var(--cx-rule); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid .group-chip { left: 0; top: 0; z-index: 2; height: 22px; padding: 0 10px 0 12px; background: var(--cx-block); color: var(--cx-block-ink); font: 600 11.5px/22px var(--cx-display); letter-spacing: .08em; }
 
