@@ -12,7 +12,7 @@ import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 const VITE_PORT = 1620, MODEL_PORT = 1621
 const origin = `http://127.0.0.1:${VITE_PORT}`, modelOrigin = `http://127.0.0.1:${MODEL_PORT}`
 const shots = resolve(process.argv[2] || join(ROOT, 'artifacts', 'assistant-keys'))
-const results = [], errors = [], blocked = []
+const results = [], notes = [], errors = [], blocked = []
 let page, browser, vite
 
 // ---- 假模型：OpenAI 兼容的 /chat/completions 流 ----------------------------------------------
@@ -21,7 +21,7 @@ const ANSWERS = [
   [/二维/, '取 $A=\\begin{pmatrix}2&0\\\\0&\\tfrac12\\end{pmatrix}$：$x$ 轴方向的向量被拉长成 2 倍，$y$ 轴方向的被压成一半。所以 $(1,0)$ 和 $(0,1)$ 都是特征向量，对应的特征值是 $2$ 和 $\\tfrac12$。'],
 ]
 const SLOW = '特征值是负数，说明矩阵在这个方向上不只是伸缩，还把向量**翻了个面**：方向反过来，长度乘上 $|\\lambda|$。比如 $\\lambda=-1$ 就是关于原点的反射，二维里沿某条直线翻折时，垂直于这条直线的方向就是特征值为 $-1$ 的特征向量。再往下看行列式：它等于所有特征值的乘积，所以奇数个负特征值会让行列式变成负数，也就是整个变换改变了定向……'
-let mode = 'fast', aborted = 0
+let mode = 'fast', aborted = 0, lastModel = ''
 const live = new Set()
 const model = createServer(async (request, response) => {
   response.setHeader('access-control-allow-origin', '*')
@@ -34,6 +34,7 @@ const model = createServer(async (request, response) => {
   const last = [...(payload.messages || [])].reverse().find(item => item.role === 'user')
   const text = typeof last?.content === 'string' ? last.content : (last?.content || []).map(part => part.text || '').join('')
   const main = text.includes('[用户当前阅读的文档]') || (mode === 'slow' && text.includes('学术翻译引擎'))
+  if (main) lastModel = payload.model
   if (!payload.stream) { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' }] })); return }
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
   const send = content => response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`)
@@ -51,6 +52,8 @@ await new Promise(done => model.listen(MODEL_PORT, '127.0.0.1', done))
 
 // ---- 小工具 ----------------------------------------------------------------------------------
 function check(label, ok, detail) { results.push({ label, ok: Boolean(ok), ...(detail === undefined ? {} : { detail }) }); console.log(`${ok ? '✔' : '✘'} ${label}${detail === undefined ? '' : ` — ${JSON.stringify(detail)}`}`) }
+/** 只记下看到的样子、不判对错（原有的行为，写进报告让主人定）。 */
+function note(label, detail) { notes.push({ label, detail }); console.log(`· ${label} — ${JSON.stringify(detail)}`) }
 async function until(condition, label, tries = 150) {
   for (let i = 0; i < tries; i++) { if (await condition()) return; await sleep(100) }
   throw new Error(`等不到：${label}`)
@@ -243,6 +246,15 @@ try {
   await ask('好的，谢谢'); await ask('好的，谢谢')
   const saved = await storedHistory()
   check('历史存在本机设置 ai.prompt.history.v1，连着重复的只留一条', JSON.stringify(saved) === JSON.stringify(['特征值和特征向量有什么几何意义？', '能举一个二维的例子吗？', '先看这三步：\n1. 求特征多项式\n2. 解出特征值', '好的，谢谢']), saved)
+  // 正在翻时换到别的对话：原来那段对话的草稿不会被翻出来的字顶掉
+  await setPrompt('草稿甲'); await press('ArrowUp')
+  const firstTitle = ((await main().locator('.title-text').textContent()) || '').trim()
+  await main().locator('.ai-header .header-button[aria-label="新对话"]').click(); await sleep(400)
+  check('（换到新对话：输入框是空的）', await value() === '')
+  await main().getByRole('button', { name: '对话记录', exact: true }).click(); await main().locator('.history-menu').waitFor()
+  await main().locator('.history-menu .history-item:not(.current) .history-open').filter({ hasText: firstTitle }).first().click(); await sleep(500)
+  check('正在翻历史时换到别的对话、再换回来：原来的草稿「草稿甲」还在，不是翻出来的那句', await value() === '草稿甲', { title: firstTitle, value: await value() })
+  await prompt().fill('')
   // 附属对话用的是同一个输入组件，共用同一份历史
   await main().locator('.ai-header .side-toggle').click(); await sidePrompt().waitFor(); await settled(page); await sleep(500)
   await sidePrompt().click(); await press('ArrowUp', sidePrompt())
@@ -256,6 +268,10 @@ try {
   await press('ArrowDown')
   if (await side().count()) await main().locator('.ai-header .side-toggle').click()
   await openDoc('线性代数笔记.md'); await openAssistant()
+  if (!(await questions().count())) {
+    await main().getByRole('button', { name: '对话记录', exact: true }).click(); await main().locator('.history-menu').waitFor()
+    await main().locator('.history-menu .history-open').filter({ hasText: firstTitle }).first().click(); await questions().first().waitFor()
+  }
 
   // ---- 2. 双击问题进编辑 --------------------------------------------------------------------------
   await page.evaluate(() => { window.__picked = []; document.addEventListener('selectionchange', () => { const selection = getSelection(); if (selection && !selection.isCollapsed && selection.anchorNode?.parentElement?.closest('.user-question')) window.__picked.push(selection.toString()) }) })
@@ -326,9 +342,30 @@ try {
   check('主对话、附属对话都在写，焦点在附属对话里：Esc 只停附属对话', await busy() && live.size === 1)
   await page.keyboard.press('Escape'); await idle()
   check('焦点还在附属对话、它已经停了：下一下 Esc 停主对话', live.size === 0)
+  // 在主对话里换模型：附属对话里的「重试」写什么、实际发的是哪个模型（只记下来，不判对错）
+  const sideRetry = () => side().locator('.ai-message.assistant').last().locator('.answer-meta button').nth(1).getAttribute('aria-label')
+  const sideBefore = await sideRetry()
+  await column().getByRole('button', { name: '选择模型与思考强度', exact: true }).click()
+  await column().getByRole('group', { name: '模型与思考强度', exact: true }).getByRole('option', { name: 'DeepSeek V4 Pro', exact: true }).click()
+  await page.keyboard.press('Escape'); await sleep(400)
+  const sideAfter = await sideRetry(), sideChip = ((await side().getByRole('button', { name: '选择模型与思考强度', exact: true }).textContent()) || '').trim()
+  await ask('好的，谢谢', { field: sidePrompt(), scope: side() })
+  note('主对话里换成 DeepSeek V4 Pro 之后的附属对话', { retryBefore: sideBefore, retryAfter: sideAfter, sideModelButton: sideChip, sideRetryNow: await sideRetry(), sentModel: lastModel })
+  await column().getByRole('button', { name: '选择模型与思考强度', exact: true }).click()
+  await column().getByRole('group', { name: '模型与思考强度', exact: true }).getByRole('option', { name: 'DeepSeek Flash', exact: true }).click()
+  await page.keyboard.press('Escape'); await sleep(400)
   await main().locator('.ai-header .side-toggle').click(); await sleep(500)
   // 放映 + 助手开着 + 正在回答：第一下只停，第二下才退出放映
   await openDoc('矩阵讲义.pdf'); await openAssistant(); await newConversation()
+  // 快速解释卡片（没钉住）开着、助手正在回答：卡片更临时，这一下先收起卡片，回答接着写；再一下才停
+  await ask('那特征值是负数时呢？', { slow: true })
+  await prompt().click()
+  await page.evaluate(async () => { const { runExplain } = await import('/src/ai/explain.ts'); runExplain({ term: '特征值', context: '特征值与特征向量' }, 420, 320) })
+  await page.locator('.explain-card').first().waitFor()
+  await page.keyboard.press('Escape'); await sleep(300)
+  const withCard = { cards: await page.locator('.explain-card').count(), live: live.size }
+  await page.keyboard.press('Escape'); await idle()
+  check('快速解释卡片开着、助手正在回答：第一下 Esc 先收起卡片、回答接着写；第二下才停回答', withCard.cards === 0 && withCard.live === 1 && live.size === 0, withCard)
   await page.locator('.present-toggle').first().click()
   await until(presenting, '进放映'); await sleep(800); await settled(page)
   check('放映时助手窗口还开着、看得见', await main().isVisible())
@@ -371,9 +408,14 @@ try {
       await setAppearance({ style, theme })
       await newConversation()
       await ask('特征值和特征向量有什么几何意义？'); await ask('能举一个二维的例子吗？')
-      await page.mouse.move(5, 5); await sleep(300)
-      await answers().last().hover(); await answers().last().locator('.answer-meta button').nth(1).hover()
-      await page.locator('.glass-tooltip:not([hidden])').waitFor(); await sleep(450)
+      // 提示出现那一刻定位置、之后不跟着动：回答刚收尾时版面还会挪一下，挪完再重新指一次，直到提示紧挨着按钮
+      const retry = answers().last().locator('.answer-meta button').nth(1), tooltip = page.locator('.glass-tooltip:not([hidden])')
+      for (let i = 0; i < 5; i++) {
+        await page.mouse.move(5, 5); await sleep(700); await settled(page)
+        await retry.hover(); await tooltip.waitFor(); await sleep(450)
+        const a = await retry.boundingBox(), t = await tooltip.boundingBox()
+        if (a && t && Math.min(Math.abs(t.y - a.y - a.height), Math.abs(a.y - t.y - t.height)) < 24) break
+      }
       await shot(`${name}-1-actions`)
       await questions().last().dblclick(); await column().locator('.question-editor textarea').waitFor(); await sleep(350)
       await shot(`${name}-2-edit`)
@@ -394,7 +436,7 @@ try {
   for (const job of live) job.finish?.()
   const failed = results.filter(item => !item.ok)
   mkdirSync(shots, { recursive: true })
-  writeFileSync(join(shots, 'assistant-keys-ui-check.json'), JSON.stringify({ passed: !failed.length, results, errors, blocked }, null, 2))
+  writeFileSync(join(shots, 'assistant-keys-ui-check.json'), JSON.stringify({ passed: !failed.length, results, notes, errors, blocked }, null, 2))
   console.log(`\n${results.length - failed.length}/${results.length} 项通过；页面错误 ${errors.length} 条；拦下的外部请求 ${blocked.length} 个`)
   if (errors.length) console.log(errors.slice(0, 10).join('\n'))
   await browser?.close().catch(() => {}); await vite?.close().catch(() => {})
