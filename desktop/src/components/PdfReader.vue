@@ -99,7 +99,8 @@ type OutlineEntry = { title: string; depth: number; page?: number; dest?: any; s
 // 目录栏显示的：自带的不空就用自带的，否则用认出来的（跳到那一页标题那一行）。
 const shownOutline = computed<OutlineEntry[]>(() => outline.value.length || !detected.value ? outline.value
   : detected.value.items.map(({ title, page, y, depth }, index) => ({ title, depth, page, spot: { page, y }, at: detected.value!.at?.[index] })))
-const outlineEmpty = computed(() => detected.value?.textless ? '扫描版没有文字，认不出目录。' : detected.value ? '没认出目录。' : '此文档没有目录。')
+// 自带目录还没取到时照旧写「此文档没有目录。」：带书签的扫描版不会在书签出来前先闪一下扫描版那句。
+const outlineEmpty = computed(() => !outlineKnown.value ? '此文档没有目录。' : detected.value?.textless ? '扫描版没有文字，认不出目录。' : detected.value ? '没认出目录。' : '此文档没有目录。')
 // 读到哪儿：视口上沿往下 LAND 处（跳过去时标题那一行停在这里）再留几像素，免得刚跳到时差一两像素算成上一条；滚到底时是视口下沿。
 // page 是这一行的左页（双页时 last 是右页）；滚动时更新，放映时不按页内位置算（undefined）。
 const reading = shallowRef<{ page: number; last: number; fraction: number }>()

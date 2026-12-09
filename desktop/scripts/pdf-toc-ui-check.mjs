@@ -102,7 +102,8 @@ function coverBook(pages = 40) {
   })
   return writePdf(list, { boxes: [[500, 560]], outline: COVER_HEADS.map(([page, title, y]) => [title, page, coverTop(y)]) })
 }
-const BUILT_IN = 'PDF 阅读示例.pdf', TOC = '目录识别示例.pdf', PLAIN = '没有标题的讲义.pdf', SCAN = '扫描版讲义.pdf', LOOK = '按钮样子.pdf', COVER = '封面小一号.pdf', STUDY = '拿来总结的小书.pdf'
+const scanWithBookmarks = () => writePdf(Array.from({ length: 3 }, () => Array.from({ length: 24 }, (_, i) => ({ raw: `0.35 g 60 ${620 - i * 22} ${300 + (i * 37) % 80} 9 re f` }))), { outline: [['扫描版第一章', 1], ['扫描版第二章', 2]] })
+const BUILT_IN = 'PDF 阅读示例.pdf', SCAN_BM = '带书签的扫描版.pdf', TOC = '目录识别示例.pdf', PLAIN = '没有标题的讲义.pdf', SCAN = '扫描版讲义.pdf', LOOK = '按钮样子.pdf', COVER = '封面小一号.pdf', STUDY = '拿来总结的小书.pdf'
 
 // ---- Vite + 浏览器 ----
 // 工作区没有 public/vendor（打包时才从 pdfjs-dist 拷过去）：CMap、标准字体、解码器在这里临时从 node_modules/pdfjs-dist 供给，不落盘。
@@ -350,7 +351,7 @@ try {
     writeFileSync(join(out, 'book-report.json'), JSON.stringify({ name, pages, seconds, count: list.length, list, jumps, chapters, progress: seen }, null, 1))
   } else {
     // ================= 现造的书 =================
-    await addFiles([{ name: TOC, data: tocBook() }, { name: PLAIN, data: plainBook(40) }, { name: SCAN, data: scanBook() }, { name: LOOK, data: plainBook(2) }, { name: COVER, data: coverBook() }, { name: STUDY, data: tocBook() }])
+    await addFiles([{ name: TOC, data: tocBook() }, { name: PLAIN, data: plainBook(40) }, { name: SCAN, data: scanBook() }, { name: LOOK, data: plainBook(2) }, { name: COVER, data: coverBook() }, { name: STUDY, data: tocBook() }, { name: SCAN_BM, data: scanWithBookmarks() }])
     await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
 
     // ---- 1. 没有书签、没认过：「此文档没有目录。」+「识别目录」 ----
@@ -508,6 +509,16 @@ try {
     check('旧版本存下的扫描版记录（没有第 6 项）：工具条是没有文字层，目录栏直接写「扫描版没有文字，认不出目录。」，没有按钮', await refPhase() === 'textless' && (await panelText()) === '目录\n扫描版没有文字，认不出目录。' && !(await detectButton().count()), await panelText())
     await shot('旧扫描版记录')
     await closeTab(SCAN)
+
+    // ---- 8a. 带书签的扫描版：记录是扫描版、没有目录项，打开时照旧列书签，不写扫描版那句、不放按钮 ----
+    await openDoc(SCAN_BM); await openOutline()
+    await refMenu('识别'); await waitIndexed(); await sleep(300)
+    const scanRecord = await stored(SCAN_BM)
+    await closeTab(SCAN_BM)
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await openDoc(SCAN_BM); await openOutline(); await entries().first().waitFor(); await sleep(400)
+    check('带书签的扫描版：重开后目录栏照旧列书签，没有扫描版那句、没有按钮', JSON.stringify((await listed()).map(item => item.title)) === '["扫描版第一章","扫描版第二章"]' && (await panelText()) === '目录\n扫描版第一章\n1\n扫描版第二章\n2' && !(await detectButton().count()) && await refPhase() === 'textless', { record: scanRecord?.slice(4), panel: await panelText() })
+    await closeTab(SCAN_BM)
 
     await coldChecks()
 
