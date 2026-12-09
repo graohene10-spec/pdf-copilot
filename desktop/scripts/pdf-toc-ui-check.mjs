@@ -255,9 +255,10 @@ const stored = name => page.evaluate(async name => {
 async function coldChecks() {
   await reopen(COVER)
   const cold = await coldJump('冷跳丁节')
-  await coldJump('冷跳甲节')
+  const back = await coldJump('冷跳甲节')
   const warm = await coldJump('冷跳丁节')
   check('冷跳（连续、适应宽度）：第一次跳到没画过的第 30 页，落点在阅读区上沿下 56px，和第二次跳差不过 2px', Math.abs(cold - 56) <= 2 && Math.abs(cold - warm) <= 2, { cold, warm })
+  check('冷跳（往回跳）：从第 30 页跳回没画过的第 6 页，落点在 56px', Math.abs(back - 56) <= 2, { back })
   await reopen(COVER)
   await page.locator(`${reader} button[aria-label="放大"]`).click(); await sleep(500)
   await page.locator(`${reader} button[aria-label="放大"]`).click(); await sleep(900)
