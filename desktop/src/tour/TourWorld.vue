@@ -10,6 +10,7 @@ import { PROVIDERS, DS_MODELS, TEXT, SUM, FIND, PICTURE, SUM_NAME, sumLength, re
 import { BOARD } from './lesson-outline'
 import TourOutline from './TourOutline.vue'
 import TourLinks from './TourLinks.vue'
+import TourPresent from './TourPresent.vue'
 import TourLearn from './TourLearn.vue'
 
 const props = defineProps<{ scene: Scene }>()
@@ -212,7 +213,7 @@ const files = computed(() => {
         <span class="tw-percent" :class="{ fit: scene.fit }"><i>−</i><b>{{ Math.round(scene.zoom * 100) }}%</b><i>＋</i></span>
         <span class="tw-tb tw-cropbtn" :class="{ on: scene.crop }"><AppIcon name="crop" :size="15" /><em>{{ scene.crop ? '拖动框选' : '框选' }}</em></span>
         <span class="tw-tb tw-inkbtn" :class="{ on: scene.ink }"><InkIcon name="markup" :size="15" /><em>标记</em></span>
-        <span class="tw-tb tw-present"><AppIcon name="present" :size="15" /></span>
+        <span class="tw-tb tw-present" :class="{ on: scene.present?.on }"><AppIcon name="present" :size="15" /></span>
         <span class="tw-tb tw-pageview"><AppIcon name="doc" :size="15" /></span>
         <TourLinks place="button" :links="scene.links" />
         <span class="tw-search" :class="{ typed: scene.find, focus: scene.finding }"><AppIcon name="search" :size="13" /><span class="tw-search-in">{{ scene.find || (scene.finding ? '' : '搜索本文…') }}<i v-if="scene.finding" class="tw-caret"></i></span><template v-if="scene.find.length > 2"><small>1 / 9</small><AppIcon class="up" name="down" :size="12" /><AppIcon name="down" :size="12" /><AppIcon name="close" :size="12" /></template></span>
@@ -409,6 +410,7 @@ const files = computed(() => {
     </Transition>
     <TourOutline v-if="scene.plan" :plan="scene.plan" :view="scene.view" />
     <TourLinks v-if="scene.links" place="float" :links="scene.links" />
+    <TourPresent v-if="scene.present" :present="scene.present" />
 
     <Transition name="tw-dialog">
       <section v-if="scene.settings" class="tw-dialog" :class="{ peek: scene.preview }">

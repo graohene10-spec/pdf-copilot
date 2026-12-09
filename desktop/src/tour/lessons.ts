@@ -2,6 +2,7 @@ import type { Director, Point } from './director'
 import { outline, type PlanScene } from './lesson-outline'
 import { learn, freshLearn, type LearnScene } from './lesson-learn'
 import { links, type LinksScene } from './lesson-links'
+import { present, type PresentScene } from './lesson-present'
 import { CHAPTER_PLAN, loadProgress, saveProgress, type ChapterPlan, type TourProgress } from './progress'
 
 /* 示意界面的状态：脚本只改这里，画面跟着变。 */
@@ -153,6 +154,8 @@ export type Scene = {
   plan: PlanScene | null
   /** 书内链接一小节（lesson-links.ts）；别的小节里是 null，工具条上的按钮画成「未识别」。 */
   links: LinksScene | null
+  /** 放映一小节（lesson-present.ts）；别的小节里是 null。 */
+  present: PresentScene | null
   /** 学习一课：设定表、摸底和带读的对话、助手栏左边的大纲。 */
   learn: LearnScene
 }
@@ -172,6 +175,7 @@ export const freshScene = (): Scene => ({
   mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', renaming: null, fileName: '', toast: '', hover: '',
   plan: null,
   links: null,
+  present: null,
   learn: freshLearn(),
 })
 
@@ -1134,6 +1138,7 @@ export const LESSONS: Lesson[] = [
   { id: 'library', title: '文档库', note: '导入、搜索、分组、收藏、重命名、撤销', steps: 6, play: library },
   { id: 'tabs', title: '多文档', note: '标签页与并排阅读', steps: 2, play: tabs },
   { id: 'view', title: '阅读视图', note: '目录、搜索、缩放、收起界面', steps: 5, play: view },
+  { id: 'present', title: '放映', note: '一屏一页，方向键翻页，Esc 退出', steps: 3, play: present },
   { id: 'focus', title: '计时', note: '倒计时与提醒', steps: 3, play: focus },
   { id: 'look', title: '外观', note: '界面风格、深浅色，自己的图片做底板', steps: 5, play: look },
 ]
