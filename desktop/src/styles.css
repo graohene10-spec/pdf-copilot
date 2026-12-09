@@ -1609,6 +1609,14 @@ kbd {
   box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 
+/* 但封面不能当定位框：行尾的收藏星标是封面的子元素（见下面「收藏与移除收在行尾」），按封面定位就落到封面左边、又被封面裁掉。
+   所以封面不定位；封面图和图上的描边不再绝对定位，叠放在封面的同一格里，照样由封面的圆角裁切。
+   构成主义的列表封面里另有绝对定位的构图，由它自己的样式安排，这里不改。 */
+:root:not([data-cx]) .list .document-cover { position: static; }
+:root:not([data-cx]) .list .document-cover.has-image { display: grid; grid-template: 100% / 100%; }
+:root:not([data-cx]) .list .cover-image,
+:root:not([data-cx]) .list .document-cover.has-image::after { grid-area: 1 / 1; place-self: stretch; position: static; }
+
 .list .document-type-icon {
   width: auto;
   height: auto;
@@ -1701,16 +1709,16 @@ kbd {
   color: var(--surface-muted);
 }
 
-/* 收藏与移除收在行尾；收藏过的星标常显。 */
+/* 收藏与移除收在行尾；收藏过的星标常显。
+   上下居中不用 translate：没开玻璃效果（以及高对比）时所有按钮的 translate 都被清掉（liquid-glass.css，为了关掉悬停、按下的位移），按钮会低半个身子。 */
 .list .card-star,
 .list .card-remove {
   position: absolute;
-  top: 50%;
+  top: calc(50% - 15px);
   bottom: auto;
   width: 30px;
   height: 30px;
   padding: 0;
-  translate: 0 -50%;
   display: grid;
   place-items: center;
   border: 0;
@@ -4299,6 +4307,9 @@ kbd {
 .document-collection.list .document-card.group-start { margin-top: 18px; }
 .document-collection.list .document-card.group-end { margin-bottom: 8px; }
 .document-collection.grid .document-card.group-start { margin-top: 6px; }
+/* 卡片视图的卡片自己是 overflow: hidden，组名在它上方会被裁掉：带组名的那张只在左右方向裁切，上下放开。
+   左右照旧裁：左边的细线（left: -9px）在卡片视图里一直是被裁掉的，样子不变；很长的组名在卡片右沿截住，不伸到旁边那张卡上方。 */
+.document-collection.grid .document-card.group-start { overflow-x: clip; overflow-y: visible; }
 :root[data-style='sketch'] .group-thread { width: 0; border-left: 1.4px dashed color-mix(in srgb, var(--pencil, #2b2a27) 40%, transparent); background: none; }
 .document-collection.list .group-thread { left: 3px; }
 .document-collection.list .group-chip { left: 18px; top: -13px; }
