@@ -382,3 +382,150 @@ test('OCR 中文书：编号带空格、中文标签缩进两字、公式认成�
     [['例1 .1', definitions[0]], ['习题2 .3', definitions[5]], ['（3 .22 ）', definitions[1]], ['（3 .23 ）', definitions[2]]])
   assert.equal(links.has(1), false)
 })
+
+test('多段编号内修复形近数字，跨文本项的链接仍切回原文', () => {
+  const defs = page(1, item('推论 6 . l. 6 设 n 为正整数。', 40, 700), item('推论 3 . l. 21 设 b 为常数。', 40, 670),
+    item('lu+vl ~ lul + Ivl ~ 2 max 对所有 u, v E Cn', 80, 640), item('(5. 7. lla)', 472, 640, 68),
+    item('{; : ;]', 80, 610), item('(6 . 4. l l a)', 460, 610, 80),
+    item('x = y', 80, 580), item('(3. 0. 0)', 480, 580, 60), item('z = w', 80, 550), item('(0. 8. 5. 13)', 460, 550, 80))
+  const refs = page(2, item('𝑋见推论', 40, 680, 34), item(' ', 74, 680, 3), item('６', 77, 680, 6),
+    item(' ', 83, 680, 3), item('.', 86, 680, 3), item(' ', 89, 680, 3), item('l. ６。', 92, 680),
+    item('由 (3. O. 0) 立得，参见 （ o. 8. 5. 13) 的推导。', 40, 650),
+    item('利用 (5.7.11a) 及 (6.4.11a)，再用推论3.1.21。', 40, 620),
+    item('下面列举 (3. O. 0)、(0.8.5.13)。', 40, 590))
+  const { definitions, links } = read([refs, defs])
+  assert.deepEqual(definitions.map(d => [d.label, d.number]), [
+    ['推论 6 . l. 6', '6.1.6'], ['推论 3 . l. 21', '3.1.21'], ['(5. 7. lla)', '5.7.11a'],
+    ['(6 . 4. l l a)', '6.4.11a'], ['(3. 0. 0)', '3.0.0'], ['(0. 8. 5. 13)', '0.8.5.13'],
+  ])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [
+    ['推论 ６ . l. ６', definitions[0]], ['(3. O. 0)', definitions[4]], ['（ o. 8. 5. 13)', definitions[5]],
+    ['(5.7.11a)', definitions[2]], ['(6.4.11a)', definitions[3]], ['推论3.1.21', definitions[1]],
+  ])
+  for (const { label, segments } of links.get(2)) {
+    const raw = segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join('')
+    assert.equal(raw.replace(/\s/g, ''), label.replace(/\s/g, ''))
+  }
+})
+
+test('正文首字母、编号后缀和括号外孤立的末段字母沿用原读法', () => {
+  const { definitions } = read([page(1, item('Theorem 2. If n is an odd integer, then …', 40, 680),
+    item('Lemma 3. Of the two roots, one is real …', 40, 650), item('定理 5 设 O 为原点。', 40, 620),
+    item('定理 3. l 设 …', 40, 590), item('例 1.2l 设 …', 40, 560), item('例 4.1O.2 设 …', 40, 530))])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number]), [['theorem', '2'], ['lemma', '3'], ['theorem', '5'],
+    ['theorem', '3'], ['example', '1.2l'], ['example', '4.10.2']])
+})
+
+test('只拼有分隔依据的段内数字，点全丢的题头也不留下简单编号', () => {
+  const defs = page(1, item('定理 7 . 4 . 1 1. 1 设 f 是奇函数。', 40, 700), item('推论 3 设 S 有上界。', 40, 670),
+    item('推论 3 4 1 8 如果 n 是奇数。', 40, 640), item('图11-17 4个顶点都在圆上的四边形及其对角线', 40, 610),
+    item('图11-20 2条直线相交所成的角和', 40, 580), item('例 1 2 个偶数之和是偶数', 40, 550),
+    item('x = y', 80, 520), item('(1. 2. 15)', 472, 520, 68), item('b = 0', 80, 490), item('(3. 3. 1 0)', 472, 490, 68),
+    item('z = w', 80, 460), item('(1.5, 2)', 472, 460, 68), item('z = v', 80, 430), item('(0.5 1.5)', 472, 430, 68),
+    item('z = t', 80, 400), item('(1.5 2)', 472, 400, 68))
+  const refs = page(2, item('利用 (1.2.1 5) 以及 (3.3.1 0)，见定理7.4.11.1。', 40, 620))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => d.number), ['7.4.11.1', '3', '11.17', '11.20', '1', '1.2.15', '3.3.10'])
+  assert.equal(links.has(1), false)
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [
+    ['(1.2.1 5)', definitions[5]], ['(3.3.1 0)', definitions[6]], ['定理7.4.11.1', definitions[0]],
+  ])
+})
+
+test('分开的双字关键词只在栏首多段编号的定义位置生效', () => {
+  const p = page(1, item('  推 论 2 . 4 . 4. 2 设 g 为奇函数且连续。', 40, 700),
+    item('定 理 8 . 4. 4 ( 闭区间上连续函数) 如果 f 在 [a,b] 上连续', 40, 670), item('句中见推 论 2.4.4.2。', 40, 640),
+    item('定  理 3.1 设 …', 40, 610), item('定 理 3 设 …', 40, 580), item('定 理 3.1 设 …', 220, 550),
+    item('推 论 2.4.4.2 表明 …', 40, 520), item('由推论2.4.4.2和定理8.4.4可知。', 40, 490))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => [d.kind, d.label, d.number]), [
+    ['corollary', '推 论 2 . 4 . 4. 2', '2.4.4.2'], ['theorem', '定 理 8 . 4. 4', '8.4.4'],
+  ])
+  assert.deepEqual(links.get(1).map(l => l.label), ['推论2.4.4.2', '定理8.4.4'])
+})
+
+test('右端多段式号可带孤立方框杂字或句点，标签止于右括号', () => {
+  const marks = ['国', '匡', '口', '◄']
+  const defs = page(1, ...marks.flatMap((mark, i) => [
+    item('e0 十 b人 夕＝ kg', 90, 690 - i * 30), item(`(6. 4. ${10 + i})`, 450, 690 - i * 30, 70), item(mark, 526, 690 - i * 30),
+  ]), item('P(l)+Q = R3 (O) (0. 3. 3).', 155, 550, 385),
+    item('7:= qJdk,', 100, 520), item('(10-3-11)。', 472, 520, 68),
+    item('这个数列的前几项列在 (2.3.4) 里面。', 40, 490, 500), item('若 n=1 则由 (6.4.10) 式立得', 40, 460, 500))
+  const { definitions, links } = read([defs])
+  assert.deepEqual(definitions.map(d => d.label), ['(6. 4. 10)', '(6. 4. 11)', '(6. 4. 12)', '(6. 4. 13)', '(0. 3. 3)', '(10-3-11)'])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [['(6.4.10)', definitions[0]]])
+})
+
+test('式号并入带说明的算式时保留定义，排满一行的正文和列举不抢号', () => {
+  const p = page(1, item('z2=-w2+k2(t)[sin2t+cos2t(a+tan2t·b2)] [其中t≠0,1], (10-1-23a)', 85, 700, 455),
+    item('y=ln(a+s),z=-ln(a-s),(从而当0<s<a时有y>0,z>0) (13-1-7a)', 90, 670, 450),
+    item('B:={xER2 l x与中心O的距离都小于给定的半径r，r>0,r∈Q},(1-2-1)', 40, 640, 500),
+    item('V=4(r+h)2-(s+;)rh+cosh uv/3+w2t-p2q). (8-3-16)', 80, 610, 460),
+    item('Ia+bl 2~ 2(a：十 bb)(z· 1z) ,', 85, 580, 207), item('对所有实数 p， qE R"', 295, 580, 158), item('(7. 4. 12. 2)', 457, 580, 83),
+    item('F = 2 卜 m(t)·g(u) ＋ 夕 （ uv － 1 ） ( 2. 4. 8. 9)', 90, 550, 450),
+    item('项的和式，可见这个级数是绝对收敛的.但是，式(8-3-16)', 40, 520, 500),
+    item('对每个 n 都是有界的．与 (2.4.8.8) 相比只多出一个常数项 (2. 4. 8. 9)', 40, 490, 500),
+    item('下面分三步证明：(1) n=1； (2) n>1； (3)', 40, 460, 500), item('由 (2.4.8.9) 可知。', 40, 430))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => d.number), ['10.1.23a', '13.1.7a', '1.2.1', '8.3.16', '7.4.12.2', '2.4.8.9'])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [['(8-3-16)', definitions[3]], ['(2.4.8.9)', definitions[5]]])
+})
+
+test('同一行的独立图注、连号图注和居中宽图注可以成为目标', () => {
+  const p = page(1, item('再加上初始位移量，因此式(7-4-8)左边最后一项+Bb', 255, 700, 1388, 74),
+    item('图7-5 P沿圆周运动时的速度', 1716, 700, 799, 74),
+    item('图9-17 用Oxyz坐标画出旋转抛物面及其对称轴', 229, 560, 1113, 69), item('图9-18 用极坐标画出心形线的上下两半.若', 1413, 560, 1113, 69),
+    item('图11-18 过ab-(q) 图11-19 过P点的切线与法线l 图11-20 2条直线相交所成的角和', 224, 420, 2297, 74),
+    item('图11-27 区间[a,b]上的函数(连续)一定能取到最大值和最小值', 577, 280, 1576, 81))
+  const refs = page(2, item('另见图7-5、图9-17、图9-18、图11-18、图11-19、图11-20和图11-27。', 40, 650))
+  const { definitions, links } = read([p, refs])
+  assert.deepEqual(definitions.map(d => d.number), ['7.5', '9.17', '9.18', '11.18', '11.19', '11.20', '11.27'])
+  assert.equal(links.has(1), false)
+  assert.deepEqual(links.get(2).map(l => l.target), definitions)
+})
+
+test('句中提图、细间距的字体切换和图注里提及别图仍是引用', () => {
+  const nums = ['6-6', '6-5', '3-2', '4-5']
+  const defs = page(1, ...nums.map((n, i) => item('图 ' + n + ' 单位圆', 40, 650 - i * 30)))
+  const refs = page(2, item("取哪条边作底边都可以.比如，若取边a'为底边，所得三角形的高就如图 6-6,", 40, 650),
+    item('把图6-5中的曲线向右平移两个单位.', 40, 620), item('由', 40, 590, 10), item('图 3-2', 53, 590, 30), item(' 可见 …', 84, 590),
+    item('图 4-1 与图 4-5 的对比', 40, 560), item('图 4-2 抛物线及切线 图 4-5 左端放大', 40, 530))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => [d.number, d.page]), [['6.6', 1], ['6.5', 1], ['3.2', 1], ['4.5', 1], ['4.2', 2]])
+  assert.deepEqual(links.get(2).map(l => l.target), [...definitions.slice(0, 4), definitions[3]])
+})
+
+test('单一字体的句首引用由谓语搭配辨认，定义中的可微、常数、确定照收', () => {
+  const p = page(1, item('定理 7.6 . 6 函数 g (t)= t ln t 在正半轴上是凸的。', 40, 700),
+    item('定理 4.3.17 设 r 为正有理数。', 40, 670), item('例 5 设 k 是奇数。', 40, 640), item('定理 4.3.21 设 b 为负数。', 40, 610),
+    item('定理 7. 6. 6 常常以反证法来证明，先假设结论不成立再看 (7 . 6. 7) 会导出什么矛盾．', 40, 580),
+    item('定理 4. 3. 17 可以从前面的结论直接推出，只要令 x=0 …', 40, 550),
+    item('例 5 展现了换元积分法的用法，计算时 …', 40, 520), item('定理 4. 3. 21 确保存在唯一的交点，且它落在 …', 40, 490),
+    item('定理 2.1 可微曲线都可求长', 40, 460), item('定理 3 常数列一定是收敛的', 40, 430), item('例 2 确定下列各数列的极限', 40, 400))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => d.number), ['7.6.6', '4.3.17', '5', '4.3.21', '2.1', '3', '2'])
+  assert.deepEqual(links.get(1).map(l => l.target), definitions.slice(0, 4))
+})
+
+test('简单编号的误拼英文题头限于栏首全大写词，编号后须接句首大写词', () => {
+  const p = page(1, item('THEOEEM 19 A bounded monotone sequence of real numbers is conver-', 40, 700),
+    item('THEOKEM 7. If m, n, k are three odd integers then', 40, 670), item('THEOREM 8. Every line is closed.', 40, 640),
+    item('Examine 3 The remaining terms …', 40, 610), item('OOEOLLAEY 1. Every bounded set has', 40, 580),
+    item('THEOKEM 9. suppose that n', 40, 550), item('THEOKEM 10. Let n be odd', 220, 520),
+    item('See THEOKEM 11. Let n be even', 40, 490), item('By Theorem 19 and Theorem 7, we are done.', 40, 460))
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label]), [
+    ['theorem', '19', 'THEOEEM 19'], ['theorem', '7', 'THEOKEM 7'], ['theorem', '8', 'THEOREM 8'],
+  ])
+  assert.deepEqual(links.get(1).map(l => l.target), definitions.slice(0, 2))
+})
+
+test('合并式号与清晰式号重号时保留清晰目标，落选处没有提示词就不连', () => {
+  const merged = page(1, item('y=g(t)，这里 t 取自区间 (0,2), (4.2.8)', 80, 660, 460),
+    item('由 (4.2.8) 即得所需的估计。', 40, 620, 500))
+  const clear = page(2, item('f = g', 80, 660), item('(4.2.8)', 490, 660, 50))
+  assert.deepEqual(read([merged]).definitions.map(d => d.number), ['4.2.8'])
+  const { definitions, links } = read([clear, merged])
+  assert.deepEqual(definitions.map(d => [d.number, d.page]), [['4.2.8', 2]])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.target]), [[1, definitions[0]]])
+})

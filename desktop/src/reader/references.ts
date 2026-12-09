@@ -26,8 +26,17 @@ const keyword = '(?:' + words.filter(w => !/^[a-z]/.test(w)).join('|') +
 // 附录常以罗马数字作章号（Theorem VI.21）。
 const digits = "(?:[IVX]+ *\\. *)?\\d+(?: *[.·-] *\\d+)*[a-z]?(?: *['″‴]+)?(?![a-z0-9_'″‴]| *[./·-][ .·-]*\\d)"
 const tag = '\\( *' + digits + ' *\\)'
-const token = new RegExp('(' + keyword + ') *(' + tag + '|' + digits + ')|(' + tag + ')', 'ig')
-const nextNumber = new RegExp(' *(?:and\\b|to\\b|和|与|及|或|至|到|、|[,，]|[–—~～]) *(' + tag + '|' + digits + ')', 'iy')
+const spacedWords = words.filter(w => /^\p{Script=Han}{2}$/u.test(w) && kinds.get(w) !== 'equation').map(w => w[0] + ' ' + w[1]).join('|')
+const token = new RegExp('(?:(' + keyword + ')|^ *(' + spacedWords + ')) *(?=[(\\dIVXlo])|\\((?= *[\\dIVXlo])', 'ig')
+const cleanNumber = new RegExp(tag + '|' + digits, 'iy')
+const join = / *(?:and\b|to\b|和|与|及|或|至|到|、|[,，]|[–—~～]) */iy
+const sep = ' *[.·-] *', glyphs = '[\\dlIOo]+', primes = "(?: *['″‴]+)?"
+// 括号内至少已有两处分隔才拼末段，避免拼接坐标；括号外只拼后面还有分隔符的中间段。
+const splitLast = '(?:\\d +\\d[a-z]?|[lI] +[lI](?: *[a-z])?)'
+const damagedNumber = new RegExp('\\( *(?:\\d[\\dlIOo]*|[lIOo])' + sep + '(?:' + glyphs + sep + ')*(?:' +
+  glyphs + '[a-z]?|' + glyphs + sep + splitLast + ')' + primes + ' *\\)|' +
+  '\\d+' + sep + '(?:(?:' + glyphs + '|\\d +\\d)' + sep + ')*[lIOo]*\\d[\\dlIOo]*[a-z]?' +
+  primes + "(?![A-Za-z0-9_'″‴]| *[./·-][ .·-]*\\d)", 'y')
 const endsWithLabel = new RegExp(keyword + ' *$', 'i')
 const sharedCounter = new Set<RefKind>(['theorem', 'lemma', 'proposition', 'corollary'])
 const simple = (number: string) => !number.includes('.')
@@ -45,6 +54,26 @@ function fold(text: string) {
     .replace(/[′’‘ʹ]/g, "'").replace(/[‐‑−]/g, '-').replace(/[\u00a0\u3000]/g, ' ')
 }
 function numberOf(s: string) { return s.replace(/[() ]/g, '').replace(/[·-]/g, '.').replace(/″/g, "''").replace(/‴/g, "'''") }
+
+function readNumber(text: string, start: number) {
+  cleanNumber.lastIndex = damagedNumber.lastIndex = start
+  const clean = cleanNumber.exec(text)?.[0]
+  const damaged = clean?.startsWith('(') ? undefined : damagedNumber.exec(text)?.[0]
+  // 同长度优先保留印刷写法（罗马章号、字母后缀）；修复须有一整段真数字作依据。
+  if (damaged && (!clean || damaged.length > clean.length)) {
+    const n = numberOf(damaged)
+    if (/(?:^|\.)\d+(?:\.|$)/.test(n)) {
+      const number = n.replace(/[IO]|(?<!\d)[lo]|[lo](?!'*$)/g, c => /[Il]/.test(c) ? '1' : '0')
+      return { printed: damaged, number, end: damagedNumber.lastIndex, repaired: true }
+    }
+  }
+  if (clean) return { printed: clean, number: numberOf(clean), end: cleanNumber.lastIndex, repaired: false }
+}
+
+function nextNumber(text: string, end: number) {
+  join.lastIndex = end
+  if (join.test(text)) return readNumber(text, join.lastIndex)
+}
 
 type Box = { item: number; str: string; x: number; y: number; right: number; h: number; font?: string }
 type Row = { y: number; boxes: Box[] }
@@ -139,7 +168,7 @@ function segmentsOf(line: Line, start: number, end: number): Segment[] {
 function boxAt(line: Line, offset: number) {
   const i = line.offsets.findLastIndex(start => start <= offset)
   const b = line.boxes[i]
-  return { b, x: b.x + (offset - line.offsets[i]) * (b.right - b.x) / b.str.length }
+  return { b, i, x: b.x + (offset - line.offsets[i]) * (b.right - b.x) / b.str.length }
 }
 
 type Candidate = { kind: RefKind; number: string; label: string; segments: Segment[]; qualified: boolean }
@@ -174,14 +203,19 @@ const eqCue = /(?:由|从|按|据|见|用|将|把|代入|结合|比较|根据|�
 
 // 右端单列的标签可与公式分属不同文本项，正文中的普通括号没有这个间距。
 // OCR 给式号的框常比字形窄，行尾离栏右沿差一两个字宽也算靠右。
-function isEquationTag(before: string, x: number, line: Line, col: Column, h: number, view?: number[]) {
+function isEquationTag(before: string, number: string, x: number, line: Line, col: Column, h: number, view?: number[]) {
   if (x < col.left + (col.right - col.left) * .63 || line.right < col.right - h * 2) return false
   if (x - col.left <= 3 * h && !(view && x > view[0] + (view[2] - view[0]) * .65)) return false
   if (!before.trim()) return true
-  const formula = before.trimEnd().split('\t').at(-1)!
   // 隔着大空白靠右的式号照收：OCR 常把公式认成汉字。
-  if (eqCue.test(before) || (!/\t *$/.test(before) && /[\u3400-\u9fff]|\b[a-z]{3,}\b +[a-z]{2,}/i.test(formula))) return false
-  return /[=≈≡≤≥∑∫∈→+\-]/.test(formula) || /\t *$/.test(before)
+  if (eqCue.test(before)) return false
+  if (/\t *$/.test(before)) return true
+  const formula = before.trimEnd().split('\t').at(-1)!
+  if (!/[\u3400-\u9fff]|\b[a-z]{3,}\b +[a-z]{2,}/i.test(formula)) return /[=≈≡≤≥∑∫∈→+\-]/.test(formula)
+  // 并入说明文字的公式仍应以算式起笔，并在式号之前收束或给出量词。
+  if (!simple(number) && /^(?:[.…]+ *)?[^\s\u3400-\u9fff,;，。；]{1,24}(?: +\d+)? *[=≈≡≤≥∈→~]/.test(formula.trimStart()) &&
+      (/[)\]}][,.，]?$/.test(formula) || /[,，] *对所有/.test(formula))) return 'merged'
+  return false
 }
 
 // 标签字体和它后面同类字（宽字或窄字）里字数最多的字体不同才算醒目：汉字旁的数字本来就是另一套字体。
@@ -203,61 +237,82 @@ function isStyled(line: Line, b: Box, end: number, page: PageText) {
 function scanLine(line: Line, col: Column, h: number, page: PageText, preceding: string, from = 0): Entry[] {
   const entries: Entry[] = [], text = fold(line.text)
   token.lastIndex = from
+  let nextFigure = ''
   let match: RegExpExecArray | null
   while ((match = token.exec(text))) {
-    const word = match[1]
+    const spaced = match[2], word = match[1] || spaced?.replace(' ', '')
     const kind = word ? kinds.get(word.toLowerCase().replace(/\.$/, ''))! : 'equation'
-    let printed = match[2] || match[3], end = token.lastIndex
+    const found = readNumber(text, word ? token.lastIndex : match.index)
+    if (!found) continue
+    let { printed, number, end } = found
+    token.lastIndex = end
     // 正则不分大小写，小写的 i、v、x 后跟点号不是章号。
     if (/^[( ]*[ivx]/.test(printed)) continue
-    let start = kind === 'equation' && printed.startsWith('(') ? end - printed.length : match.index
-    const before = text.slice(0, match.index), after = text.slice(end)
+    const index = spaced ? text.indexOf(spaced) : match.index
+    let start = kind === 'equation' && printed.startsWith('(') ? end - printed.length : index
+    const before = text.slice(0, index), after = text.slice(end)
     // 文献中的同号定理也可能恰好在本书出现。
     if (/(?:文献\s*\[?\d+\]?|\b[A-Z][a-z]+\s*\((?:19|20)\d\d\))\s*(?:中|的|中的)?\s*$/.test(before) ||
         /^\s+of\s+(?:Ref\.?\s*)?\[\d+\]/i.test(after)) continue
-    const { b, x } = boxAt(line, start)
+    const { b, x, i } = boxAt(line, start)
     if (kind === 'table' && word === '表' && /[代列报手秒钟图]/.test(before.slice(-1))) continue
     const caption = kind === 'figure' || kind === 'table'
-    const atStart = !before.trim() || /\t *$/.test(before)
+    const figure = word === '图' && !simple(number) && /^ +\S/.test(after)
+    // 图注与左侧文字之间约有一个字宽；同一文本项内则要求从行首图注起连续编号。
+    const beside = figure && !carriesOn.test(before) && !/[如与及和] *$/.test(before) &&
+      ((i > 0 && line.offsets[i] === start && b.x - line.boxes[i - 1].right >= .8 * h &&
+        b.right >= col.right - 2 * h && /\S/.test(b.str.slice(end - start))) ||
+        (line.boxes.length === 1 && number === nextFigure && / $/.test(before)))
+    const atStart = !before.trim() || /\t *$/.test(before) || beside
     const styled = atStart ? isStyled(line, b, end, page) : undefined
     // 中文标签可能缩进两字起排（例1.1 …）。
     const leftStart = x <= col.left + (/^[\u3400-\u9fff]/.test(word || '') ? 3 : 2.25) * h
+    if (spaced && (x > col.left + 2.25 * h || simple(number))) continue
+    if (word && wide(word) && !before.trim() && leftStart && /^\d+$/.test(printed) && /^(?: +\d+){2}(?= |$)/.test(after)) continue
     const tail = after.trimStart()
-    const heading = !tail || /^[(:【\[.、]/.test(tail) || /^(?:设|若|令)/.test(tail)
-    nextNumber.lastIndex = end
-    const list = nextNumber.test(text)
+    let heading = !tail || /^[(:【\[.、]/.test(tail) || /^(?:设|若|令)/.test(tail)
+    let next = nextNumber(text, end)
     let definition = false
     if (kind === 'equation') {
-      definition = !word && !tail && isEquationTag(before, x, line, col, h, page.view)
-      if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail) && !list) continue
-    } else if (atStart && !list) {
+      const tag = !word && (!tail || (!simple(number) && /^ *[国匡口◄.。] *$/.test(after))) &&
+        isEquationTag(before, number, x, line, col, h, page.view)
+      definition = !!tag
+      // 有清晰的同号式号时，由仲裁保留它；公式行里落选的括号也没有引用提示词。
+      heading = tag === true && !tail && !found.repaired
+      if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail) && (!next || found.repaired || next.repaired)) continue
+    } else if (atStart && !next) {
       const subpart = (caption || kind === 'exercise') && /^\([a-z\d]\)/i.test(tail)
       const continuation = !before.trim() && carriesOn.test(preceding)
       // 编号后紧跟中文句号、逗号：句子在这里收住，是折到行首的引用。看原文，西文的 . , 不算。
       const clause = /^[。，]/.test(line.text.slice(end).trimStart())
       // 西文标签后紧跟 , ; ) 或小写词：句子还在往下走（Theorem 10.21, there are…）。
       const wrapped = /^[a-z]/i.test(word) && /^[,;)]|^[a-z]/.test(tail)
-      if (!subpart && !continuation && !clause && !wrapped && !cites.test(tail)) {
+      const predicate = !styled && /^(?:可以(?:从|由|用来)|常常(?:以|被|用于)|确保存在|展现了)/.test(tail)
+      if (!subpart && !continuation && !clause && !wrapped && !predicate && !cites.test(tail)) {
         // 图注可位于插图下方，通常比正文窄；句中的分图 (a) 不算标题。
-        const captionStart = caption && (b.h < h * .93 || (!leftStart && b.right - x < (col.right - col.left) * .65))
+        const centered = figure && !before.trim() && !leftStart && Math.abs(x - col.left - (col.right - line.right)) <= h
+        const captionStart = caption && (beside || centered || b.h < h * .93 || (!leftStart && b.right - x < (col.right - col.left) * .65))
         definition = (leftStart || captionStart) && (heading || /^\s/.test(after) || !!styled || captionStart)
         if (!definition) continue
       }
     }
+    if (spaced && !definition) continue
+    if (word === '图') {
+      const seq = definition && (!before.trim() || number === nextFigure) && /^(.*\.)(\d+)$/.exec(number)
+      nextFigure = seq ? seq[1] + (+seq[2] + 1) : ''
+    }
     const qualified = /(?:§\s*[\d.]+|第\s*[\d一二三四五六七八九十]+\s*[章节]|[\d.]+\s*(?:小节|节)|(?:section|chapter)\s+[\d.]+)\s*(?:的|中)?\s*$/i.test(before)
     for (;;) {
-      const number = numberOf(printed), label = line.text.slice(start, end).replace(/\t/g, ' ')
+      const label = line.text.slice(start, end).replace(/\t/g, ' ')
       const cite = { kind, number, label, segments: segmentsOf(line, start, end), qualified: qualified && simple(number) }
       if (definition) {
         entries.push({ target: { kind, number, label, page: page.page, x, y: b.y + b.h, column: col.span }, cite, styled, heading })
         break
       }
       entries.push(cite)
-      nextNumber.lastIndex = end
-      const next = nextNumber.exec(text)
-      if (!next || (printed.startsWith('(') !== next[1].startsWith('(')) ||
-          (simple(number) !== simple(numberOf(next[1])))) break
-      printed = next[1]; end = nextNumber.lastIndex; start = end - printed.length
+      if (!next || printed.startsWith('(') !== next.printed.startsWith('(') || simple(number) !== simple(next.number)) break
+      printed = next.printed; number = next.number; end = next.end; start = end - printed.length
+      next = nextNumber(text, end)
     }
     token.lastIndex = end
   }
@@ -327,9 +382,14 @@ function distance(a: string, b: string) {
 // 编号后的点成了逗号（Theorem 2.21, If）、编号里的 1、0 成了 l、I、O（Theorem VI.ll.）。
 // 只认行首、栏左沿、编号后接句首大写词的标题式写法；关键词和编号都完好的交给 scanLine。
 function scannedHeading(line: Line, folded: string, col: Column, h: number, page: PageText) {
-  const match = /^( *)([A-Za-z]{5,12}) +'?((?:\d+|[IVXl]+)[.,][\dIlOo]{1,3})(?:\. +(?=[A-Z(])|(,) +(?=(?:If|Let|Suppose|Assume)\b)| +(?=\())/.exec(folded)
+  if (!/^ *[A-Za-z]{5}/.test(folded)) return
+  const match = /^( *)([A-Za-z]{5,12}) +'?((?:\d+|[IVXl]+)[.,][\dIlOo]{1,3})(?:\. +(?=[A-Z(])|(,) +(?=(?:If|Let|Suppose|Assume)\b)| +(?=\())/.exec(folded) ||
+    /^( *)([A-Z]{5,12}) +(\d+)\.? +(?=[A-Z](?:[a-z]+)?\b)/.exec(folded)
   if (!match) return
   const [, pad, word, printed, comma] = match, lower = word.toLowerCase()
+  const start = pad.length, end = folded.indexOf(printed, start + word.length) + printed.length
+  const { b, x } = boxAt(line, start)
+  if (x > col.left + 2.25 * h) return
   let kind = headingWords.find(([name]) => name === lower)?.[1]
   if (!kind) {
     if (kinds.has(lower)) return
@@ -337,15 +397,10 @@ function scannedHeading(line: Line, folded: string, col: Column, h: number, page
     if (near.length !== 1) return
     kind = near[0][1]
   }
-  let [head, minor] = printed.split(/[.,]/)
-  if (!/^\d+$/.test(head)) head = head.replace(/l/g, 'I')
-  minor = minor.replace(/[lI]/g, '1').replace(/[Oo]/g, '0')
-  const number = head + '.' + minor
-  if (!/^(?:\d+|[IVX]+)\.\d+$/.test(number)) return
+  const [head, minor] = printed.split(/[.,]/)
+  const number = minor ? head.replace(/l/g, 'I') + '.' + minor.replace(/[lI]/g, '1').replace(/[Oo]/g, '0') : printed
+  if (minor && !/^(?:\d+|[IVX]+)\.\d+$/.test(number)) return
   if (kind === kinds.get(lower) && number === printed && !comma) return
-  const start = pad.length, end = folded.indexOf(printed, start + word.length) + printed.length
-  const { b, x } = boxAt(line, start)
-  if (x > col.left + 2.25 * h) return
   const label = line.text.slice(start, end)
   const claim: Claim = {
     target: { kind, number, label, page: page.page, x, y: b.y + b.h, column: col.span },
@@ -472,7 +527,10 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
       const losers = arbitrate(claims)
       for (const claim of claims) {
         const { target, cite } = claim.entry
-        if (losers.has(claim)) { if (!claim.entry.bare) sources.push({ ...claim, entry: cite }); continue }
+        if (losers.has(claim)) {
+          if (!claim.entry.bare && !(target.kind === 'equation' && !claim.entry.heading)) sources.push({ ...claim, entry: cite })
+          continue
+        }
         definitions.push(target)
         const keys = [target.kind + '/' + target.number]
         if (sharedCounter.has(target.kind)) keys.push('shared/' + target.number)
