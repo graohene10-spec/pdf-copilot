@@ -1,6 +1,7 @@
 import type { Director, Point } from './director'
 import { outline, type PlanScene } from './lesson-outline'
 import { learn, freshLearn, type LearnScene } from './lesson-learn'
+import { CHAPTER_PLAN, loadProgress, saveProgress, type ChapterPlan, type TourProgress } from './progress'
 
 /* 示意界面的状态：脚本只改这里，画面跟着变。 */
 export type Look = 'glass' | 'crystal' | 'warm' | 'sketch'
@@ -1153,10 +1154,17 @@ export const LESSONS: Lesson[] = [
   { id: 'look', title: '外观', note: '四种风格、深浅色，自己的图片做底板', steps: 5, play: look },
 ]
 
-/* 看过哪些、还要不要自动弹出，记在本机。 */
-const KEY = 'tour.v1'
-export type TourMemory = { done: string[]; hidden: boolean }
+/* 一课 = 依次放的几个小节（上面的 LESSONS）。课名、说明、版本在 progress.ts 的课程表里。 */
+export type Chapter = Omit<ChapterPlan, 'parts'> & { parts: Lesson[]; steps: number }
+const PARTS = new Map(LESSONS.map(lesson => [lesson.id, lesson]))
+export const CHAPTERS: Chapter[] = CHAPTER_PLAN.map(plan => {
+  const parts = plan.parts.map(id => PARTS.get(id)!)
+  return { ...plan, parts, steps: parts.reduce((total, part) => total + part.steps, 0) }
+})
+
+/* 看过哪些、还要不要自动弹出，记在本机（tour.v2；第一次读时从 tour.v1 迁一次）。 */
+export type TourMemory = TourProgress
 export function loadTour(): TourMemory {
-  try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); return { done: Array.isArray(saved.done) ? saved.done.filter((id: unknown) => typeof id === 'string') : [], hidden: saved.hidden === true } } catch { return { done: [], hidden: false } }
+  try { return loadProgress(localStorage) } catch { return { seen: {}, hidden: false } }
 }
-export function saveTour(memory: TourMemory) { try { localStorage.setItem(KEY, JSON.stringify(memory)) } catch { /* 存不下就算了 */ } }
+export function saveTour(memory: TourMemory) { try { saveProgress(localStorage, memory) } catch { /* 存不下就算了 */ } }

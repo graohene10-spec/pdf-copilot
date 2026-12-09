@@ -1,24 +1,30 @@
 <script setup lang="ts">
 /*
  * 使用教程。启动时先是右下角一个很小的提醒窗，里面在放动画；点它，展开成完整的教程：
- * 左边章节，右边一段会自己播放的示意动画，每段循环播放，点「看完了」打勾后进下一段。
+ * 左边课程，右边一段会自己播放的示意动画。一课由几个小节依次放完，整课循环播放，点「看完了」打勾后进下一课。
  */
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import AppIcon from './AppIcon.vue'
 import TourWorld from '../tour/TourWorld.vue'
 import { createDirector } from '../tour/director'
-import { LESSONS, freshScene, loadTour, saveTour, type Caption, type Lesson } from '../tour/lessons'
+import { CHAPTERS, freshScene, loadTour, saveTour, type Caption, type Chapter } from '../tour/lessons'
+import { isSeen } from '../tour/progress'
 
 const props = defineProps<{ startFull?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const viewport = ref<HTMLElement>(), cursor = ref<HTMLElement>(), ripples = ref<HTMLElement>(), dialog = ref<HTMLElement>()
 const scene = reactive(freshScene())
 const memory = reactive(loadTour())
+const seen = (chapter: Chapter) => isSeen(memory, chapter)
+const seenCount = computed(() => CHAPTERS.filter(seen).length)
 const caption = ref<Caption>({ text: '' })
-const current = shallowRef<Lesson>(LESSONS.find(item => !memory.done.includes(item.id)) || LESSONS[0])
-const phase = ref<'play' | 'check' | 'all'>('play'), paused = ref(false), titled = ref(false), cut = ref(false), still = ref(false), beat = ref(0)
+const current = shallowRef<Chapter>(CHAPTERS.find(item => !seen(item)) || CHAPTERS[0]!)
+/* part：正在放第几个小节；beat：这一课里第几拍（各小节接着数）。 */
+const phase = ref<'play' | 'check' | 'all'>('play'), paused = ref(false), titled = ref(false), cut = ref(false), still = ref(false), beat = ref(0), part = ref(0)
 const full = ref(Boolean(props.startFull)), leaving = ref(false)
 let session = 0, alive = true
+/** 第 index 个小节之前一共几拍。 */
+const before = (chapter: Chapter, index: number) => chapter.parts.slice(0, index).reduce((total, item) => total + item.steps, 0)
 
 const director = createDirector({
   viewport: () => viewport.value || null,
@@ -28,27 +34,32 @@ const director = createDirector({
   ripples: () => ripples.value || null,
 })
 const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms))
-const number = (lesson: Lesson) => String(LESSONS.indexOf(lesson) + 1).padStart(2, '0')
+const number = (chapter: Chapter) => String(CHAPTERS.indexOf(chapter) + 1).padStart(2, '0')
 
-/* 播放一段；播完淡一下从头再来，直到换段、打勾或关闭。小窗里不放片头。 */
-async function start(lesson: Lesson, intro = full.value) {
+/* 播放一课：几个小节依次放，小节之间淡出淡入；放完从第一个小节再来，直到换课、打勾或关闭。小窗里不放片头。 */
+async function start(chapter: Chapter, intro = full.value) {
   const mine = ++session
-  current.value = lesson; phase.value = 'play'; paused.value = false
+  current.value = chapter; phase.value = 'play'; paused.value = false
   for (; alive && mine === session; intro = false) {
-    Object.assign(scene, freshScene())
-    caption.value = { text: '' }; beat.value = 0; titled.value = intro; cut.value = !intro; still.value = true
-    await nextTick()
-    const finished = await director.play(async stage => {
-      if (intro) await stage.wait(1000)
-      const playing = lesson.play(stage, scene, value => { beat.value++; caption.value = typeof value === 'string' ? { text: value } : value })
-      // 复位和这一段开场摆的状态都不走过渡，摆好了再揭开（片头淡出或画面淡入）：不然开场那一下能看见界面从上一遍的样子变过来。
-      await Promise.all([playing, stage.wait(80).then(() => { still.value = false; cut.value = false; titled.value = false })])
-      await stage.wait(700)
-      stage.hide()
-    })
-    if (!finished || mine !== session) return
-    caption.value = { text: '' }; cut.value = true
-    await sleep(240)
+    for (const [index, lesson] of chapter.parts.entries()) {
+      // 片头只在这一课第一次放的时候出。
+      const opening = intro && index === 0
+      Object.assign(scene, freshScene())
+      caption.value = { text: '' }; part.value = index; beat.value = before(chapter, index); titled.value = opening; cut.value = !opening; still.value = true
+      await nextTick()
+      const finished = await director.play(async stage => {
+        if (opening) await stage.wait(1000)
+        // 现取 lesson.play：检查脚本会把它换成包了一层的版本。
+        const playing = lesson.play(stage, scene, value => { beat.value++; caption.value = typeof value === 'string' ? { text: value } : value })
+        // 复位和这一节开场摆的状态都不走过渡，摆好了再揭开（片头淡出或画面淡入）：不然开场那一下能看见界面从上一节的样子变过来。
+        await Promise.all([playing, stage.wait(80).then(() => { still.value = false; cut.value = false; titled.value = false })])
+        await stage.wait(700)
+        stage.hide()
+      })
+      if (!finished || mine !== session) return
+      caption.value = { text: '' }; cut.value = true
+      await sleep(240)
+    }
   }
 }
 
@@ -56,18 +67,18 @@ async function confirm() {
   if (phase.value !== 'play') return
   const mine = ++session
   director.stop()
-  if (!memory.done.includes(current.value.id)) memory.done.push(current.value.id)
+  memory.seen[current.value.id] = current.value.rev
   saveTour(memory)
   phase.value = 'check'
   await sleep(1450)
   if (!alive || mine !== session) return
-  const index = LESSONS.indexOf(current.value)
-  const next = [...LESSONS.slice(index + 1), ...LESSONS.slice(0, index)].find(item => !memory.done.includes(item.id))
+  const index = CHAPTERS.indexOf(current.value)
+  const next = [...CHAPTERS.slice(index + 1), ...CHAPTERS.slice(0, index)].find(item => !seen(item))
   if (next) void start(next)
   else phase.value = 'all'
 }
 
-function restart() { memory.done = []; saveTour(memory); void start(LESSONS[0]) }
+function restart() { memory.seen = {}; saveTour(memory); void start(CHAPTERS[0]!) }
 function toggleHidden() { memory.hidden = !memory.hidden; saveTour(memory) }
 function togglePause() {
   if (phase.value !== 'play') return
@@ -121,11 +132,11 @@ onBeforeUnmount(() => { alive = false; ++session; document.removeEventListener('
 <template>
   <div class="tour" :class="[full ? 'full settings-backdrop' : 'mini', { leaving }]" @click.self="full && close()">
     <section ref="dialog" class="tour-dialog" :class="{ 'settings-dialog': full }" :data-glass-interactive="full ? 'panel' : undefined" role="dialog" :aria-modal="full" aria-label="使用教程" tabindex="-1">
-      <header v-if="full" class="tour-header"><h2>使用教程</h2><span class="tour-progress">{{ memory.done.length }} / {{ LESSONS.length }}</span><button type="button" class="tour-close" aria-label="关闭教程" @click="close"><AppIcon name="close" :size="18" /></button></header>
+      <header v-if="full" class="tour-header"><h2>使用教程</h2><span class="tour-progress">{{ seenCount }} / {{ CHAPTERS.length }}</span><button type="button" class="tour-close" aria-label="关闭教程" @click="close"><AppIcon name="close" :size="18" /></button></header>
       <div class="tour-body">
         <nav v-if="full" class="tour-list" aria-label="章节">
-          <button v-for="item in LESSONS" :key="item.id" type="button" :class="{ selected: item === current && phase !== 'all', done: memory.done.includes(item.id) }" :aria-current="item === current ? 'true' : undefined" @click="start(item, true)">
-            <i><svg v-if="memory.done.includes(item.id)" class="tour-tick" viewBox="0 0 16 16" aria-label="已看完"><path d="M3.5 8.4 6.6 11.4 12.6 4.8" /></svg><template v-else>{{ number(item) }}</template></i><span><b>{{ item.title }}</b><small>{{ item.note }}</small></span>
+          <button v-for="item in CHAPTERS" :key="item.id" type="button" :class="{ selected: item === current && phase !== 'all', done: seen(item) }" :aria-current="item === current ? 'true' : undefined" @click="start(item, true)">
+            <i><svg v-if="seen(item)" class="tour-tick" viewBox="0 0 16 16" aria-label="已看完"><path d="M3.5 8.4 6.6 11.4 12.6 4.8" /></svg><template v-else>{{ number(item) }}</template></i><span><b>{{ item.title }}</b><small>{{ item.note }}</small></span>
           </button>
         </nav>
         <div class="tour-stage">
@@ -134,7 +145,8 @@ onBeforeUnmount(() => { alive = false; ++session; document.removeEventListener('
             <div ref="ripples" class="tour-ripples"></div>
             <svg ref="cursor" class="tour-cursor" width="16" height="22" viewBox="-1 -1 16 22" aria-hidden="true"><path d="M0 0V17L4.6 12.9 7.6 19.6 10.2 18.4 7.3 11.9H13Z" /></svg>
             <template v-if="full">
-              <div v-if="phase === 'play' && !titled" class="tour-beats" aria-hidden="true"><i v-for="index in current.steps" :key="index" :class="{ past: index < beat, now: index === beat }"></i></div>
+              <div v-if="phase === 'play' && !titled" class="tour-beats" aria-hidden="true"><span v-for="(lesson, at) in current.parts" :key="lesson.id"><i v-for="index in lesson.steps" :key="index" :class="{ past: before(current, at) + index < beat, now: before(current, at) + index === beat }"></i></span></div>
+              <span v-if="phase === 'play' && !titled && current.parts.length > 1" class="tour-part" aria-hidden="true"><b>{{ part + 1 }} / {{ current.parts.length }}</b>{{ current.parts[part]?.title }}</span>
               <Transition name="tour-say" mode="out-in">
                 <p v-if="caption.text && phase === 'play' && !titled" :key="caption.text" class="tour-caption" :class="{ top: caption.top }">
                   <svg v-if="caption.mouse" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><path v-if="caption.mouse === 'left'" class="side" d="M7 1.6A5.4 5.4 0 0 0 1.6 7v1.8H7z" /><path v-else-if="caption.mouse === 'right'" class="side" d="M7 1.6A5.4 5.4 0 0 1 12.4 7v1.8H7z" /><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg>
@@ -234,7 +246,12 @@ onBeforeUnmount(() => { alive = false; ++session; document.removeEventListener('
 .tour-cursor{position:absolute;left:0;top:0;overflow:visible;transform-origin:0 0;will-change:transform;opacity:0;pointer-events:none;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .32));transition:opacity .25s var(--ease-out)}
 .tour-cursor path{fill:#fff;stroke:#16181d;stroke-width:1.1;stroke-linejoin:round}
 
-.tour-beats{position:absolute;left:50%;top:12px;display:flex;gap:5px;padding:5px 8px;border-radius:999px;background:color-mix(in srgb,var(--surface) 80%,transparent);translate:-50% 0;pointer-events:none}
+/* 拍数点按小节分组，组和组之间多空一点。 */
+.tour-beats{position:absolute;left:50%;top:12px;display:flex;gap:11px;padding:5px 8px;border-radius:999px;background:color-mix(in srgb,var(--surface) 80%,transparent);translate:-50% 0;pointer-events:none}
+.tour-beats span{display:flex;gap:5px}
+/* 左上角：这一课的第几小节。 */
+.tour-part{position:absolute;left:12px;top:9px;display:flex;align-items:center;gap:7px;height:24px;padding:0 11px;border-radius:999px;background:color-mix(in srgb,var(--popup-glass,var(--surface)) 92%,transparent);box-shadow:0 0 0 1px var(--glass-outline),0 6px 16px -10px rgb(0 0 0 / .35);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--surface-ink,var(--ink));font-size:11.5px;font-weight:600;white-space:nowrap;pointer-events:none}
+.tour-part b{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:.04em}
 .tour-beats i{width:4px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 22%,transparent);transition:width .35s var(--ease-spring),background-color .25s}
 .tour-beats i.past{background:color-mix(in srgb,var(--ink) 55%,transparent)}
 .tour-beats i.now{width:18px;background:var(--accent)}
