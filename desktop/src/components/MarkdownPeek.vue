@@ -4,10 +4,12 @@
 // 副本里去掉所有 id（免得和正文里的标题撞上，影响跳转）、助手的释义、手写标记；链接在这里只是字，点哪儿都是跳过去。
 import { computed, onMounted, ref } from 'vue'
 import PeekFrame from './PeekFrame.vue'
+import type { PeekDock } from '../reader/peek-follow'
 
 /** source：被引的那一块（正文里的元素）；没有（查看源码时）就先空着，hidden 藏起来。
- *  scroll：切走再切回来、或正文重画后重新挂上时，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。 */
-const props = defineProps<{ source?: HTMLElement; label: string; fontSize: number; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number }>()
+ *  scroll：切走再切回来、或正文重画后重新挂上时，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。
+ *  dock / anchor / layer / em：钉住后跟着正文走用的（锚是链接所在的那一块，em 是正文一个字现在的大小），原样交给 PeekFrame。 */
+const props = defineProps<{ source?: HTMLElement; label: string; fontSize: number; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number }>()
 const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
 const restored = props.scroll !== undefined
 const frame = ref<InstanceType<typeof PeekFrame>>()
@@ -57,7 +59,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PeekFrame ref="frame" class="md-peek" :title="label" :go-label="`跳到${label}`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
+  <PeekFrame ref="frame" class="md-peek" :title="label" :go-label="`跳到${label}`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" :dock="dock" :anchor="anchor" :layer="layer" :em="em" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
 </template>
 
 <style scoped>
