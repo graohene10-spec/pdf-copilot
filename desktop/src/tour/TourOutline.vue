@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* 大纲与进度一课的示意：大纲栏、节点和卡片的右键菜单、学习进度页，以及助手栏标题栏里的小进度。只按状态画，不接真实数据。 */
+/* 大纲与进度一课的示意：大纲栏、节点的右键菜单、学习进度页，以及助手栏标题栏里的小进度。只按状态画，不接真实数据。 */
 import { computed, getCurrentInstance, onMounted, shallowRef, watch } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import type { Scene } from './lessons'
@@ -31,7 +31,7 @@ watch(() => props.view, find, { flush: 'post' })
 <template>
   <Teleport v-if="hbtns" :to="hbtns"><span class="to-meter"><span class="to-ticks"><i v-for="(mark, at) in marks" :key="at" :class="mark"></i></span><small>{{ PASSED.length }}/{{ total }}</small></span></Teleport>
   <Transition name="to-col">
-    <aside v-if="view === 'reader'" class="to-plan to-col" :class="[plan.side, { still: plan.still, adjusting: plan.adjusting, glow: plan.adjusting || plan.revising }]">
+    <aside v-if="view === 'reader'" class="to-plan to-col" :class="{ still: plan.still, adjusting: plan.adjusting, glow: plan.adjusting || plan.revising }">
       <header><h3>{{ WAY }}</h3><span class="to-count"><b>{{ PASSED.length }}</b><i>/</i>{{ total }}</span><span class="to-adjust to-icon" :class="{ on: plan.adjusting }"><AppIcon :name="plan.adjusting ? 'check' : 'edit'" :size="13" /></span><span class="to-move to-icon"><AppIcon name="panel" :size="13" /></span></header>
       <p class="to-bar"><i :style="{ width: `${PASSED.length / total * 100}%` }"></i></p>
       <div class="to-fold" :class="{ shut: !plan.revising }"><div><p class="to-stage"><span>正在改大纲…</span></p></div></div>
@@ -56,8 +56,7 @@ watch(() => props.view, find, { flush: 'post' })
       <h3><AppIcon name="book" :size="15" /><span>{{ book.book }}</span><small>{{ book.cards.length }}</small></h3>
       <div class="to-cards">
         <article v-for="card in book.cards" :key="card.id" class="to-card" :class="[`to-card-${card.id}`, { done: card.total && card.passed === card.total }]">
-          <p v-if="card.id === 'a' && plan.renaming !== null" class="to-rename"><span :class="{ all: plan.renaming === card.title }">{{ plan.renaming }}</span><i class="to-caret"></i></p>
-          <h4 v-else>{{ card.id === 'a' && plan.name ? plan.name : card.title }}</h4>
+          <h4>{{ card.title }}</h4>
           <p class="to-meta"><span class="to-way">{{ card.way }}</span><span>{{ card.phase }}</span><span>{{ card.day }}</span></p>
           <p class="to-steps" :class="{ none: !card.total }"><i v-for="step in card.total || 1" :key="step" :class="{ on: step <= card.passed }"></i></p>
           <p class="to-now"><b>{{ card.total ? `${card.passed} / ${card.total}` : '—' }}</b><span v-if="card.now">{{ card.now }}</span></p>
@@ -66,21 +65,15 @@ watch(() => props.view, find, { flush: 'post' })
       </div>
     </div>
   </section></Transition>
-  <Transition name="to-pop"><div v-if="plan.cardMenu" class="to-menu" :style="{ left: `${plan.cardMenu.x + 4}px`, top: `${plan.cardMenu.y + 4}px` }">
-    <span><AppIcon name="play" :size="13" />接着学</span><span class="to-cm-rename" :class="{ hot: plan.cardHot === 'rename' }"><AppIcon name="edit" :size="13" />改名</span><span class="line danger"><AppIcon name="trash" :size="13" />删除</span>
-  </div></Transition>
 </template>
 
 <style scoped>
-/* 大纲栏：一条安静的路线（细线、小点、淡字），样子照着真的大纲栏。在助手栏里是它左边的一栏，只有右侧一条细分隔线；挪到屏幕最左就是一座和侧栏一样的岛。两处之间平移过去。 */
-.to-col{--to-wobble:0deg;--to-rail:color-mix(in srgb,var(--ink) 16%,transparent);position:absolute;left:729px;top:73px;bottom:15px;z-index:5;display:flex;flex-direction:column;width:236px;padding:16px 12px 12px 18px;border:1px solid transparent;border-right-color:var(--to-rail);border-radius:calc(var(--tw-radius) - 1px) 0 0 calc(var(--tw-radius) - 1px);color:var(--ink);font-size:13.5px;text-align:left;transition:left .55s var(--ease-soft),top .55s var(--ease-soft),bottom .55s var(--ease-soft),padding-left .55s var(--ease-soft),border-color .2s .4s,border-radius .2s .4s,background-color .2s .4s,--to-wobble .3s var(--ease-soft)}
-/* 飞过书页时得是一块实底：去左边时底色立刻出来，回到助手栏落定了才褪掉。 */
-.to-col.left{left:224px;top:72px;bottom:14px;border-color:var(--glass-outline);border-radius:var(--tw-radius);background-color:var(--surface);transition:left .55s var(--ease-soft),top .55s var(--ease-soft),bottom .55s var(--ease-soft),padding-left .55s var(--ease-soft),border-color .15s,border-radius .15s,background-color .15s,--to-wobble .3s var(--ease-soft)}
+/* 大纲栏：一条安静的路线（细线、小点、淡字），样子照着真的大纲栏。在助手栏里是它左边的一栏，只有右侧一条细分隔线。 */
+.to-col{--to-wobble:0deg;--to-rail:color-mix(in srgb,var(--ink) 16%,transparent);position:absolute;left:729px;top:73px;bottom:15px;z-index:5;display:flex;flex-direction:column;width:236px;padding:16px 12px 12px 18px;border:1px solid transparent;border-right-color:var(--to-rail);border-radius:calc(var(--tw-radius) - 1px) 0 0 calc(var(--tw-radius) - 1px);color:var(--ink);font-size:13.5px;text-align:left;transition:--to-wobble .3s var(--ease-soft)}
 .to-col.still{transition:none}
-.tw-world[data-look='sketch'] .to-col.left{border-width:1.5px;border-radius:18px 14px 20px 16px / 14px 20px 16px 18px}
 /* 铅笔草稿里排在助手栏最左时，和真的一样整栏从红色页边线右边开始（33px），标题再让开回形针（19px），节点文字和标题左缘对齐。 */
-.tw-world[data-look='sketch'] .to-col:not(.left){padding-left:33px}
-.tw-world[data-look='sketch'] .to-col:not(.left)>header{padding-left:19px}
+.tw-world[data-look='sketch'] .to-col{padding-left:33px}
+.tw-world[data-look='sketch'] .to-col>header{padding-left:19px}
 /* 进出都和助手栏一起：从右边滑进来、退到右边。 */
 .to-col-enter-active,.to-col-leave-active{transition:translate .4s var(--ease-out),opacity .3s}
 .to-col-enter-from,.to-col-leave-to{translate:60px 0;opacity:0}
@@ -188,9 +181,6 @@ li.fresh .to-node{animation:to-flash 2.4s ease-out both}
 .to-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .to-card{display:flex;flex-direction:column;gap:10px;min-width:0;padding:16px 16px 14px;border:1px solid var(--line-soft);border-radius:14px}
 .to-card h4{margin:0;overflow:hidden;font-size:15px;font-weight:650;line-height:22px;white-space:nowrap;text-overflow:ellipsis}
-.to-rename{display:flex;align-items:center;height:22px;margin:0;padding:0 6px;border:1px solid var(--accent);border-radius:6px;background:var(--surface);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent);font-size:15px}
-.to-rename span{overflow:hidden;white-space:nowrap}
-.to-rename span.all{background:var(--selection-solid,#cfe0ff)}
 .to-meta{display:flex;align-items:center;gap:8px;margin:0;color:var(--muted);font-size:12px}
 .to-way{padding:1px 7px;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);border-radius:6px;color:var(--accent)}
 .to-steps{display:flex;gap:3px;margin:4px 0 0}

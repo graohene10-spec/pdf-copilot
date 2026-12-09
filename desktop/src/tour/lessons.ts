@@ -97,9 +97,8 @@ export type Scene = {
   shotAnswer: number
   /** 文库一课：窗口缩小、露出桌面的程度，0 到 1。 */
   desk: number
-  /** 书签拖动：平的那一头在书页上的位置（没拖过是 null，贴在右边）、有没有掉头、是不是正拿在手里。 */
+  /** 书签拖动：平的那一头在书页上的位置（没拖过是 null，贴在右边）、是不是正拿在手里。 */
   ribbonAt: Point | null
-  ribbonFlip: boolean
   ribbonLift: boolean
   /** 管理对话一课：管理页、悬停预览、正在拖（指针在哪）、落点红线、移过去了没有、左下角的提示、搜索框里的字。 */
   manager: boolean
@@ -136,11 +135,6 @@ export type Scene = {
   sumSent: boolean
   sumFixed: boolean
   sumSaved: boolean
-  /** 书签一课最后：侧栏里拖书的顺序。拿着的那本挪了多少、另一本让了多少、换过来了没有、这一下不要过渡。 */
-  markDrag: number | null
-  markShift: number
-  markSwap: boolean
-  markStill: boolean
   /** 文库一课：右键菜单里指着哪一项。 */
   fileHover: '' | 'sum' | 'rename' | 'details' | 'reveal'
   /** 文库一课：第二张卡片的名字正在改（输入框里的字，null 是没在改）、改好的名字。 */
@@ -162,9 +156,9 @@ export const freshScene = (): Scene => ({
   pop: false, column: false, auto: false, ink: '', hl: 0, pen: 0, ul: 0, mark: false, art: 0, markMenu: false,
   files: 6, ghost: null, query: '', fileMenu: false, grouped: false, starred: false, outline: false, finding: false, find: '', clock: 'idle', minutes: 5, follow: 'page', hold: 0, desk: 0,
   crop: false, frame: null, quick: false, ctx: null, rightOn: false, quickOff: false, shots: 0, kept: 0, shotSent: false, shotAnswer: 0, asking: false, cardDraft: '', cardAsk: false, cardAnswer: 0,
-  ribbonAt: null, ribbonFlip: false, ribbonLift: false, manager: false, cmPeek: false, cmDrag: null, cmSlot: false, cmMoved: false, cmFlash: '', cmQuery: '',
+  ribbonAt: null, ribbonLift: false, manager: false, cmPeek: false, cmDrag: null, cmSlot: false, cmMoved: false, cmFlash: '', cmQuery: '',
   memDrag: null, memShift: 0, memSwap: false, memStill: false, memAsk: '', memBusy: false, memNote: '', memMerged: false, talk: '', histOpen: false, histQuery: '',
-  mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', markDrag: null, markShift: 0, markSwap: false, markStill: false, renaming: null, fileName: '', toast: '',
+  mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', renaming: null, fileName: '', toast: '',
   plan: null,
   learn: freshLearn(),
 })
@@ -280,14 +274,14 @@ const setup: Play = async (stage, scene, say) => {
   scene.codex = true
   await stage.wait(520)
 
-  say('翻译和快速解释选响应快的模型')
+  say('翻译和快速解释：选服务和响应快的模型')
   stage.look('.tw-slots', 1.55)
   await stage.wait(200)
   await pick('translation', 0)
   await pick('explain', 0)
   await stage.wait(300)
 
-  say('阅读助手选能力强的旗舰模型')
+  say('阅读助手：选服务和能力强的旗舰模型')
   await pick('assistant', 1)
   await stage.wait(700)
   stage.look(null, 1)
@@ -522,12 +516,8 @@ const capture: Play = async (stage, scene, say) => {
   scene.quick = false; scene.frame = null
   stage.look('.tw-ask', 1.6, [.5, -1.1])
   await stage.wait(1500)
-
-  say({ text: '点一下图把它留住，不然再截一张会换掉它', mouse: 'left', top: true })
-  await stage.wait(700)
-  await click(stage, '.tw-shot-0')
+  // TODO 第 8 步：这里加「双击输入框里的图，放大、标注」，标注过的图自动留住；在那之前先悄悄留住，后面几张图的数目才对。
   scene.kept = 1
-  await stage.wait(1600)
 
   say('在文档里右键，开启「右键拖动截图」')
   stage.look({ x: 600, y: 520 }, 1.4)
@@ -539,14 +529,13 @@ const capture: Play = async (stage, scene, say) => {
 
   say({ text: '之后按住右键拖动就是截图', mouse: 'right' })
   await frame(stage, scene, '.tw-ul', [10, 7])
-  await stage.wait(1400)
-  say({ text: '收起气泡，图留在输入框', keys: ['Esc'] })
-  await stage.wait(1100)
+  await stage.wait(1600)
+
+  // 不想问就不理气泡，接着截下一张：气泡收起，图留在输入框。
+  say({ text: '按住 Shift 再截，上一张自动留住', keys: ['Shift'], mouse: 'right' })
   scene.quick = false; scene.frame = null
   stage.look({ x: 800, y: 480 }, 1.15)
-  await stage.wait(1400)
-
-  say({ text: '按住 Shift 再截，上一张自动留住', keys: ['Shift'], mouse: 'right' })
+  await stage.wait(400)
   await stage.tween(520, k => { scene.scroll = 120 - k * 120 })
   await frame(stage, scene, '.tw-target', [8, 5])
   scene.kept = 2
@@ -560,14 +549,12 @@ const capture: Play = async (stage, scene, say) => {
   await stage.tween(1300, k => { scene.shotAnswer = Math.round(k * TEXT.shotReply.length) }, true)
   await stage.wait(1600)
 
-  say('不想要气泡：右键，关闭「框选快捷提问」')
+  say('不想要气泡：右键关闭「框选快捷提问」，之后右键一拖图直接进输入框')
   stage.look({ x: 600, y: 520 }, 1.4)
   await stage.tween(620, k => { scene.scroll = k * 120 })
   await menu(stage, scene, '.tw-ctx-quick')
   scene.quickOff = true
-  await stage.wait(700)
-
-  say({ text: '之后右键一拖，图直接进输入框', mouse: 'right' })
+  await stage.wait(500)
   await frame(stage, scene, '.tw-ul', [10, 7])
   stage.look({ x: 800, y: 480 }, 1.15)
   await stage.wait(900)
@@ -692,61 +679,16 @@ const bookmark: Play = async (stage, scene, say) => {
   const page = stage.box('.tw-page'), tab = stage.box('.tw-ribbon-new')
   const edge = page.width - 5, high = tab.y + tab.height / 2 - page.y
   const grab = { x: tab.x + 12, y: tab.y + tab.height / 2 }
-  const carry = async (to: Point, ms: number, flip?: (x: number) => boolean) => {
-    const from = { ...scene.ribbonAt! }
-    await stage.move({ x: grab.x + to.x - edge, y: page.y + to.y }, { ms, step: k => {
-      const x = from.x + (to.x - from.x) * k, y = from.y + (to.y - from.y) * k
-      // 靠近左边就吸上去并掉头；离开以后保持掉头。
-      const snapped = flip?.(x) ?? false
-      if (flip) scene.ribbonFlip = scene.ribbonFlip || snapped
-      scene.ribbonAt = { x: snapped ? 5 : x, y }
-    } })
-  }
   scene.ribbonAt = { x: edge, y: high }
   await stage.move(grab, { ms: 700 })
   stage.press()
   await stage.wait(420)
   scene.ribbonLift = true
   await stage.wait(250)
-  await carry({ x: edge, y: high + 170 }, 1000)
+  await stage.move({ x: grab.x, y: page.y + high + 170 }, { ms: 1000, step: k => { scene.ribbonAt = { x: edge, y: high + 170 * k } } })
   stage.release(); scene.ribbonLift = false
-  await stage.wait(1100)
-
-  say('拖到页面左边，书签贴到左边并掉头')
-  stage.look('.tw-page', 1.25, [.4, .4])
-  stage.press()
-  await stage.wait(420)
-  scene.ribbonLift = true
-  await carry({ x: 5, y: high + 120 }, 1500, x => x < 46)
-  stage.release(); scene.ribbonLift = false
-  await stage.wait(1300)
-
-  say('两边都不靠，就停在松手的地方')
-  stage.press()
-  await stage.wait(420)
-  scene.ribbonLift = true
-  await carry({ x: page.width * .46, y: high + 40 }, 1100)
-  stage.release(); scene.ribbonLift = false
-  await stage.wait(1500)
-
-  // 侧栏里书签按书分开放：按住书名拖，别的书让开，松手就换了顺序。
-  say({ text: '侧栏里按住书名拖动，调整书的顺序', mouse: 'left' })
-  stage.look('.tw-mkbooks', 1.6, [.5, .5])
-  await stage.move('.tw-mkbook-paper .tw-mkname', { at: [.4, .5], ms: 900 })
-  await stage.wait(300)
-  stage.press()
-  await stage.wait(380)
-  const held = stage.locate('.tw-mkbook-paper .tw-mkname', [.4, .5])
-  const rise = stage.locate('.tw-mkbook-algebra', [0, 0]).y - stage.locate('.tw-mkbook-paper', [0, 0]).y
-  const room = stage.locate('.tw-mkbook-paper', [0, 1]).y - stage.locate('.tw-mkbook-paper', [0, 0]).y
-  scene.markDrag = 0
-  await stage.move({ x: held.x, y: held.y + rise }, { ms: 1200, step: k => { scene.markDrag = rise * k; scene.markShift = k > .5 ? room : 0 } })
-  await stage.wait(450)
-  stage.release()
-  scene.markStill = true; scene.markSwap = true; scene.markDrag = null; scene.markShift = 0
-  await stage.wait(80)
-  scene.markStill = false
-  await stage.wait(1500)
+  // 最后一拍：松手后多停一会儿收尾。
+  await stage.wait(1600)
 }
 
 /* 管理对话：从助手栏表头的按钮进去；树、悬停预览、拖动移动、撤销、记忆栏、搜索。 */
@@ -1073,7 +1015,7 @@ const focus: Play = async (stage, scene, say) => {
 }
 
 const look: Play = async (stage, scene, say) => {
-  say('设置的外观页有四种界面风格')
+  say('设置的外观页可以换界面风格')
   stage.place({ x: 560, y: 790 })
   await click(stage, '.tw-set')
   scene.settings = 'look'
@@ -1141,17 +1083,17 @@ export const LESSONS: Lesson[] = [
   { id: 'assistant', title: '阅读助手', note: '记忆、提问、附属对话、分支、指令、压缩、搜对话', steps: 8, play: assistant },
   { id: 'summary', title: '总结', note: '勾章节、边写边改、存进文档库', steps: 6, play: summary },
   { id: 'learn', title: '学习', note: '摸底、出大纲、一步步带读', steps: 8, play: learn },
-  { id: 'outline', title: '大纲与进度', note: '右键安排、调整次序、让助手改、学习进度', steps: 8, play: outline },
-  { id: 'capture', title: '截图提问', note: '框选、右键拖动、留住多张', steps: 10, play: capture },
+  { id: 'outline', title: '大纲与进度', note: '右键安排、调整次序、让助手改、学习进度', steps: 6, play: outline },
+  { id: 'capture', title: '截图提问', note: '框选、右键拖动、留住多张', steps: 7, play: capture },
   { id: 'manage', title: '管理对话', note: '移动、撤销、改记忆、搜索对话', steps: 8, play: manage },
   { id: 'translate', title: '翻译', note: '划词翻译与翻译栏', steps: 3, play: translate },
   { id: 'ink', title: '标记', note: 'Alt + 1 / 2 / 3 直接拿起工具', steps: 4, play: ink },
-  { id: 'bookmark', title: '书签', note: '夹在页边，可以拖，Ctrl + ↑ ↓ 跳转，书能排顺序', steps: 9, play: bookmark },
+  { id: 'bookmark', title: '书签', note: '夹在页边，可以拖，Ctrl + ↑ ↓ 跳转', steps: 6, play: bookmark },
   { id: 'library', title: '文档库', note: '导入、搜索、分组、收藏、重命名、撤销', steps: 6, play: library },
   { id: 'tabs', title: '多文档', note: '标签页与并排阅读', steps: 2, play: tabs },
   { id: 'view', title: '阅读视图', note: '目录、搜索、缩放、收起界面', steps: 5, play: view },
   { id: 'focus', title: '计时', note: '倒计时与提醒', steps: 3, play: focus },
-  { id: 'look', title: '外观', note: '四种风格、深浅色，自己的图片做底板', steps: 5, play: look },
+  { id: 'look', title: '外观', note: '界面风格、深浅色，自己的图片做底板', steps: 5, play: look },
 ]
 
 /* 一课 = 依次放的几个小节（上面的 LESSONS）。课名、说明、版本在 progress.ts 的课程表里。 */

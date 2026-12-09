@@ -2,11 +2,10 @@ import type { Point } from './director'
 import type { Play } from './lessons'
 import { TURNS, WISH, freshLearn, type LearnScene } from './lesson-learn'
 
-/* 大纲与进度一课：文档库卡片上的进度条、学习进度页，接着学进到书里，再是大纲栏（右键安排、调整次序、让助手改、挪到左边）。 */
+/* 大纲与进度一课：文档库卡片上的进度条、学习进度页，接着学进到书里，再是大纲栏（右键安排、调整次序、让助手改）。 */
 export type PlanNode = { id: string; title: string; page: number }
 export type PlanScene = {
-  /** 大纲在助手栏左侧（right）还是屏幕最左（left）；still 是这一下不要过渡（松手落位）。 */
-  side: 'right' | 'left'
+  /** 这一下不要过渡（松手落位）。 */
   still: boolean
   /** 节点的次序、右键安排过的快慢、删掉正在收起的、助手加的那一个出来没有。 */
   order: string[]
@@ -27,12 +26,8 @@ export type PlanScene = {
   revising: boolean
   /** 文档库卡片上的进度条。 */
   shelf: boolean
-  /** 学习进度页在场（离开后还要多留一会儿，盖住正在退场的文档库视图）、卡片的右键菜单和指着的项、正在改的名字、改好的名字。 */
+  /** 学习进度页在场（离开后还要多留一会儿，盖住正在退场的文档库视图）。 */
   board: boolean
-  cardMenu: Point | null
-  cardHot: '' | 'rename'
-  renaming: string | null
-  name: string
 }
 
 export const NODES: PlanNode[] = [
@@ -60,12 +55,11 @@ export const BOARD: { book: string; cards: Card[] }[] = [
     { id: 'c', title: '自注意力', way: '速通', phase: '摸底中', day: '昨天', passed: 0, total: 0, now: '', go: '接着学' },
   ] },
 ]
-export const RENAME = '特征值与对角化'
 
 export const freshPlan = (): PlanScene => ({
-  side: 'right', still: false, order: NODES.map(node => node.id), pace: {}, gone: [], added: false, menu: null, hot: '',
+  still: false, order: NODES.map(node => node.id), pace: {}, gone: [], added: false, menu: null, hot: '',
   adjusting: false, held: '', drag: 0, lifted: false, shift: {}, wish: '', revising: false,
-  shelf: true, board: false, cardMenu: null, cardHot: '', renaming: null, name: '',
+  shelf: true, board: false,
 })
 
 /* 助手栏里接着「学习」一课那段对话：学完了第一步，停在最后一句「答对」。 */
@@ -99,24 +93,7 @@ export const outline: Play = async (stage, scene, say) => {
   scene.view = 'board'; plan.board = true
   await stage.wait(700)
   stage.look('.to-board', 1.3, [.4, .3])
-  await stage.wait(1800)
-
-  say({ text: '右键卡片，改名或删除', mouse: 'right' })
-  await stage.move('.to-card-a', { at: [.62, .5], ms: 800 })
-  await stage.wait(200)
-  await stage.click('right')
-  plan.cardMenu = stage.locate('.to-card-a', [.62, .5])
-  await stage.wait(700)
-  await stage.move('.to-cm-rename', { ms: 450 })
-  plan.cardHot = 'rename'
-  await stage.wait(300)
-  await stage.click()
-  plan.cardMenu = null; plan.cardHot = ''; plan.renaming = BOARD[0]!.cards[0]!.title
-  await stage.wait(700)
-  await stage.type(RENAME, value => { plan.renaming = value }, 110)
-  await stage.wait(450)
-  plan.name = RENAME; plan.renaming = null; scene.talk = RENAME
-  await stage.wait(1100)
+  await stage.wait(2000)
 
   // 点「接着学」回到书里：学习进度页先淡出，书和带着大纲的助手栏再进来，两边的字不叠在一起。
   await click(stage, '.to-card-a .to-go')
@@ -189,15 +166,6 @@ export const outline: Play = async (stage, scene, say) => {
   plan.revising = false; plan.added = true; scene.learn.shown = REPLY + 1
   const reply = TURNS[REPLY]!, length = 'say' in reply ? reply.say.join('').length : 0
   await stage.tween(700, k => { scene.learn.typed = Math.round(k * length) }, true)
-  await stage.wait(1300)
-
-  say('大纲可以挪到屏幕左边')
-  stage.look({ x: 600, y: 330 }, 1.2)
-  await stage.wait(300)
-  await click(stage, '.to-move')
-  plan.side = 'left'
-  await stage.wait(1600)
-  await click(stage, '.to-move')
-  plan.side = 'right'
-  await stage.wait(1200)
+  // 最后一拍：多停一会儿收尾。
+  await stage.wait(1800)
 }

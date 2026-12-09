@@ -9,7 +9,6 @@ import TourOutline from './TourOutline.vue'
 import TourLearn from './TourLearn.vue'
 
 const props = defineProps<{ scene: Scene }>()
-const markBooks = computed(() => props.scene.markSwap ? ['paper', 'algebra'] as const : ['algebra', 'paper'] as const)
 const MEMORY = [{ id: 'book', label: '本书' }, { id: 'all', label: '全局' }, { id: 'off', label: '不用' }] as const
 // 总结草稿：按已经写了多少字，一块一块露出来。
 const sumBlocks = computed(() => { let left = props.scene.sumWords; return SUM.blocks.map(([kind, text]) => { const part = text.slice(0, Math.max(0, left)); left -= text.length; return { kind, text: part } }).filter(block => block.text) })
@@ -26,7 +25,7 @@ const reply = computed(() => { let left = props.scene.answer; return TEXT.reply.
 const talk = computed(() => props.scene.talk ? `${props.scene.talk}${props.scene.branch ? ' · 分支' : ''}` : '新对话')
 const pad = (value: number) => String(Math.max(0, value)).padStart(2, '0')
 // 学习的大纲开在助手栏左边（学习、大纲与进度两课）：助手栏向左加宽一栏，阅读区让出位置。
-const outlined = computed(() => props.scene.plan ? props.scene.view === 'reader' && props.scene.plan.side === 'right' : ['probe', 'plan', 'teach'].includes(props.scene.learn.stage))
+const outlined = computed(() => props.scene.plan ? props.scene.view === 'reader' : ['probe', 'plan', 'teach'].includes(props.scene.learn.stage))
 // 大纲与进度一课：文档库里这本书的卡片底下多一条学习进度，数字和学习进度页上那张卡一样。
 const shelf = computed(() => props.scene.plan?.shelf ? BOARD[0]!.cards[0]! : null)
 
@@ -82,7 +81,7 @@ const cmBooks = computed(() => {
 })
 /* 根到每段对话的折线：行高 40、间隔 8，和真的那页一样先平、再斜、再平。 */
 const cmLinks = (count: number) => { const mid = (count * 48 - 8) / 2; return Array.from({ length: count }, (_, index) => `M0 ${mid}L14 ${mid}L32 ${index * 48 + 20}L46 ${index * 48 + 20}`) }
-const ribbonStyle = computed(() => props.scene.ribbonAt ? { left: `${props.scene.ribbonAt.x}px`, top: `${props.scene.ribbonAt.y}px`, translate: props.scene.ribbonFlip ? '-100% -50%' : '0 -50%' } : undefined)
+const ribbonStyle = computed(() => props.scene.ribbonAt ? { left: `${props.scene.ribbonAt.x}px`, top: `${props.scene.ribbonAt.y}px`, translate: '0 -50%' } : undefined)
 /* 记忆栏：线性代数讲义的三条可以挪、可以让助手合并；合并后两条进度并成一条。text 是记下的事，kind 是类别（偏好、背景、进度、难点、已会）。 */
 type Mem = { id: string; text: string; kind: string }
 const MEM: Record<string, Mem> = {
@@ -137,8 +136,8 @@ const files = computed(() => {
       <p class="tw-row"><AppIcon name="folder" :size="15" />线性代数<b v-if="scene.grouped" class="tw-count">1</b></p>
       <p class="tw-row"><AppIcon name="folder" :size="15" />论文</p>
       <h6>书签</h6>
-      <div class="tw-mkbooks" :class="{ still: scene.markStill }">
-        <div v-for="book in markBooks" :key="book" class="tw-mkbook" :class="[`tw-mkbook-${book}`, { lifted: book === 'paper' && scene.markDrag !== null }]" :style="{ translate: `0 ${book === 'paper' ? scene.markDrag || 0 : scene.markShift}px` }">
+      <div class="tw-mkbooks">
+        <div v-for="book in ['algebra', 'paper']" :key="book" class="tw-mkbook" :class="`tw-mkbook-${book}`">
           <template v-if="book === 'algebra'">
             <p class="tw-mkname">线性代数讲义</p>
             <p class="tw-mark"><svg class="tw-art" viewBox="0 0 96 40" preserveAspectRatio="xMaxYMid slice" v-html="ARTS[4].svg" />第 42 页</p>
@@ -169,7 +168,7 @@ const files = computed(() => {
       <p><span class="tw-start">开始</span><span>定闹钟</span></p>
     </div></Transition>
 
-    <main v-show="scene.view === 'reader'" class="tw-reader" :class="{ wide: !scene.ai, split: scene.split, column: scene.column, hits: scene.find.length > 2, outlined, 'outlined-left': scene.plan?.side === 'left' && scene.view === 'reader' }">
+    <main v-show="scene.view === 'reader'" class="tw-reader" :class="{ wide: !scene.ai, split: scene.split, column: scene.column, hits: scene.find.length > 2, outlined }">
       <div class="tw-bar">
         <template v-if="scene.ink">
           <span v-for="tool in INK" :key="tool.id" class="tw-tool" :class="[`tw-tool-${tool.id}`, { on: scene.ink === tool.id }]"><svg width="15" height="15" viewBox="0 0 24 24"><path :d="tool.d" /></svg></span>
@@ -206,7 +205,7 @@ const files = computed(() => {
           <p>例 1　求矩阵 A 的<em>特征值</em>与特征向量。先写出特征多项式并因式分解，得到 λ₁ = 2，λ₂ = 5；再分别代回齐次方程组，各取一个基础解。</p>
           <p>例 2　设 A 的<em>特征值</em>为 1、2、3，求 A² − 2A 的全部<em>特征值</em>。把 A 换成 λ 代入即可。</p>
 
-          <div class="tw-ribbons" :class="{ flip: scene.ribbonFlip, lifted: scene.ribbonLift }" :style="ribbonStyle"><Transition name="tw-ribbon"><svg v-if="scene.mark && !away" :key="scene.art" class="tw-ribbon tw-ribbon-new" viewBox="0 0 96 40" preserveAspectRatio="xMinYMid slice" v-html="ARTS[scene.art].svg" /></Transition></div>
+          <div class="tw-ribbons" :class="{ lifted: scene.ribbonLift }" :style="ribbonStyle"><Transition name="tw-ribbon"><svg v-if="scene.mark && !away" :key="scene.art" class="tw-ribbon tw-ribbon-new" viewBox="0 0 96 40" preserveAspectRatio="xMinYMid slice" v-html="ARTS[scene.art].svg" /></Transition></div>
           <Transition name="tw-pop"><div v-if="scene.markMenu" class="tw-menu tw-mark-menu"><span class="line0"><AppIcon name="image" :size="13" />用自己的图片…</span><span v-for="(art, index) in ARTS.slice(0, 4)" :key="art.id" :class="`tw-art-${index}`"><svg class="tw-art" viewBox="0 0 96 40" preserveAspectRatio="xMaxYMid slice" v-html="art.svg" />{{ art.name }}<small>{{ art.era }}</small></span></div></Transition>
 
           <Transition name="tw-card">
@@ -603,7 +602,6 @@ const files = computed(() => {
 /* 书签：夹在页边上，跟着书页走；翻走以后滚动条旁多一道同色的刻度。 */
 .tw-ribbons{position:absolute;left:calc(100% - 5px);top:76px;filter:drop-shadow(0 1px 2px rgb(0 0 0 / .42))}
 .tw-ribbon{display:block;width:46px;height:19px;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 50%,100% 100%,0 100%)}
-.tw-ribbons.flip .tw-ribbon{scale:-1 1}
 .tw-ribbons .tw-ribbon{transition:scale 0s,filter .2s,width .15s var(--ease-out),height .15s var(--ease-out)}
 .tw-ribbons.lifted{z-index:6;filter:drop-shadow(0 7px 9px rgb(0 0 0 / .42))}
 .tw-ribbons.lifted .tw-ribbon{width:53px;height:22px}
@@ -846,11 +844,9 @@ const files = computed(() => {
 .tw-draft-ask>span{flex:1;white-space:nowrap;overflow:hidden}
 .tw-draft-ask>span.typed{color:var(--ink)}
 .tw-draft-send{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff}
-/* 侧栏的书签按书分开；拿起一本时它浮起来，另一本让位。 */
+/* 侧栏的书签按书分开。 */
 .tw-mkbooks{display:flex;flex-direction:column}
-.tw-mkbook{position:relative;border-radius:8px;transition:translate .34s var(--ease-spring),box-shadow .2s,background-color .2s}
-.tw-mkbook.lifted{z-index:2;background:var(--surface);box-shadow:0 10px 24px -10px rgb(0 0 0 / .45);transition:box-shadow .2s,background-color .2s}
-.tw-mkbooks.still .tw-mkbook{transition:none}
+.tw-mkbook{position:relative;border-radius:8px}
 .tw-mkname{margin:5px 10px 1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--secondary);font-size:11.5px;font-weight:600}
 /* 新对话的记忆：三个词，选中的下面一道线。 */
 .tw-mem{display:flex;align-items:center;gap:14px;margin-top:14px;font-size:11.5px;letter-spacing:.08em}
@@ -901,10 +897,6 @@ const files = computed(() => {
 /* 学习的大纲开着：助手栏向左加宽一栏，宽度和左内边距一起变，对话那一栏原地不动；阅读区让出位置。 */
 .tw-ai.outlined{width:538px;padding-left:252px;transition:width .45s var(--ease-out),padding .45s var(--ease-out),translate .4s var(--ease-out),opacity .3s,background-color .45s,border-color .45s,top .5s var(--ease-out)}
 .tw-reader.outlined{right:566px}
-/* 大纲与进度一课：大纲在助手栏和屏幕最左之间平移，助手栏、阅读区跟它同一个节奏。 */
-.tw-world.plan .tw-ai{transition:width .55s var(--ease-soft),padding .55s var(--ease-soft),translate .4s var(--ease-out),opacity .3s,background-color .45s,border-color .45s,top .5s var(--ease-out)}
-.tw-world.plan .tw-reader{transition:right .55s var(--ease-soft),left .55s var(--ease-soft),top .5s var(--ease-out)}
-.tw-reader.outlined-left{left:474px}
 .tw-world.plan-still :is(.tw-ai,.tw-reader){transition:none}
 .tw-ai-enter-active,.tw-ai-leave-active{transition:translate .4s var(--ease-out),opacity .3s}
 .tw-ai-enter-from,.tw-ai-leave-to{translate:60px 0;opacity:0}
