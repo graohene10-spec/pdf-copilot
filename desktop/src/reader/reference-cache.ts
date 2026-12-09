@@ -1,4 +1,5 @@
 import type { RefDefinition, RefLink } from './references'
+import type { DetectedHeading } from './outline-detect'
 
 // Keep the key stable so replacing a file or upgrading pdf.js overwrites the old index.
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
@@ -32,9 +33,11 @@ export async function referenceIdentity(pdf: { fingerprints: (string | null)[]; 
   return JSON.stringify([pdf.fingerprints, pdf.numPages, data.byteLength, hash])
 }
 
-// Stored as [format, signature, definitions, pages, textless?]. The signature keeps the old shape
+// Stored as [format, signature, definitions, pages, textless?, outline?]. The signature keeps the old shape
 // [pdf.js version, ...identity], so indexes built since 0.10.165 still read.
-export function serializeReferences(links: Map<number, RefLink[]>, identity: string, version: string, textless = false) {
+// outline: the table of contents recognised for a book without bookmarks, rows [title, page, y, depth]. Left out when
+// nothing was recognised for this book (it has bookmarks); then textless is only written when set, as before.
+export function serializeReferences(links: Map<number, RefLink[]>, identity: string, version: string, textless = false, outline?: DetectedHeading[]) {
   const targets = new Map<RefDefinition, number>()
   const pages = Array.from(links, ([page, refs]) => [page, refs.map(({ target, label, segments }) => {
     let id = targets.get(target)
@@ -42,10 +45,12 @@ export function serializeReferences(links: Map<number, RefLink[]>, identity: str
     return [id, label === target.label ? 0 : label, ...segments.flatMap(s => [s.item, s.start, s.end])]
   })])
   const definitions = Array.from(targets.keys(), t => [t.kind, t.number, t.label, t.page, t.x, t.y, ...t.column])
-  return JSON.stringify([FORMAT, JSON.stringify([version, ...JSON.parse(identity)]), definitions, pages, ...(textless ? [1] : [])])
+  const tail = outline ? [textless ? 1 : 0, outline.map(({ title, page, y, depth }) => [title, page, y, depth])] : textless ? [1] : []
+  return JSON.stringify([FORMAT, JSON.stringify([version, ...JSON.parse(identity)]), definitions, pages, ...tail])
 }
 
-export type StoredReferences = { links: Map<number, RefLink[]>; stale: boolean; textless: boolean }
+/** outline: the recognised table of contents, possibly empty. Absent when it was never recognised. */
+export type StoredReferences = { links: Map<number, RefLink[]>; stale: boolean; textless: boolean; outline?: DetectedHeading[] }
 
 /** Null when the index belongs to another file or is damaged. Older rules or another pdf.js still load, marked stale. */
 export function deserializeReferences(raw: string | null, identity: string, version: string, pageCount: number): StoredReferences | null {
@@ -53,7 +58,7 @@ export function deserializeReferences(raw: string | null, identity: string, vers
   const validPage = (n: number) => Number.isSafeInteger(n) && n >= 1 && n <= pageCount
   const offset = (n: number) => Number.isSafeInteger(n) && n >= 0
   try {
-    const [format, signature, definitions, pages, textless] = JSON.parse(raw)
+    const [format, signature, definitions, pages, textless, outline] = JSON.parse(raw)
     if (!Number.isSafeInteger(format) || format < 1 || format > FORMAT || typeof signature !== 'string' || !Array.isArray(definitions) || !Array.isArray(pages)) return null
     const [built, ...book] = JSON.parse(signature)
     if (JSON.stringify(book) !== identity) return null
@@ -83,6 +88,20 @@ export function deserializeReferences(raw: string | null, identity: string, vers
       }
       links.set(page, refs)
     }
-    return { links, stale: format !== FORMAT || built !== version, textless: textless === 1 }
+    const headings = readOutline(outline, validPage)
+    return { links, stale: format !== FORMAT || built !== version, textless: textless === 1, ...(headings ? { outline: headings } : {}) }
   } catch { return null }
+}
+
+/** One damaged row drops the whole outline (read as never recognised, so it is offered again); the links still load. */
+function readOutline(rows: unknown, validPage: (n: number) => boolean): DetectedHeading[] | undefined {
+  if (!Array.isArray(rows)) return undefined
+  const headings: DetectedHeading[] = []
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 4) return undefined
+    const [title, page, y, depth] = row
+    if (typeof title !== 'string' || !validPage(page) || !Number.isFinite(y) || !Number.isSafeInteger(depth) || depth < 0 || depth > 2) return undefined
+    headings.push({ title, page, y, depth })
+  }
+  return headings
 }
