@@ -115,7 +115,11 @@ const panel = () => page.locator(`${reader} .document-outline`)
 const entries = () => page.locator(`${reader} .document-outline > button:not(.outline-detect)`)
 const detectButton = () => page.getByRole('button', { name: '识别目录', exact: true })
 const refButton = () => page.locator(`${reader} .ref-button`)
-const shot = name => page.screenshot({ path: join(shots, `${name}.png`), caret: 'hide' })
+// 截图前把鼠标挪到窗口左边沿：目录项的悬停底色会被看成当前章节。
+async function shot(name, { rest = true } = {}) {
+  if (rest) { await page.mouse.move(2, 450); await sleep(250) }
+  await page.screenshot({ path: join(shots, `${name}.png`), caret: 'hide' })
+}
 const settled = () => page.waitForFunction(() => !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.dialog-enter-active,.history-pop-enter-active,.history-pop-leave-active'), null, { timeout: 8000 }).catch(() => {})
 
 async function appearance(patch) {
@@ -223,7 +227,7 @@ try {
     const started = Date.now()
     await detectButton().click()
     await page.locator(`${reader} .document-outline .outline-progress`).filter({ hasText: /正在识别 (2\d|3\d)%/ }).waitFor({ timeout: 120000 }).catch(() => {})
-    await shot('识别中')
+    await shot('识别中', { rest: false })
     await waitIndexed(600000)
     const seconds = (Date.now() - started) / 1000
     await sleep(300)
@@ -317,6 +321,22 @@ try {
     await entries().first().waitFor()
     check('关掉再打开：目录直接就有，工具条是已识别', (await listed()).length === 10 && await refPhase() === 'done' && !(await detectButton().count()), await listed())
 
+    // ---- 5b. 旧版本存下的记录（只有书内链接，没有第 6 项）：工具条已识别、目录栏放按钮；从工具条「重新识别」走完，目录出来、记录补上 ----
+    await page.evaluate(async name => {
+      const { library } = await import('/src/sdk/index.ts')
+      const doc = (await library.list()).find(item => item.name === name), key = 'pdf.references.' + doc.id
+      await library.setSetting(key, JSON.stringify(JSON.parse(await library.getSetting(key)).slice(0, 4)))
+    }, TOC)
+    await closeTab(TOC)
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await openDoc(TOC); await openOutline()
+    await detectButton().waitFor()
+    check('旧版本存下的记录（有链接、没有第 6 项）：工具条是已识别，目录栏照「没认过」放按钮', await refPhase() === 'done' && (await panelText()).startsWith('目录\n此文档没有目录。'), await panelText())
+    await refMenu('重新识别'); await waitIndexed(); await sleep(300)
+    const redone = await stored(TOC)
+    check('从工具条「重新识别」走完：目录栏列出 10 条，书内链接 1 处，记录补上第 6 项', (await listed()).length === 10 && !(await detectButton().count()) &&
+      await refButton().getAttribute('aria-label') === '书内链接 1 处' && redone?.length === 6 && redone[5].length === 10, redone?.slice(4))
+
     // ---- 6. 自带书签的书：目录照旧，不出现按钮，识别时不认目录 ----
     await page.evaluate(() => {
       window.__tocButtonSeen = false
@@ -340,11 +360,11 @@ try {
     check('认过但没认出：目录栏写「没认出目录。」，没有按钮', (await panelText()) === '目录\n没认出目录。' && !(await detectButton().count()) && await refPhase() === 'done', await panelText())
     await shot('没认出')
     // 从工具条重新识别：「没认出目录。」下面也写进度；停止后回到「没认出目录。」。
-    await throttle(12)
+    await throttle(20)
     await refMenu('重新识别')
     await page.locator(`${reader} .document-outline .outline-progress`).waitFor()
     const again = await panelText()
-    await shot('选择-重新识别中-没认出')
+    await shot('选择-重新识别中-没认出', { rest: false })
     await refMenu('停止')
     await throttle(1); await sleep(300)
     check('没认出的书重新识别：「没认出目录。」下面写进度，停止后回到「没认出目录。」', /^目录\n没认出目录。\n正在识别 \d+%$/.test(again) && (await panelText()) === '目录\n没认出目录。', again)
