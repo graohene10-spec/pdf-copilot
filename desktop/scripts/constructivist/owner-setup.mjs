@@ -117,8 +117,10 @@ try {
     await shot(`细节-${tone}-卡片.png`, { x: 232, y: 200, width: 1500, height: 700 })
     await shot(`细节-${tone}-卡片-右.png`, { x: width - 1200, y: 200, width: 1200, height: 700 })
     if (theme === 'light') console.log('卡片视图的组名：' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.document-collection.grid .group-chip')].map(chip => {
-      const box = chip.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2), owner = chip.closest('.document-card'), look = getComputedStyle(owner)
-      return { 名: chip.textContent, 位置: [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)], 看得见: top === chip, 卡片裁切: look.overflow + '/' + look.contain + '/' + look.clipPath }
+      // 组名不接收鼠标，elementFromPoint 点不到它；看得见与否按「有没有被会裁切的祖先裁掉」算。
+      const box = chip.getBoundingClientRect(); let shown = true
+      for (let up = chip.parentElement; up && shown; up = up.parentElement) { const clip = getComputedStyle(up).overflow !== 'visible', area = up.getBoundingClientRect(); if (clip && (box.top < area.top - .5 || box.left < area.left - .5 || box.bottom > area.bottom + .5 || box.right > area.right + .5)) shown = false }
+      return { 名: chip.textContent, 位置: [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)], 没被裁: shown }
     }))))
   }
   await shot('侧栏.png', { x: 0, y: 0, width: 232, height })

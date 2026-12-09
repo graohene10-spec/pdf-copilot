@@ -66,9 +66,11 @@
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card-body { grid-template-columns: minmax(0, 1fr) minmax(0, 220px) 190px; padding: 7px 84px 7px 0; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card-title h3 { font-size: 15px; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .format-pill { border-radius: 0; background: none; box-shadow: inset 0 0 0 1px var(--cx-hair-strong); font-family: var(--cx-display); }
-:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card :is(.card-star, .card-remove) { top: 50%; border: 0; border-radius: 0; background: none; }
+/* 行尾的收藏和移除：上下居中不能靠 translate——没开玻璃效果时所有按钮的 translate 都被强制清掉（liquid-glass.css 的回退规则），按钮会低半个身位。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card :is(.card-star, .card-remove) { top: 0; bottom: 0; margin-block: auto; border: 0; border-radius: 0; background: none; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star { right: 48px; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star.is-starred { color: var(--cx-red); }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star.is-starred svg { fill: currentColor; }
 /* 分组：左边一道墨线贴着色块，组名是压在顶线上的一块黑底标签。 */
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .group-thread { left: 0; top: 0; bottom: 0; z-index: 1; width: 4px; border-radius: 0; background: var(--cx-rule); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .group-chip { left: 0; top: -24px; height: 22px; padding: 0 10px; background: var(--cx-block); color: var(--cx-block-ink); font: 600 11.5px/22px var(--cx-display); letter-spacing: .08em; }
