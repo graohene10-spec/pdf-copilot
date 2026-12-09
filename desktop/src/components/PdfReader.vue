@@ -494,8 +494,12 @@ const LAND = 56
 /** 跳到书里的一处：那一行停在视口上方，亮一下。 */
 async function land(spot: Spot) {
   if (!active || !viewer?.pdf || !container.value) return
-  const fraction = await spotFraction(spot)
-  if (!active || !container.value) return
+  const document = viewer.pdf, fraction = await spotFraction(spot)
+  // 没画过的页是按第 1 页的尺寸估着排的：页面大小不一样的书（封面小一号之类），目标页画好、量出真高度后，页内的落点就偏开了。
+  // 先把目标页量准再定位，第一次跳和第二次跳落在同一处；之后量到的前后几页由 measure 按当前页对齐，不再挪落点。
+  const target = await document.getPage(spot.page).catch(() => null)
+  if (!active || !container.value || viewer.pdf !== document) return
+  if (target) viewer.measure(spot.page, target)
   leaveFor(spot.page, fraction)
   const going = viewer.goToPage(spot.page), index = spot.page - 1
   if (spot.y !== undefined && viewer.offsets?.[index] !== undefined) {

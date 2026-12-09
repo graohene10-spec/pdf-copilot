@@ -5,6 +5,7 @@
 // 用法（在 desktop 目录下）：
 //   node scripts/pdf-toc-ui-check.mjs [port=1580] [out=artifacts/pdf-toc-ui] [shots=<截图目录>]
 //   node scripts/pdf-toc-ui-check.mjs [port=1581] book=<一本没有书签的 PDF> [go=标题1|标题2|…] [shots=<截图目录>]
+//   node scripts/pdf-toc-ui-check.mjs only=cold   只跑「冷跳一次就准」那几项。
 //   port   只用 1580–1599。
 //   out    report.json、各风格的目录栏截图放这里。
 //   shots  给人看的截图（中文文件名）放这里，默认同 out。
@@ -28,23 +29,25 @@ const results = [], errors = []
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail))}`) }
 
 // ---- 现造的 PDF：中文用不嵌入的 STSong-Light（UniGB-UCS2-H），pdf.js 用系统字体画，文字层照常取得到 ----
-function writePdf(pageList, { outline } = {}) {
+// boxes：每页的大小 [宽, 高]，缺省 500×700。outline 的每条是 [标题, 页, 落点高度?]，落点高度缺省是页顶。
+function writePdf(pageList, { outline, boxes = [] } = {}) {
   const objects = []
   const add = value => { objects.push(value); return objects.length }
   add(''); add('')
   const font = add('<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 /W [1 95 500] >>] >>')
   const hex = text => '<' + [...text].map(c => c.codePointAt(0).toString(16).padStart(4, '0')).join('') + '>'
   const pages = []
-  for (const drawing of pageList) {
+  for (const [index, drawing] of pageList.entries()) {
     const ops = drawing.map(op => op.text !== undefined ? `BT /F1 ${op.size} Tf ${op.x} ${op.y} Td ${hex(op.text)} Tj ET` : op.raw).join('\n')
     const content = add(`<< /Length ${Buffer.byteLength(ops)} >>\nstream\n${ops}\nendstream`)
-    pages.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 700] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`))
+    const [width, height] = boxes[index] || [500, 700]
+    pages.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`))
   }
   let extra = ''
   if (outline) {
     const top = objects.length + 1, first = top + 1
     add(`<< /Type /Outlines /First ${first} 0 R /Last ${first + outline.length - 1} 0 R /Count ${outline.length} >>`)
-    outline.forEach(([title, page], i) => add(`<< /Title ${hex('﻿' + title)} /Parent ${top} 0 R${i ? ` /Prev ${first + i - 1} 0 R` : ''}${i < outline.length - 1 ? ` /Next ${first + i + 1} 0 R` : ''} /Dest [${pages[page - 1]} 0 R /XYZ 0 700 null] >>`))
+    outline.forEach(([title, page, y], i) => add(`<< /Title ${hex('﻿' + title)} /Parent ${top} 0 R${i ? ` /Prev ${first + i - 1} 0 R` : ''}${i < outline.length - 1 ? ` /Next ${first + i + 1} 0 R` : ''} /Dest [${pages[page - 1]} 0 R /XYZ 0 ${y ?? (boxes[page - 1] || [500, 700])[1]} null] >>`))
     extra = ` /Outlines ${top} 0 R`
   }
   objects[0] = `<< /Type /Catalog /Pages 2 0 R${extra} >>`
@@ -83,7 +86,18 @@ function tocBook(pages = 40) {
 }
 const plainBook = (pages = 4) => writePdf(Array.from({ length: pages }, (_, i) => [...bodyLines(28, 640, i), { text: String(i + 1), size: 10, x: 245, y: 40 }]))
 const scanBook = (pages = 3) => writePdf(Array.from({ length: pages }, () => Array.from({ length: 24 }, (_, i) => ({ raw: `0.35 g 60 ${620 - i * 22} ${300 + (i * 37) % 80} 9 re f` }))))
-const BUILT_IN = 'PDF 阅读示例.pdf', TOC = '目录识别示例.pdf', PLAIN = '没有标题的讲义.pdf', SCAN = '扫描版讲义.pdf', LOOK = '按钮样子.pdf'
+// 封面比正文页矮（很多扫描书这样）：没画过的页先按第 1 页的尺寸估着排。自带书签，落点是各节标题上面一点（XYZ 的高度）。
+const COVER_HEADS = [[6, '冷跳甲节', 430], [14, '冷跳乙节', 300], [22, '冷跳丙节', 520], [30, '冷跳丁节', 380], [38, '冷跳戊节', 260]]
+const coverTop = y => y + 22
+function coverBook(pages = 40) {
+  const list = Array.from({ length: pages }, (_, i) => {
+    const n = i + 1, head = COVER_HEADS.find(([page]) => page === n)
+    if (n === 1) return [{ text: '封面小一号', size: 24, x: 150, y: 300 }]
+    return [...bodyLines(30, 640, n).filter(op => !head || Math.abs(op.y - head[2]) > 30), ...(head ? [{ text: head[1], size: 18, x: 60, y: head[2] }] : []), { text: String(n), size: 10, x: 245, y: 40 }]
+  })
+  return writePdf(list, { boxes: [[500, 560]], outline: COVER_HEADS.map(([page, title, y]) => [title, page, coverTop(y)]) })
+}
+const BUILT_IN = 'PDF 阅读示例.pdf', TOC = '目录识别示例.pdf', PLAIN = '没有标题的讲义.pdf', SCAN = '扫描版讲义.pdf', LOOK = '按钮样子.pdf', COVER = '封面小一号.pdf'
 
 // ---- Vite + 浏览器 ----
 // 工作区没有 public/vendor（打包时才从 pdfjs-dist 拷过去）：CMap、标准字体、解码器在这里临时从 node_modules/pdfjs-dist 供给，不落盘。
@@ -195,6 +209,25 @@ async function landing(pageNo, title) {
       hollow: new Set([...document.querySelectorAll('.bookmark.hollow[data-mark]')].map(node => node.dataset.mark)).size, current: box.querySelector('.document-outline > button.current .outline-title')?.textContent, near: near.slice(0, 160) }
   }, { pageNo, title })
 }
+/** 书签的落点（XYZ 那一高度）离阅读区上沿多少像素；落点设定是 56px。 */
+const spotGap = (pageNo, top, height = 700) => page.evaluate(({ pageNo, top, height }) => {
+  const box = [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)
+  const scroll = box.querySelector('.pdf-scroll'), slot = box.querySelector(`.page-slot[data-page="${pageNo}"]`).getBoundingClientRect()
+  return Math.round((slot.top + (height - top) / height * slot.height - scroll.getBoundingClientRect().top - scroll.clientTop) * 10) / 10
+}, { pageNo, top, height })
+/** 冷跳：点一条书签，等那一页画好，量落点。 */
+async function coldJump(title) {
+  const [pageNo, , y] = COVER_HEADS.find(([, name]) => name === title)
+  await entries().filter({ hasText: title }).click()
+  await page.locator(`${reader} .page-slot[data-page="${pageNo}"].page-ready`).waitFor()
+  await sleep(900)
+  return spotGap(pageNo, coverTop(y))
+}
+/** 从文档库重开（刷新页面：量过的页面尺寸都清掉，所有页又是「没画过」）。 */
+async function reopen(name) {
+  await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+  await openDoc(name); await openOutline()
+}
 async function addFiles(files) {
   await page.evaluate(async files => {
     const { importDroppedDocuments } = await import('/src/sdk/index.ts')
@@ -208,12 +241,51 @@ const stored = name => page.evaluate(async name => {
   return raw ? JSON.parse(raw) : null
 }, name)
 
+// ---- 冷跳一次就准：跳到没画过的远处页，落点和第二次跳一样（封面比正文页矮的书，没画过的页高度是估的） ----
+async function coldChecks() {
+  await reopen(COVER)
+  const cold = await coldJump('冷跳丁节')
+  await coldJump('冷跳甲节')
+  const warm = await coldJump('冷跳丁节')
+  check('冷跳（连续、适应宽度）：第一次跳到没画过的第 30 页，落点在阅读区上沿下 56px，和第二次跳差不过 2px', Math.abs(cold - 56) <= 2 && Math.abs(cold - warm) <= 2, { cold, warm })
+  await reopen(COVER)
+  await page.locator(`${reader} button[aria-label="放大"]`).click(); await sleep(500)
+  await page.locator(`${reader} button[aria-label="放大"]`).click(); await sleep(900)
+  const zoomed = await coldJump('冷跳丙节')
+  check('冷跳（放大两档）：第一次跳到没画过的第 22 页，落点在 56px', Math.abs(zoomed - 56) <= 2, { zoomed, zoom: await page.locator(`${reader} .reader-zoom`).innerText() })
+  await page.locator(`${reader} [aria-label^="缩放比例，单击"]`).click().catch(() => {}); await sleep(700)
+  const layout = async name => { await page.locator(`${reader} button[aria-label="页面视图"]`).click(); await page.getByRole('button', { name, exact: true }).click(); await sleep(900); await page.keyboard.press('Escape').catch(() => {}); await sleep(300) }
+  await layout('双页')
+  await reopen(COVER)
+  const spread = await coldJump('冷跳戊节')
+  check('冷跳（双页，目标在右页）：第一次跳到没画过的第 38 页，落点在 56px', Math.abs(spread - 56) <= 2, { spread })
+  await layout('单页')
+  // 跳过去马上自己往下滚 120px：页面画好、前后几页量好以后，不许再被拽回落点。
+  await reopen(COVER)
+  const [nearPage, , nearY] = COVER_HEADS.find(([, name]) => name === '冷跳乙节')
+  const moved = await entries().filter({ hasText: '冷跳乙节' }).evaluate(async (button, nearPage) => {
+    const scroll = [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent).querySelector('.pdf-scroll'), before = scroll.scrollTop
+    button.click()
+    for (let i = 0; i < 120 && Math.abs(scroll.scrollTop - before) < 1; i++) await new Promise(done => requestAnimationFrame(done))
+    const ready = !!scroll.querySelector(`.page-slot[data-page="${nearPage}"].page-ready`)
+    scroll.scrollBy(0, 120)
+    return { paintedBeforeScroll: ready }
+  }, nearPage)
+  await sleep(1500)
+  const after = await spotGap(nearPage, coverTop(nearY))
+  check('冷跳后马上自己滚 120px：页面画好以后位置不被拽回（落点停在 56 − 120 = −64px）', Math.abs(after + 64) <= 2, { ...moved, after })
+  await closeTab(COVER)
+}
+
 try {
   await page.goto(origin)
   await page.locator('.app-shell').waitFor()
   await appearance({ style: 'sketch', theme: 'light' })
 
-  if (args.book) {
+  if (args.only === 'cold') {
+    await addFiles([{ name: COVER, data: coverBook() }])
+    await coldChecks()
+  } else if (args.book) {
     // ================= 真书实测 =================
     const name = args.book.split(/[\\/]/).pop()
     await page.evaluate(() => { const input = document.createElement('input'); input.type = 'file'; input.id = '__toc_book'; input.hidden = true; document.body.append(input) })
@@ -253,7 +325,7 @@ try {
     writeFileSync(join(out, 'book-report.json'), JSON.stringify({ name, pages, seconds, count: list.length, list, jumps, progress: seen }, null, 1))
   } else {
     // ================= 现造的书 =================
-    await addFiles([{ name: TOC, data: tocBook() }, { name: PLAIN, data: plainBook(40) }, { name: SCAN, data: scanBook() }, { name: LOOK, data: plainBook(2) }])
+    await addFiles([{ name: TOC, data: tocBook() }, { name: PLAIN, data: plainBook(40) }, { name: SCAN, data: scanBook() }, { name: LOOK, data: plainBook(2) }, { name: COVER, data: coverBook() }])
     await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
 
     // ---- 1. 没有书签、没认过：「此文档没有目录。」+「识别目录」 ----
@@ -389,6 +461,8 @@ try {
     check('旧版本存下的扫描版记录（没有第 6 项）：工具条是没有文字层，目录栏直接写「扫描版没有文字，认不出目录。」，没有按钮', await refPhase() === 'textless' && (await panelText()) === '目录\n扫描版没有文字，认不出目录。' && !(await detectButton().count()), await panelText())
     await shot('旧扫描版记录')
     await closeTab(SCAN)
+
+    await coldChecks()
 
     // ---- 9. 五种风格下的按钮样子（给自己核对）、深色、构成主义 ----
     for (const [style, theme] of [['sketch', 'light'], ['glass', 'light'], ['crystal', 'light'], ['warm', 'light'], ['constructivist', 'light'], ['sketch', 'dark'], ['constructivist', 'dark']]) {
