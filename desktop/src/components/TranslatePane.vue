@@ -115,7 +115,8 @@ function submit() {
 }
 function keydown(event: KeyboardEvent) {
   if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submit() }
-  else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); emit('close') }
+  // Esc：正在翻译就先停（和点「停止」一样），没在翻译才关掉翻译栏。
+  else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const running = translator.items.filter(item => item.status === 'running'); if (running.length) running.forEach(item => stopTranslation(item.id)); else emit('close') }
 }
 async function copy(item: Translation) {
   try { await navigator.clipboard.writeText(item.result); copied.value = item.id; setTimeout(() => { if (copied.value === item.id) copied.value = '' }, 1400) } catch { /* 剪贴板不可用时什么也不做 */ }

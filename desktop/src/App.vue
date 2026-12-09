@@ -26,7 +26,7 @@ import { useFullscreen } from './ui/fullscreen'
 import { vLiquidSelection } from './ui/liquid-selection'
 import { useReorder } from './ui/reorder'
 import { useRubberBand } from './ui/rubber-band'
-import { translator, translate, type Translation } from './ai/translate'
+import { translator, translate, stopTranslation, type Translation } from './ai/translate'
 import { loadTour } from './tour/lessons'
 import { explainCards, closeCard, closeLooseCards, explainTarget, runExplain, rerunExplain, shownNotes, type Explain } from './ai/explain'
 import { looksMathy, selectionImage } from './reader/selection-image'
@@ -2190,6 +2190,31 @@ onBeforeUnmount(() => clearTimeout(tourTimer))
 watch(settingsOpen, value => { nudgeGlassMotion(560); if (!value && captureQuick.value) monitorCaptureQuick() })
 watch(() => preferences.value.pdf.quickAskOnCapture, value => { if (!value) dismissCaptureQuick() })
 
+// ---- Esc 停止回答 ----
+// 看得见、正在生成的：助手窗口里的主对话和附属对话、翻译栏。焦点在哪一个里就停哪一个；都不在时先停主对话（跟着当前文档的那个助手窗口在前）。
+// 返回停它的办法（还没停），没有可停的返回 null。助手收起、看不见时在后台写的回答不算。
+function answerStopper(target: EventTarget | null): (() => void) | null {
+  const element = target instanceof Element ? target : null
+  const panes = [focusedAssistant(), ...visibleAi.value.map(panel => aiInstances.get(panel.key))].filter((item, index, list) => item && list.indexOf(item) === index)
+  const translateEl = document.querySelector<HTMLElement>('.translate-pane'), running = translator.items.filter(item => item.status === 'running')
+  const stopTranslating = translator.open && translateEl?.offsetParent && running.length ? () => { for (const item of running) stopTranslation(item.id) } : null
+  if (stopTranslating && element && translateEl!.contains(element)) return stopTranslating
+  for (const focused of [true, false]) for (const pane of panes) { const stop = pane.escapeStop?.(element, focused); if (stop) return stop }
+  return stopTranslating
+}
+let escapeStopped = false
+/** Esc 的第二级（在关菜单、弹层、改名、取消框选这些之后，退出放映、全屏之前）：停正在生成的回答。返回 true 表示这一下 Esc 到此为止。 */
+function escapeAnswer(event: KeyboardEvent) {
+  // 停下之后一直按着 Esc：自动重复的那几下不去退出放映、全屏，松开再按才算第二下。
+  if (event.repeat && escapeStopped) { event.preventDefault(); return true }
+  escapeStopped = false
+  const stop = answerStopper(event.target)
+  if (!stop) return false
+  // 快速解释卡片、划词翻译的小窗更临时：这一下留给它们自己收起（它们在后面接 Esc），回答接着写。
+  if (hoverTranslation.value || explainCards.some(card => !card.pinned)) return true
+  event.preventDefault(); stop(); escapeStopped = true
+  return true
+}
 function keydown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
@@ -2204,6 +2229,8 @@ function keydown(event: KeyboardEvent) {
     else if (!active.value && batchTag.value !== null) { batchTag.value = null; event.preventDefault() }
     else if (!active.value && picked.value.size) { clearPicked(); event.preventDefault() }
     else if (reader.value?.cancelCapture?.()) event.preventDefault()
+    // 助手窗口看得见、正在生成回答：这一下只停回答（和点「停止」一样，写好的部分留着），不再去退出放映、全屏。
+    else if (escapeAnswer(event)) return
     else if (presenting.value) { event.preventDefault(); void reader.value?.stopPresenting?.() }
     else if (fullscreen.value) { event.preventDefault(); void exitFullscreen() }
     return
