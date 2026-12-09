@@ -88,19 +88,35 @@ const readerRoot = ref<HTMLElement>()
 const toolsBar = ref<HTMLElement>()
 const outlineOpen = ref(props.initialView?.outlineOpen || false)
 // 书自带的目录（PDF 书签）。识别书内链接时传进去的只能是它：认出来的目录不算自带的，重新识别时照样再认一遍。
-const outline = ref<{ title: string; dest: any; depth: number; page?: number }[]>([])
+const outline = ref<{ title: string; dest: any; depth: number; page?: number; at?: number }[]>([])
 // 没有自带目录的书，识别书内链接时同一遍认出来的目录（见 ref-links.ts），存在本地。undefined：还没认过；items 空着：认过没认出；textless：扫描版。
-// 只在识别成功时换上：中途停止，目录栏就还是识别前的样子。
-const detected = shallowRef<{ items: DetectedHeading[]; textless: boolean }>()
+// 只在识别成功时换上：中途停止，目录栏就还是识别前的样子。at：各条在页里的高度比例，换上以后再算。
+const detected = shallowRef<{ items: DetectedHeading[]; textless: boolean; at?: number[] }>()
 // 自带目录取到了、本地存的识别结果也读过了：这之前目录栏不放「识别目录」，有目录的书不会先闪一下按钮。
 const outlineKnown = ref(false)
-type OutlineEntry = { title: string; depth: number; page?: number; dest?: any; spot?: Spot }
+/** at：这一条在页里的高度比例（0 是页顶），和 land 的落点同一个算法；不知道页内位置的条目没有。 */
+type OutlineEntry = { title: string; depth: number; page?: number; dest?: any; spot?: Spot; at?: number }
 // 目录栏显示的：自带的不空就用自带的，否则用认出来的（跳到那一页标题那一行）。
 const shownOutline = computed<OutlineEntry[]>(() => outline.value.length || !detected.value ? outline.value
-  : detected.value.items.map(({ title, page, y, depth }) => ({ title, depth, page, spot: { page, y } })))
+  : detected.value.items.map(({ title, page, y, depth }, index) => ({ title, depth, page, spot: { page, y }, at: detected.value!.at?.[index] })))
 const outlineEmpty = computed(() => detected.value?.textless ? '扫描版没有文字，认不出目录。' : detected.value ? '没认出目录。' : '此文档没有目录。')
-// The section being read: the last outline entry that starts on or before the current page.
-const currentOutline = computed(() => { let found = -1; shownOutline.value.forEach((item, index) => { if (item.page && item.page <= page.value) found = index }); return found })
+// 读到哪儿：视口上沿往下 LAND 处（跳过去时标题那一行停在这里）再留几像素，免得刚跳到时差一两像素算成上一条；滚到底时是视口下沿。
+// page 是这一行的左页（双页时 last 是右页）；滚动时更新，放映时不按页内位置算（undefined）。
+const reading = shallowRef<{ page: number; last: number; fraction: number }>()
+// 刚点的那一条：跳过去以后一直亮它，直到读者滚开或跳到别处（mark 是那次跳转留下的位置记录）。
+// 文末、文首那一屏滚不到落点，只按位置算会亮成上一条。
+const pinned = shallowRef<{ index: number; mark?: object }>()
+// 正在读的那一条：起点不晚于阅读位置的最后一条。有页内位置的条目按位置比，没有的照旧只比页码。
+const currentOutline = computed(() => {
+  const list = shownOutline.value, pin = pinned.value, at = reading.value
+  if (pin && list[pin.index]) return pin.index
+  let found = -1
+  list.forEach((item, index) => {
+    if (!item.page) return
+    if (item.at === undefined || !at ? item.page <= page.value : item.page < at.page || (item.page <= at.last && item.at <= at.fraction)) found = index
+  })
+  return found
+})
 let viewer: any
 let pdf: any
 let task: any
@@ -509,6 +525,34 @@ async function land(spot: Spot) {
   const view = await going
   if (view && spot.y !== undefined) markLine(view, fraction, spot)
 }
+/** 点目录里的一条：跳过去，这一条马上亮起来并一直亮着，直到读者滚开。 */
+async function openOutlineEntry(item: OutlineEntry, index: number) {
+  const pin = pinned.value = { index }, before = viewer?.explicitPosition
+  await (item.spot ? land(item.spot) : destination(item.dest))
+  if (pinned.value !== pin) return
+  const mark = viewer?.explicitPosition
+  pinned.value = mark && mark !== before && container.value && Math.abs(mark.top - container.value.scrollTop) <= 1 ? { index, mark } : undefined
+}
+let readingFrame = 0
+/** 滚动后（每帧最多一次）重新算读到哪儿；读者滚开了，刚点的那一条就不再一直亮。 */
+function trackReading() {
+  if (readingFrame) return
+  readingFrame = requestAnimationFrame(() => {
+    readingFrame = 0
+    const view = container.value, count = viewer?.heights?.length || 0, pin = pinned.value
+    if (pin?.mark && (viewer?.explicitPosition !== pin.mark || !view || Math.abs(viewer.explicitPosition.top - view.scrollTop) > 1)) pinned.value = undefined
+    if (!active || presenting.value || !view || !count || viewer.offsets?.[count - 1] === undefined) { reading.value = undefined; return }
+    // 最后一页的下沿露出来了（滚到底）：最后一屏里的条目滚不到落点那一行，露出来的都算读到了。
+    const top = view.scrollTop - viewer.stack.offsetTop, end = top + view.clientHeight >= (viewer.offsets[count] ?? Infinity) - 2
+    const y = top + (end ? view.clientHeight - 1 : LAND + 6)
+    let index = 0
+    while (index < count - 1 && viewer.offsets[index + 1] <= y) index++
+    const last = index
+    while (index > 0 && viewer.offsets[index - 1] === viewer.offsets[index]) index--
+    reading.value = { page: index + 1, last: last + 1, fraction: (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]) }
+  })
+}
+onBeforeUnmount(() => cancelAnimationFrame(readingFrame))
 /** 落点那一行亮一下：从落点往下找最近的一行字（给了横坐标就从那里起，不连到另一栏去），一会儿就淡掉。 */
 function markLine(view: any, fraction: number, spot: Spot) {
   const box = view.slot.getBoundingClientRect(), y = box.top + fraction * box.height
@@ -602,7 +646,11 @@ async function startReferences() {
 function stopReferences() { ++refRun; refState.value = refBefore }
 /** 换上认出来的目录。目录栏开着、还没滚过：像打开目录时那样把当前章节摆到正中。 */
 async function showDetected(value: { items: DetectedHeading[]; textless: boolean }) {
-  detected.value = value
+  detected.value = value; pinned.value = undefined
+  // 各条在页里的高度比例（当前章节按它比）：算好再换上，这之前只比页码。
+  void Promise.all(value.items.map(({ page, y }) => spotFraction({ page, y }).catch(() => undefined))).then(at => {
+    if (detected.value === value) detected.value = { ...value, at: at as number[] }
+  })
   if (!outlineOpen.value) return
   centerPending = true
   await nextTick(); centerOutline()
@@ -901,7 +949,7 @@ async function load() {
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
   loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []; outlineResolved = false; centerPending = outlineOpen.value
-  detected.value = undefined; outlineKnown.value = false
+  detected.value = undefined; outlineKnown.value = false; pinned.value = reading.value = undefined
   references = null; refState.value = refIdle; ++refRun; peeks.value = []; searchLeft = false
   refScan.value?.dispose(); refScan.value = undefined; ruleLinks = null; linkCount.value = 0
   let outlineDone = () => {}
@@ -963,11 +1011,11 @@ async function load() {
     for (const [index, item] of outline.value.slice(0, 800).entries()) {
       if (epoch !== current) break
       try {
-        let dest = item.dest
-        if (typeof dest === 'string') dest = await pdf.getDestination(dest)
-        if (!Array.isArray(dest)) continue
-        const number = typeof dest[0] === 'number' ? dest[0] + 1 : (await pdf.getPageIndex(dest[0])) + 1
-        if (epoch === current && outline.value[index] === item) item.page = number
+        const spot = await spotOf(item.dest)
+        if (!spot || epoch !== current || outline.value[index] !== item) continue
+        item.page = spot.page
+        // 书签给了页内高度（XYZ、FitH 之类）：当前章节按位置比，和点它时的落点一致。
+        if (spot.y !== undefined) { const at = await spotFraction(spot); if (epoch === current && outline.value[index] === item) item.at = at }
       } catch { /* An unresolved entry simply shows no page number. */ }
       await pause()
     }
@@ -1032,6 +1080,7 @@ onMounted(async () => {
   container.value?.addEventListener('pointerout', linkOut)
   container.value?.addEventListener('click', referenceClick)
   container.value?.addEventListener('scroll', scrolledAway, { passive: true })
+  container.value?.addEventListener('scroll', trackReading, { passive: true })
   // 切到深色主题时给已经画好的页面补上彩色图片层（浅色主题里不做任何像素判断）。
   themeWatch = new MutationObserver(() => { if (active) viewer?.refreshPhotos?.() })
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
@@ -1361,7 +1410,7 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
     </div>
     <div class="reader-engine-body">
       <Transition name="pane" @before-enter="outlineResizeStart($event, true)" @before-leave="outlineResizeStart($event, false)" @after-enter="outlineResizeEnd" @after-leave="outlineResizeEnd" @enter-cancelled="outlineResizeEnd" @leave-cancelled="outlineResizeEnd">
-        <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in shownOutline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="item.spot ? land(item.spot) : destination(item.dest)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button>
+        <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in shownOutline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="openOutlineEntry(item, index)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button>
           <template v-if="!shownOutline.length">
             <p class="subtle">{{ outlineEmpty }}</p>
             <!-- 没有自带目录、还没认过：识别目录就是工具条上书内链接的「识别」，同一遍；识别中这里写进度（和那个菜单的第一行同一句话）。 -->

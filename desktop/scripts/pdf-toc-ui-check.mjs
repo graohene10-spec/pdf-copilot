@@ -62,8 +62,9 @@ function writePdf(pageList, { outline, boxes = [] } = {}) {
 const BODY = ['这一页是正文，用来撑起页面，让标题的字号显得大一些。', '群论里常说的运算满足结合律，有单位元，也有逆元。', '下面几行只是凑数的文字，读起来没有什么意思。', '再写一行正文，保证这一页的大多数字都是正文字号。']
 const bodyLines = (n, from, page) => Array.from({ length: n }, (_, i) => ({ text: BODY[(i + page) % BODY.length], size: 11, x: 60, y: from - i * 18 }))
 // 章 22 号字、在页顶；节 15 号字、在页中间；正文 11 号字，页脚印页码。第 6 页有一条定理，第 20 页引用它（书内链接 1 处）。
-const HEADS = { 2: ['第 1 章 群的定义', 22], 5: ['1.1 运算与单位元', 15], 8: ['1.2 子群', 15], 12: ['第 2 章 同态', 22], 15: ['2.1 核与像', 15], 18: ['2.2 同构定理', 15], 23: ['第 3 章 群作用', 22], 27: ['3.1 轨道', 15], 31: ['3.2 稳定子', 15], 36: ['第 4 章 西罗定理', 22] }
-const EXPECTED = Object.entries(HEADS).map(([page, [title, size]]) => ({ title, page: Number(page), depth: size > 20 ? 0 : 1 }))
+// 第 15 页上下两节；第 23 页章名和第一节同页（当前章节要按页内位置分清）。
+const HEADS = { 2: [['第 1 章 群的定义', 22]], 5: [['1.1 运算与单位元', 15]], 8: [['1.2 子群', 15]], 12: [['第 2 章 同态', 22]], 15: [['2.1 核与像', 15], ['2.2 同构定理', 15]], 23: [['第 3 章 群作用', 22], ['3.1 轨道', 15]], 31: [['3.2 稳定子', 15]], 36: [['第 4 章 西罗定理', 22]] }
+const EXPECTED = Object.entries(HEADS).flatMap(([page, list]) => list.map(([title, size]) => ({ title, page: Number(page), depth: size > 20 ? 0 : 1 })))
 function tocBook(pages = 40) {
   const list = []
   for (let n = 1; n <= pages; n++) {
@@ -71,10 +72,13 @@ function tocBook(pages = 40) {
     if (n === 1) ops.push({ text: '目录识别示例', size: 26, x: 150, y: 520 }, { text: '一本没有书签的小书', size: 13, x: 190, y: 480 })
     else {
       let y = 620
-      const head = HEADS[n]
-      if (head?.[1] > 20) { ops.push({ text: head[0], size: head[1], x: 60, y }); y -= 50 }
+      const heads = HEADS[n] || []
+      for (const [title, size] of heads.filter(([, size]) => size > 20)) { ops.push({ text: title, size, x: 60, y }); y -= 50 }
       ops.push(...bodyLines(8, y, n)); y -= 8 * 18 + 20
-      if (head && head[1] < 20) { ops.push({ text: head[0], size: head[1], x: 60, y }); y -= 32 }
+      for (const [index, [title, size]] of heads.filter(([, size]) => size < 20).entries()) {
+        if (index) { ops.push(...bodyLines(5, y, n + index)); y -= 5 * 18 + 20 }
+        ops.push({ text: title, size, x: 60, y }); y -= 32
+      }
       if (n === 6) { ops.push({ text: '定理 1.1（单位元唯一）设 G 是群，则 G 的单位元只有一个。', size: 11, x: 60, y }); y -= 18 }
       if (n === 20) { ops.push({ text: '由定理 1.1 可知，同态把单位元送到单位元。', size: 11, x: 60, y }); y -= 18 }
       ops.push(...bodyLines(Math.max(0, Math.floor((y - 80) / 18)), y, n + 1))
@@ -87,13 +91,14 @@ function tocBook(pages = 40) {
 const plainBook = (pages = 4) => writePdf(Array.from({ length: pages }, (_, i) => [...bodyLines(28, 640, i), { text: String(i + 1), size: 10, x: 245, y: 40 }]))
 const scanBook = (pages = 3) => writePdf(Array.from({ length: pages }, () => Array.from({ length: 24 }, (_, i) => ({ raw: `0.35 g 60 ${620 - i * 22} ${300 + (i * 37) % 80} 9 re f` }))))
 // 封面比正文页矮（很多扫描书这样）：没画过的页先按第 1 页的尺寸估着排。自带书签，落点是各节标题上面一点（XYZ 的高度）。
-const COVER_HEADS = [[6, '冷跳甲节', 430], [14, '冷跳乙节', 300], [22, '冷跳丙节', 520], [30, '冷跳丁节', 380], [38, '冷跳戊节', 260]]
+// 最后一页上下两条：文末那一屏滚不到落点，点了也要亮它。
+const COVER_HEADS = [[6, '冷跳甲节', 430], [14, '冷跳乙节', 300], [22, '冷跳丙节', 520], [30, '冷跳丁节', 380], [38, '冷跳戊节', 260], [40, '文末上一节', 480], [40, '文末下一节', 200]]
 const coverTop = y => y + 22
 function coverBook(pages = 40) {
   const list = Array.from({ length: pages }, (_, i) => {
-    const n = i + 1, head = COVER_HEADS.find(([page]) => page === n)
+    const n = i + 1, heads = COVER_HEADS.filter(([page]) => page === n)
     if (n === 1) return [{ text: '封面小一号', size: 24, x: 150, y: 300 }]
-    return [...bodyLines(30, 640, n).filter(op => !head || Math.abs(op.y - head[2]) > 30), ...(head ? [{ text: head[1], size: 18, x: 60, y: head[2] }] : []), { text: String(n), size: 10, x: 245, y: 40 }]
+    return [...bodyLines(30, 640, n).filter(op => heads.every(head => Math.abs(op.y - head[2]) > 30)), ...heads.map(head => ({ text: head[1], size: 18, x: 60, y: head[2] })), { text: String(n), size: 10, x: 245, y: 40 }]
   })
   return writePdf(list, { boxes: [[500, 560]], outline: COVER_HEADS.map(([page, title, y]) => [title, page, coverTop(y)]) })
 }
@@ -209,6 +214,10 @@ async function landing(pageNo, title) {
       hollow: new Set([...document.querySelectorAll('.bookmark.hollow[data-mark]')].map(node => node.dataset.mark)).size, current: box.querySelector('.document-outline > button.current .outline-title')?.textContent, near: near.slice(0, 160) }
   }, { pageNo, title })
 }
+/** 目录里亮着的那一条（当前章节）。 */
+const currentTitle = () => page.evaluate(() => [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)?.querySelector('.document-outline > button.current .outline-title')?.textContent ?? null)
+/** 读者自己把书页滚一点（正数往下）。 */
+async function nudge(dy) { await page.locator(`${reader} .pdf-scroll`).evaluate((scroll, dy) => scroll.scrollBy(0, dy), dy); await sleep(400) }
 /** 书签的落点（XYZ 那一高度）离阅读区上沿多少像素；落点设定是 56px。 */
 const spotGap = (pageNo, top, height = 700) => page.evaluate(({ pageNo, top, height }) => {
   const box = [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)
@@ -319,8 +328,10 @@ try {
       const at = await landing(item.page, item.title)
       jumps.push({ ...item, ...at })
       const words = item.title.split(/\s+/).slice(0, 3).map(fold)
-      check(`真书：点「${item.title}」到第 ${item.page} 页，标题那一行在落点`, at.input === String(item.page) && words.every(word => fold(at.near).includes(word)), at)
+      check(`真书：点「${item.title}」到第 ${item.page} 页，标题那一行在落点，当前章节亮的是它`, at.input === String(item.page) && words.every(word => fold(at.near).includes(word)) && at.current === item.title, at)
       await shot(`点目录项跳过去之后-Rotman-${i + 1}`)
+      await nudge(2)
+      check(`真书：稍微滚一下（只按页内位置算），当前章节还是「${item.title}」`, await currentTitle() === item.title, await currentTitle())
     }
     writeFileSync(join(out, 'book-report.json'), JSON.stringify({ name, pages, seconds, count: list.length, list, jumps, progress: seen }, null, 1))
   } else {
@@ -372,6 +383,28 @@ try {
     check('点「第 3 章 群作用」：到第 23 页，标题那一行停在阅读区上沿下面约 56px，亮一下', chapter.input === '23' && chapter.headTop !== null && Math.abs(chapter.headTop - 56) <= 14 && chapter.mark?.covers, chapter)
     check('点「第 3 章 群作用」：远跳留了一个「跳转前」书签；当前章节高亮跟到这一条', chapter.hollow === hollow + 1 && chapter.current === '第 3 章 群作用', { before: hollow, after: chapter.hollow, current: chapter.current })
     await shot('点目录项跳过去之后')
+    // 当前章节按页内位置算：同页的几条，点哪条亮哪条；稍微滚一下（不再按「刚点的」算，只按位置）也还是它；滚过下一条的起点就跟过去。
+    await entries().filter({ hasText: '3.1 轨道' }).click(); await sleep(700)
+    const second = await landing(23, '3.1 轨道')
+    await nudge(2)
+    const nudged = await currentTitle()
+    check('同页第二条：点「3.1 轨道」（和「第 3 章」同页），落点对，亮的是它；稍微滚一下还是它', second.input === '23' && second.current === '3.1 轨道' && Math.abs(second.headTop - 56) <= 14 && nudged === '3.1 轨道', { ...second, nudged })
+    await shot('当前章节-同页第二条')
+    await nudge(-40)
+    const above = await currentTitle()
+    await nudge(60)
+    const below = await currentTitle()
+    check('往上滚回「3.1 轨道」起点的上面，亮回「第 3 章 群作用」；再往下滚过它，又亮「3.1 轨道」', above === '第 3 章 群作用' && below === '3.1 轨道', { above, below })
+    await entries().filter({ hasText: '第 3 章 群作用' }).click(); await sleep(700)
+    await nudge(2)
+    check('同页第一条：点「第 3 章 群作用」，稍微滚一下还是亮它（不是同页后面的「3.1 轨道」）', await currentTitle() === '第 3 章 群作用', await currentTitle())
+    for (const title of ['2.1 核与像', '2.2 同构定理']) {
+      await entries().filter({ hasText: title }).click(); await sleep(700)
+      const at = await landing(15, title)
+      await nudge(2)
+      const still = await currentTitle()
+      check(`同页上下两节：点「${title}」，落点对，亮的是它；稍微滚一下还是它`, at.input === '15' && at.current === title && Math.abs(at.headTop - 56) <= 14 && still === title, { ...at, still })
+    }
     await entries().filter({ hasText: '1.2 子群' }).click()
     await sleep(700)
     const section = await landing(8, '1.2 子群')
@@ -464,6 +497,20 @@ try {
 
     await coldChecks()
 
+    // ---- 8c. 自带书签带页内位置：当前章节也按位置算；文末那一屏滚不到落点，点了也亮它 ----
+    await openDoc(COVER); await openOutline()
+    for (const title of ['文末下一节', '文末上一节']) {
+      await entries().filter({ hasText: title }).click(); await sleep(900)
+      check(`文末那一屏（滚不到落点）：点自带书签「${title}」，亮的是它`, await currentTitle() === title, await currentTitle())
+    }
+    await entries().filter({ hasText: '冷跳丁节' }).click(); await sleep(900)
+    await nudge(2)
+    const builtInHere = await currentTitle()
+    await nudge(-40)
+    const builtInAbove = await currentTitle()
+    check('自带书签带页内位置：点「冷跳丁节」稍微滚一下还亮它；往上滚回它起点上面，亮回上一条「冷跳丙节」', builtInHere === '冷跳丁节' && builtInAbove === '冷跳丙节', { builtInHere, builtInAbove })
+    await closeTab(COVER)
+
     // ---- 9. 五种风格下的按钮样子（给自己核对）、深色、构成主义 ----
     for (const [style, theme] of [['sketch', 'light'], ['glass', 'light'], ['crystal', 'light'], ['warm', 'light'], ['constructivist', 'light'], ['sketch', 'dark'], ['constructivist', 'dark']]) {
       await appearance({ style, theme })
@@ -478,6 +525,19 @@ try {
     await shot('深色')
     await appearance({ style: 'constructivist', theme: 'light' })
     await openDoc(TOC); await openOutline(); await sleep(400)
+    // 构成主义的当前项斜切块：点一条，只滑一次（跳过去以后不再挪到别的条目）。
+    const slides = await page.evaluate(async () => {
+      const box = [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent), slider = box.querySelector('.document-outline .cx-outslider')
+      const target = [...box.querySelectorAll('.document-outline > button')].find(button => !button.classList.contains('current') && /2\.2|1\.2/.test(button.textContent))
+      const seen = []
+      const watch = new MutationObserver(() => { const value = slider.style.transform; if (seen.at(-1) !== value) seen.push(value) })
+      watch.observe(slider, { attributes: true, attributeFilter: ['style'] })
+      target.click()
+      await new Promise(done => setTimeout(done, 1500))
+      watch.disconnect()
+      return { clicked: target.querySelector('.outline-title').textContent, seen, current: box.querySelector('.document-outline > button.current .outline-title')?.textContent }
+    })
+    check('构成主义：点目录里一条，斜切块只滑一次，停在点的那一条', slides.seen.length === 1 && slides.current === slides.clicked, slides)
     await shot('构成主义')
     await appearance({ style: 'sketch', theme: 'light' })
   }
