@@ -38,8 +38,9 @@
    行与行之间留着缝，背景里的机器从缝里露成一条条色带；分组那条淡红细线在缝里断断续续。
    列表做成一张登记表：整张表是一张纸，行挨着行，只隔一道发丝线；每行左边一小块色块（PDF 朱红、笔记墨黑，
    三种形状轮换；换过封面的显示封面）和一个序号；一个分组是表里的一段，顶上一道墨线、一块黑底的组名，
-   左边一道墨线把这一组的行串起来。 */
-:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list { gap: 0; margin-top: 22px; counter-reset: cx-row; background: var(--surface); border-bottom: 2px solid var(--cx-rule); }
+   左边一道墨线把这一组的行串起来。
+   大窗口里表不跟着拉满：一行两千多像素宽时标题和进度之间空出一大片，比例就散了。封顶 1500px，右边让给背景里的机器。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list { max-width: 1500px; gap: 0; margin-top: 22px; counter-reset: cx-row; background: var(--surface); border-bottom: 2px solid var(--cx-rule); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list > .document-card { counter-increment: cx-row; min-height: 54px; gap: 0; padding: 0 12px 0 0; border: 0; border-bottom: 1px solid var(--cx-hair); border-radius: 0; background: var(--surface); box-shadow: none; transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list > .document-card:last-child { border-bottom: 0; }
 /* 表里的每一段（没分组的一段、每个分组）顶上一道墨线。 */
