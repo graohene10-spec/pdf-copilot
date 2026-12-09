@@ -9,6 +9,8 @@
 //   loops    每课连放几遍，默认 2：第二遍检查循环复位。
 //   chapters 只检查这几课（课的编号），默认全部。
 //   shots=1  每一拍字幕出来 0.5 秒后截一张图（文件名带风格、课、小节、拍号），另外每个小节开场、结束各一张。
+//   shots=2  在 shots=1 之外，每次点击那一刻再截一张（菜单开着、按钮按下的样子都拍得到）。
+//   extra=ink:1:1500,view:5:2600  另外在「小节:第几拍:字幕出来后几毫秒」各截一张（要和 shots=1/2 一起用）。
 //   cache    Vite 的依赖缓存放哪，默认系统临时目录下 kaizhi-tour-audit-vite-<port>；不放进 node_modules。
 // 输出：out 目录下 tour-audit-<风格>[-dark]-<tag>.json（全部事件）、.txt（每个小节一行摘要），截图也在这里。
 // 页面只放行本机这个 Vite 的请求，别的一律拦掉：教程里没有真实的 AI 请求，也不会碰任何账号。
@@ -22,7 +24,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
 const port = Number(args.port)
 if (!(port >= 1540 && port <= 1559)) { console.error('需要 port=1540…1559'); process.exit(2) }
-const style = args.style || 'glass', dark = args.dark === '1', loops = Number(args.loops || 2), tag = args.tag || 'run', shots = args.shots === '1'
+const style = args.style || 'glass', dark = args.dark === '1', loops = Number(args.loops || 2), tag = args.tag || 'run', shots = args.shots === '1' || args.shots === '2', clickShots = args.shots === '2'
+const extra = (args.extra || '').split(',').filter(Boolean).map(item => { const [part, beat, ms] = item.split(':'); return { part, beat: Number(beat), ms: Number(ms) } })
 const only = args.chapters ? args.chapters.split(',') : null
 const width = Number(args.w || 1280), height = Number(args.h || 820)
 const out = resolve(root, args.out || 'artifacts/tour-audit')
@@ -65,10 +68,10 @@ await page.exposeFunction('__audit', event => {
   if (event.type === 'start') { now = { chapter: event.chapter, part: event.part, loop: event.loop }; entry.loops[event.loop - 1] = { events: [], beats: 0, clipped: {}, offcanvas: {}, leftovers: [] }; shot('start', 350) }
   const run = entry.loops[(event.loop || 1) - 1]
   if (!run) return
-  if (event.type === 'say') { run.beats++; run.events.push({ t: 'say', beat: run.beats, text: event.text }); shot(`b${run.beats}`, 520) }
+  if (event.type === 'say') { run.beats++; run.events.push({ t: 'say', beat: run.beats, text: event.text }); shot(`b${run.beats}`, 520); for (const item of extra) if (item.part === event.part && item.beat === run.beats) shot(`b${run.beats}-${item.ms}ms`, item.ms) }
   if (event.type === 'opening') { run.leftovers.push(...event.leftovers); run.label = event.label; run.titled = event.titled }
   if (event.type === 'scan') { for (const item of event.clipped) run.clipped[`${item.cls}|${item.text}`] = item; for (const item of event.offcanvas) run.offcanvas[item.cls] = item; if (event.caption) run.events.push({ t: 'caption', ...event.caption }) }
-  if (event.type === 'click' || event.type === 'press' || event.type === 'release') { run.events.push({ t: event.type, ...event.info }); if (event.info.bad) shot(`${event.type}-bad`) }
+  if (event.type === 'click' || event.type === 'press' || event.type === 'release') { run.events.push({ t: event.type, ...event.info }); if (event.info.bad) shot(`${event.type}-bad`); else if (clickShots && event.type === 'click') shot(`b${run.beats}-click`) }
   if (event.type === 'move-missing') run.events.push({ t: 'missing', target: event.target })
   if (event.type === 'teleport') run.events.push({ t: 'teleport', ...event.info })
   if (event.type === 'end') { run.events.push({ t: 'end' }); shot('end') }

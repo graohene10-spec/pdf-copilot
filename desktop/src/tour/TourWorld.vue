@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /* 教程里那张示意的界面：一块 1280×800 的画布，按当前主题的颜色画。它不接任何真实数据。 */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
+import ClaudeBurst from '../components/ClaudeBurst.vue'
+import InkIcon from '../components/ink/InkIcon.vue'
+import { INK_COLORS } from '../reader/ink/model'
 import { BOOKMARK_ARTS } from '../library/bookmark-art'
-import { MODELS, TEXT, SUM, FIND, PICTURE, SUM_NAME, sumLength, replyLength, type Look, type Scene, type SlotId } from './lessons'
+import { PROVIDERS, DS_MODELS, TEXT, SUM, FIND, PICTURE, SUM_NAME, sumLength, replyLength, type Look, type Scene, type SlotId } from './lessons'
 import { BOARD } from './lesson-outline'
 import TourOutline from './TourOutline.vue'
 import TourLearn from './TourLearn.vue'
@@ -38,18 +41,35 @@ function arrow(x1: number, y1: number, x2: number, y2: number) {
 const still = { v: arrow(44, 88, 100, 60), u: arrow(44, 88, 66, 22), au: arrow(44, 88, 156, 70) }
 const scaled = computed(() => arrow(44, 88, 44 + 56 * props.scene.lambda, 88 - 28 * props.scene.lambda))
 
+/* 标记的浮动工具板：和真的一样是笔、荧光笔、划线、橡皮、框选，几种墨水色，最后撤销、清除、退出。图标、颜色用应用里的；三支笔各带默认的墨水色。 */
 const INK = [
-  { id: 'pen', d: 'M4 20l1-5L16 4l4 4L9 19z M14 6l4 4' },
-  { id: 'highlighter', d: 'M9 14l6-9 4 3-6 9z M9 14l-2 5 5-2 M4 21h8' },
-  { id: 'underline', d: 'M7 4v7a5 5 0 0 0 10 0V4 M5 20h14' },
-  { id: 'eraser', d: 'M5 15l8-9 6 5-8 9H8z M9.5 10.5l6 5 M4 20h16' },
+  { id: 'pen', color: '#c62f2a' }, { id: 'highlighter', color: '#ffd02e' }, { id: 'underline', color: '#c62f2a' }, { id: 'eraser', color: '' }, { id: 'select', color: '' },
 ]
+const inkColor = computed(() => INK.find(tool => tool.id === props.scene.ink)?.color || '')
+/* 设置 → AI 的功能：和真的一样七格。前三格这一课里会改（scene.slots），后面几格只画默认的样子。 */
 const SLOTS: { id: SlotId; label: string; note: string }[] = [
   { id: 'assistant', label: '阅读助手', note: '对话、框选提问、/btw' },
   { id: 'translation', label: '翻译', note: '划词翻译、翻译窗口' },
   { id: 'explain', label: '快速解释', note: '中键解释、深入 / 简化 / 举例' },
 ]
-const SERVICES = ['OpenAI API', 'Claude', 'Kimi']
+const FOLLOWS = [
+  { id: 'visual', label: '可视化讲解', note: '快速解释里的 Intelligent UI' },
+  { id: 'ask', label: '自由提问', note: '双击解释卡片的标题提问' },
+  { id: 'predict', label: '猜你想问', note: '输入框里的预判问题' },
+]
+/* 连上的服务：DeepSeek 填好了 Key、Codex 检查过登录。下拉里没连上的服务后面写「（未连接）」。 */
+const connected = (id: string) => id === 'deepseek' ? props.scene.key >= 20 : id === 'codex' ? props.scene.codex : false
+const providerLabel = (id: string) => `${PROVIDERS.find(item => item.id === id)?.name ?? id}${connected(id) ? '' : '（未连接）'}`
+const linkState = (id: string) => id === 'codex' || id === 'antigravity' ? (connected(id) ? '已登录' : '未检查') : connected(id) ? '已填 API Key' : '未连接'
+const menuOf = (slot: SlotId, field: 'provider' | 'model') => props.scene.menu === `${slot}.${field}`
+/* 右键菜单和真的一样不出窗口：底下放不下就往上挪。量的是菜单自己的高（不受镜头缩放影响）。 */
+const ctxEl = ref<HTMLElement>()
+const ctxHeight = ref(0)
+watch(() => props.scene.ctx, () => { ctxHeight.value = ctxEl.value?.offsetHeight || 0 }, { flush: 'post' })
+const ctxTop = computed(() => props.scene.ctx ? Math.max(8, Math.min(props.scene.ctx.y + 4, 800 - 8 - ctxHeight.value)) : 0)
+/* 阅读区工具条上的页码。 */
+const pageNo = computed(() => props.scene.doc === 'paper' && !props.scene.split ? 1 : 87)
+const pageTotal = computed(() => props.scene.doc === 'paper' && !props.scene.split ? 15 : 312)
 const STYLES: { id: Look; label: string }[] = [{ id: 'glass', label: '液态玻璃' }, { id: 'crystal', label: '新液态玻璃' }, { id: 'warm', label: '暖色极简' }, { id: 'sketch', label: '铅笔草稿' }]
 /* 书签用应用里真的那套画：这几枚分别是至上主义、风格派、浮世绘、包豪斯、立体主义。 */
 const ARTS = ['suprematism', 'destijl', 'ukiyoe', 'bauhaus', 'cubism'].map(id => BOOKMARK_ARTS.find(item => item.id === id)!)
@@ -100,7 +120,18 @@ const wall = (id: string) => `<defs><linearGradient id="${id}-sky" x1="0" y1="0"
   + `<rect y="64" width="160" height="36" fill="url(#${id}-lake)"/><path d="M90 67.5h28M94 71.5h20M97 76h14M100 81.5h8" stroke="#ffe2a6" stroke-width="1.3" stroke-linecap="round" opacity=".85"/>`
   + `<path d="M0 86C26 80 50 88 74 100H0Z" fill="#191b38"/><path d="M116 100C128 87 145 82 160 80V100Z" fill="#191b38"/><path d="M13 89 8 79h3l-4-7h3l-3-6 6 13h-3l4 7Z" fill="#191b38"/><path d="M24 91 19 81h3l-4-7h3l-3-6 6 13h-3l4 7Z" fill="#191b38"/><path d="M147 82 142 72h3l-4-7h3l-3-6 6 13h-3l4 7Z" fill="#191b38"/>`
 const PRESETS = ['晨雾', '暮光', '薄荷', '薰衣草', '石墨', '素白']
-const OUTLINE = ['5.1 特征值与特征向量', '5.2 特征方程', '5.3 相似对角化', '5.4 实对称矩阵']
+/* 目录：一打开就停在正在读的那一节（5.1），放在面板中间，前后的章节各露出一截。 */
+const OUTLINE = [
+  ['2', '第2章 线性方程组', 13], ['21', '2.1 消元法', 13], ['22', '2.2 向量组的线性相关性', 21], ['23', '2.3 解的结构', 28],
+  ['3', '第3章 矩阵', 34], ['31', '3.1 矩阵的运算', 34], ['32', '3.2 逆矩阵', 41], ['33', '3.3 分块矩阵', 47],
+  ['4', '第4章 行列式', 52], ['41', '4.1 行列式的定义', 52], ['42', '4.2 行列式的性质', 61], ['43', '4.3 克拉默法则', 78],
+  ['5', '第5章 特征值与特征向量', 87], ['51', '5.1 特征值与特征向量', 87], ['52', '5.2 特征方程', 92], ['53', '5.3 相似对角化', 101], ['54', '5.4 实对称矩阵', 114],
+  ['6', '第6章 二次型', 121], ['61', '6.1 二次型及其标准形', 121], ['62', '6.2 正定二次型', 133],
+  ['7', '第7章 线性空间', 141], ['71', '7.1 基与维数', 141], ['72', '7.2 线性变换', 152],
+  ['8', '第8章 内积空间', 167], ['81', '8.1 正交基', 167],
+].map(([id, title, page]) => ({ id: id as string, title: title as string, page: page as number, depth: String(id).length - 1 }))
+/* 一行 28 高：把 5.1 的中线对准面板的中线。 */
+const outlineShift = `0 ${-(OUTLINE.findIndex(item => item.id === '51') * 28 + 14)}px`
 const FILES = [
   { id: 'new', title: '特征值专题讲义', meta: 'PDF · 24 页', kind: 'k1', hit: 0 },
   { id: 'algebra', title: '线性代数讲义', meta: 'PDF · 312 页', kind: 'k2', hit: 12 },
@@ -161,25 +192,37 @@ const files = computed(() => {
         <template v-if="scene.clock === 'ringing'"><AppIcon class="tw-bell" name="bell" :size="14" />到点了</template>
         <template v-else><svg v-if="scene.clock === 'running'" class="tw-ring-timer" width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="6" pathLength="1" stroke-dasharray=".82 1" /></svg><AppIcon v-else name="sun" :size="14" /><small>下午</small>4:44</template>
       </span>
-      <span class="tw-icons"><AppIcon name="star" :size="16" /><AppIcon class="tw-tr" name="translate" :size="16" /><AppIcon class="tw-aibtn" name="sparkle" :size="16" /></span>
+      <span class="tw-icons"><AppIcon name="star" :size="16" /><AppIcon class="tw-tr" name="translate" :size="16" /><span class="tw-aibtn" :class="{ on: scene.ai && scene.view === 'reader' }"><ClaudeBurst :size="15" />阅读助手</span><AppIcon name="collapse-up" :size="16" /><AppIcon name="fullscreen" :size="16" /><AppIcon name="settings" :size="16" /></span>
     </header>
+    <!-- 收起顶栏和侧栏后，屏幕左缘留一道细把手，指上去露出箭头。 -->
+    <Transition name="tw-handle"><span v-if="!scene.chrome" class="tw-handle" :class="{ hot: scene.hover === 'handle' }"><AppIcon name="chevron-right" :size="13" /></span></Transition>
     <Transition name="tw-pop"><div v-if="scene.clock === 'open'" class="tw-clock-panel">
       <div class="tw-wheel"><span><i>{{ pad(scene.minutes - 5) }}</i><b>{{ pad(scene.minutes) }}</b><i>{{ pad(scene.minutes + 5) }}</i></span><em>:</em><span><i>55</i><b>00</b><i>05</i></span></div>
       <p><span class="tw-start">开始</span><span>定闹钟</span></p>
     </div></Transition>
 
     <main v-show="scene.view === 'reader'" class="tw-reader" :class="{ wide: !scene.ai, split: scene.split, column: scene.column, hits: scene.find.length > 2, outlined }">
+      <!-- 阅读工具条：和真的一样一整条。目录、页码、缩放、框选、标记、放映、页面视图，右端是书内链接按钮和搜索框。 -->
       <div class="tw-bar">
-        <template v-if="scene.ink">
-          <span v-for="tool in INK" :key="tool.id" class="tw-tool" :class="[`tw-tool-${tool.id}`, { on: scene.ink === tool.id }]"><svg width="15" height="15" viewBox="0 0 24 24"><path :d="tool.d" /></svg></span>
-          <i class="tw-sep"></i><i class="tw-dot c1"></i><i class="tw-dot c2"></i><i class="tw-dot c3"></i>
-        </template>
-        <template v-else>
-          <AppIcon class="tw-ol" name="list" :size="15" /><i class="tw-sep"></i><span class="tw-percent" :class="{ fit: scene.fit }">−<b>{{ Math.round(scene.zoom * 100) }}%</b>+</span><i class="tw-sep"></i><span class="tw-cropbtn" :class="{ on: scene.crop }"><AppIcon name="crop" :size="15" /></span><AppIcon class="tw-inkbtn" name="edit" :size="15" />
-        </template>
+        <span class="tw-tb tw-ol" :class="{ on: scene.outline }"><AppIcon name="list" :size="15" /><em>目录</em></span>
+        <span class="tw-pagectl"><i>‹</i><b>{{ pageNo }}</b><small>/ {{ pageTotal }}</small><i>›</i></span>
+        <span class="tw-percent" :class="{ fit: scene.fit }"><i>−</i><b>{{ Math.round(scene.zoom * 100) }}%</b><i>＋</i></span>
+        <span class="tw-tb tw-cropbtn" :class="{ on: scene.crop }"><AppIcon name="crop" :size="15" /><em>{{ scene.crop ? '拖动框选' : '框选' }}</em></span>
+        <span class="tw-tb tw-inkbtn" :class="{ on: scene.ink }"><InkIcon name="markup" :size="15" /><em>标记</em></span>
+        <span class="tw-tb tw-present"><AppIcon name="present" :size="15" /></span>
+        <span class="tw-tb tw-pageview"><AppIcon name="doc" :size="15" /></span>
+        <span class="tw-tb tw-refbtn"><svg width="15" height="15" viewBox="0 0 24 24"><rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.2" /><rect x="5.6" y="10.6" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 10.4 13.3)" /><rect x="8.8" y="8" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 13.6 10.7)" /></svg></span>
+        <span class="tw-search" :class="{ typed: scene.find, focus: scene.finding }"><AppIcon name="search" :size="13" /><span class="tw-search-in">{{ scene.find || (scene.finding ? '' : '搜索本文…') }}<i v-if="scene.finding" class="tw-caret"></i></span><template v-if="scene.find.length > 2"><small>1 / 9</small><AppIcon class="up" name="down" :size="12" /><AppIcon name="down" :size="12" /><AppIcon name="close" :size="12" /></template></span>
       </div>
-      <Transition name="tw-slide"><div v-if="scene.outline" class="tw-outline"><h6>目录</h6><p v-for="(item, index) in OUTLINE" :key="item" :class="[`tw-ol-${index}`, { on: index === 0 }]">{{ item }}</p></div></Transition>
-      <Transition name="tw-pop"><div v-if="scene.finding" class="tw-find"><AppIcon name="search" :size="14" /><span>{{ scene.find }}<i class="tw-caret"></i></span><small v-if="scene.find.length > 2">1 / 9</small></div></Transition>
+      <!-- 标记时工具条不变，工具板浮在页面上方正中。 -->
+      <Transition name="tw-pop"><div v-if="scene.ink" class="tw-palette">
+        <span v-for="tool in INK" :key="tool.id" class="tw-tool" :class="[`tw-tool-${tool.id}`, { on: scene.ink === tool.id }]"><InkIcon :name="tool.id" :size="16" /><i v-if="tool.color" :style="{ background: tool.color }"></i></span>
+        <i class="tw-sep"></i>
+        <span v-for="color in INK_COLORS" :key="color.value" class="tw-swatch" :class="{ on: inkColor === color.value }"><i :style="{ background: color.value }"></i></span>
+        <i class="tw-sep"></i>
+        <span class="tw-tool"><InkIcon name="undo" :size="16" /></span><span class="tw-tool"><InkIcon name="clear" :size="16" /></span><span class="tw-tool"><InkIcon name="close" :size="16" /></span>
+      </div></Transition>
+      <Transition name="tw-slide"><div v-if="scene.outline" class="tw-outline"><h6>目录</h6><div class="tw-ol-list"><div :style="{ translate: outlineShift }"><p v-for="item in OUTLINE" :key="item.id" :class="[`tw-ol-${item.id}`, `depth-${item.depth}`, { on: item.id === '51' }]"><span>{{ item.title }}</span><small>{{ item.page }}</small></p></div></div></div></Transition>
       <Transition name="tw-slide"><div v-if="scene.column" class="tw-column">
         <header><b>翻译</b></header>
         <div class="tw-entry"><small>{{ TEXT.english }}</small><p>{{ TEXT.chinese }}</p></div>
@@ -274,7 +317,11 @@ const files = computed(() => {
             <div v-if="shelf && file.id === 'algebra'" class="tw-learnbar"><i><b :style="{ width: `${shelf.passed / shelf.total * 100}%` }"></b></i>学习 {{ shelf.passed }}/{{ shelf.total }}</div>
           </div>
         </TransitionGroup>
-        <Transition name="tw-pop"><div v-if="scene.fileMenu" class="tw-menu tw-file-menu"><span><AppIcon name="book" :size="13" />打开</span><span><AppIcon name="star" :size="13" />收藏</span><span class="tw-fm-sum" :class="{ hot: scene.fileHover === 'sum' }"><AppIcon name="doc" :size="13" />总结…</span><span class="tw-fm-rename" :class="{ hot: scene.fileHover === 'rename' }"><AppIcon name="edit" :size="13" />重命名<small>F2</small></span><span class="tw-fm-details" :class="{ hot: scene.fileHover === 'details' }"><AppIcon name="tag" :size="13" />详情与标签…</span><span class="tw-fm-reveal" :class="{ hot: scene.fileHover === 'reveal' }"><AppIcon name="folder" :size="13" />打开所在文件夹</span><span class="tw-fm-group line"><AppIcon name="folder" :size="13" />放进「线性代数」</span><span class="line danger"><AppIcon name="trash" :size="13" />从文档库移除</span></div></Transition>
+        <!-- 文档库卡片右键：和真的一样，分组、封面几项都在；封面默认是图标。 -->
+        <Transition name="tw-pop"><div v-if="scene.fileMenu" class="tw-menu tw-file-menu"><span><AppIcon name="book" :size="13" />打开</span><span><AppIcon name="star" :size="13" />{{ scene.starred ? '取消收藏' : '收藏' }}</span><span class="tw-fm-sum" :class="{ hot: scene.fileHover === 'sum' }"><AppIcon name="doc" :size="13" />总结…</span><span class="tw-fm-rename" :class="{ hot: scene.fileHover === 'rename' }"><AppIcon name="edit" :size="13" />重命名<small>F2</small></span><span class="tw-fm-details" :class="{ hot: scene.fileHover === 'details' }"><AppIcon name="tag" :size="13" />详情与标签…</span><span class="tw-fm-reveal" :class="{ hot: scene.fileHover === 'reveal' }"><AppIcon name="folder" :size="13" />打开所在文件夹</span>
+          <span class="tw-fm-group line" :class="{ off: scene.grouped }"><AppIcon name="folder" :size="13" />放进「线性代数」<small v-if="scene.grouped">当前</small></span><span><AppIcon name="folder" :size="13" />放进「论文」</span><span><AppIcon name="plus" :size="13" />新建分组…</span><span v-if="scene.grouped"><AppIcon name="close" :size="13" />移出分组</span>
+          <span class="line"><AppIcon name="doc" :size="13" />封面：首页预览</span><span><AppIcon name="image" :size="13" />封面：选择图片…</span><span class="off"><AppIcon name="file" :size="13" />封面：默认图标<small>当前</small></span>
+          <span class="line danger"><AppIcon name="trash" :size="13" />从文档库移除</span></div></Transition>
       </section>
     </Transition>
 
@@ -360,24 +407,36 @@ const files = computed(() => {
       <section v-if="scene.settings" class="tw-dialog" :class="{ peek: scene.preview }">
         <h3>设置</h3><span class="tw-dialog-close"><AppIcon name="close" :size="14" /></span>
         <nav><span :class="{ on: scene.settings === 'look' }"><AppIcon name="sun" :size="14" />外观</span><span><AppIcon name="book" :size="14" />阅读</span><span><AppIcon name="settings" :size="14" />快捷键</span><span :class="{ on: scene.settings === 'ai' }"><AppIcon name="sparkle" :size="14" />AI</span><span><AppIcon name="memory" :size="14" />记忆</span><span><AppIcon name="import" :size="14" />更新</span></nav>
-        <div v-if="scene.settings === 'ai'" class="tw-pane">
+        <!-- AI 页：先连服务（十家，一行一家，点开填 Key 或检查登录），再给每个功能选服务、模型、思考强度。内容比窗口高，往下滚。 -->
+        <div v-if="scene.settings === 'ai'" class="tw-pane tw-ai-pane"><div class="tw-pane-in" :style="{ translate: `0 ${-scene.aiScroll}px` }">
           <h5><i>1</i>连接服务</h5>
           <div class="tw-links">
-            <span class="tw-link tw-link-deepseek" :class="{ on: scene.key >= 20, open: scene.link }"><i></i>DeepSeek<small>{{ scene.key >= 20 ? '已填 API Key' : '未连接' }}</small></span>
-            <span v-for="name in SERVICES" :key="name" class="tw-link"><i></i>{{ name }}<small>未连接</small></span>
-            <span class="tw-link tw-link-codex" :class="{ on: scene.codex }"><i></i>Codex<small>{{ scene.codex ? '已登录' : '未检查' }}</small></span>
+            <div v-for="item in PROVIDERS" :key="item.id" class="tw-link" :class="[`tw-link-${item.id}`, { on: connected(item.id), open: item.id === 'deepseek' ? scene.link : item.id === 'codex' && scene.codexOpen }]">
+              <p class="tw-link-head"><i></i><b>{{ item.name }}</b><small>{{ linkState(item.id) }}</small></p>
+              <small v-if="item.id === 'antigravity'" class="tw-risk">Google 可能把这种用法判为违反 Antigravity 条款，并停用账号的 Antigravity。</small>
+              <template v-if="item.id === 'deepseek' && scene.link">
+                <p class="tw-field">API Key<span class="tw-key">{{ '•'.repeat(scene.key) }}<i v-if="scene.key < 20" class="tw-caret"></i><em v-if="!scene.key">加密保存在本机</em></span></p>
+                <p class="tw-field">API 地址<span><em>https://api.deepseek.com</em></span></p>
+              </template>
+              <p v-if="item.id === 'codex' && scene.codexOpen" class="tw-field"><span class="tw-codex-check">检查登录并读取模型</span></p>
+            </div>
           </div>
-          <div v-if="scene.link" class="tw-key"><small>API Key</small><span>{{ '•'.repeat(scene.key) }}<i v-if="scene.key < 20" class="tw-caret"></i></span></div>
-          <h5><i>2</i>每个功能用哪个模型</h5>
+          <p class="tw-check">在这台电脑记住阅读助手的 API Key<i></i></p>
+          <h5 class="tw-step-2"><i>2</i>每个功能用哪个模型</h5>
           <div class="tw-slots">
             <div v-for="slot in SLOTS" :key="slot.id" class="tw-slot" :class="`tw-slot-${slot.id}`">
-              <p><b>{{ slot.label }}</b><small>{{ slot.note }}</small></p>
-              <span class="tw-select" :class="{ set: scene.slots[slot.id] !== '未选择' }">{{ scene.slots[slot.id] }}<AppIcon name="down" :size="12" /></span>
-              <Transition name="tw-pop"><div v-if="scene.menu === slot.id" class="tw-menu tw-options"><span v-for="(model, index) in MODELS" :key="model" :class="[`tw-opt-${index}`, { dim: index > 1 }]">{{ model }}</span></div></Transition>
+              <p class="tw-slot-name"><b>{{ slot.label }}</b><small>{{ slot.note }}</small></p>
+              <label>服务<span class="tw-select tw-sel-provider" :class="{ open: menuOf(slot.id, 'provider') }">{{ providerLabel(scene.slots[slot.id].provider) }}<AppIcon name="down" :size="12" /></span>
+                <Transition name="tw-pop"><div v-if="menuOf(slot.id, 'provider')" class="tw-menu tw-options"><span v-for="item in PROVIDERS" :key="item.id" :class="[`tw-opt-${item.id}`, { on: item.id === scene.slots[slot.id].provider }]">{{ providerLabel(item.id) }}</span></div></Transition></label>
+              <label>模型<span class="tw-select tw-sel-model" :class="{ open: menuOf(slot.id, 'model') }">{{ scene.slots[slot.id].model }}<AppIcon name="down" :size="12" /></span>
+                <Transition name="tw-pop"><div v-if="menuOf(slot.id, 'model')" class="tw-menu tw-options tw-models"><span v-for="model in DS_MODELS" :key="model.id" :class="[`tw-opt-${model.id}`, { on: model.id === scene.slots[slot.id].model }]"><b>{{ model.name }}</b><small>{{ model.id }}</small></span></div></Transition></label>
+              <label>思考强度<span class="tw-select">{{ slot.id === 'assistant' ? '模型默认' : '不思考' }}<AppIcon name="down" :size="12" /></span></label>
             </div>
-            <div class="tw-slot"><p><b>可视化讲解</b><small>快速解释里的 Intelligent UI</small></p><span class="tw-select set">跟阅读助手一样<AppIcon name="down" :size="12" /></span></div>
+            <div v-for="slot in FOLLOWS" :key="slot.id" class="tw-slot"><p class="tw-slot-name"><b>{{ slot.label }}</b><small>{{ slot.note }}</small></p><label>服务<span class="tw-select">跟阅读助手一样<AppIcon name="down" :size="12" /></span></label></div>
+            <!-- 引用识别没选过服务时，应用按阅读助手的服务补上（只用 API Key 的服务）。 -->
+            <div class="tw-slot"><p class="tw-slot-name"><b>引用识别</b><small>书内链接菜单里的 AI 识别</small></p><label>服务<span class="tw-select">{{ providerLabel(scene.slots.assistant.provider) }}<AppIcon name="down" :size="12" /></span></label><label>同时请求<span class="tw-select">4<AppIcon name="down" :size="12" /></span></label></div>
           </div>
-        </div>
+        </div></div>
         <div v-else class="tw-pane">
           <h5>界面风格</h5>
           <div class="tw-styles"><span v-for="item in STYLES" :key="item.id" class="tw-style" :class="[`tw-style-${item.id}`, { on: look === item.id }]"><i :class="item.id"><b></b><b></b></i>{{ item.label }}</span></div>
@@ -412,10 +471,15 @@ const files = computed(() => {
       <span v-for="(label, index) in QUICK" :key="label" class="tw-bubble" :class="`tw-bubble-${index}`" :style="{ animationDelay: `${90 + index * 55}ms` }">{{ label }}<kbd>{{ index + 1 }}</kbd></span>
       <span class="tw-quick-foot"><span class="tw-quick-own"><AppIcon name="sparkle" :size="12" />自己提问</span><kbd>Esc</kbd></span>
     </div></Transition>
-    <Transition name="tw-pop"><div v-if="scene.ctx" class="tw-menu tw-ctx" :style="{ left: `${scene.ctx.x + 4}px`, top: `${scene.ctx.y + 4}px` }">
-      <span><AppIcon name="split" :size="13" />并排阅读…</span><span><AppIcon name="fullscreen" :size="13" />进入全屏</span>
+    <!-- 阅读区右键菜单：和真的一样，助手开着时没有「打开阅读助手」。 -->
+    <Transition name="tw-pop"><div v-if="scene.ctx" ref="ctxEl" class="tw-menu tw-ctx" :style="{ left: `${scene.ctx.x + 4}px`, top: `${ctxTop}px` }">
+      <span><AppIcon name="star" :size="13" />在这里加书签<small>Alt + B</small></span>
+      <span v-if="!scene.ai"><AppIcon name="sparkle" :size="13" />打开阅读助手<small>Ctrl + Shift + 7</small></span>
+      <span><AppIcon name="doc" :size="13" />总结这份文档…</span>
+      <span><AppIcon name="split" :size="13" />并排阅读…<small>Ctrl + \</small></span>
+      <span class="line"><AppIcon name="fullscreen" :size="13" />进入全屏<small>F11</small></span>
       <span class="tw-ctx-right line"><AppIcon name="crop" :size="13" />{{ scene.rightOn ? '关闭' : '开启' }}右键拖动截图</span><span class="tw-ctx-quick"><AppIcon name="sparkle" :size="13" />{{ scene.quickOff ? '开启' : '关闭' }}框选快捷提问</span>
-      <span class="line"><AppIcon name="settings" :size="13" />设置</span>
+      <span class="line"><AppIcon name="settings" :size="13" />设置<small>Ctrl + ,</small></span>
     </div></Transition>
     </div>
     <Transition name="tw-fade"><section v-if="scene.manager" class="tw-cm">
@@ -527,7 +591,18 @@ const files = computed(() => {
 @keyframes tw-ring{25%{rotate:16deg}75%{rotate:-16deg}}
 .tw-ring-timer circle{fill:none;stroke:color-mix(in srgb,var(--ink) 16%,transparent);stroke-width:2}
 .tw-ring-timer circle+circle{stroke:var(--accent);stroke-linecap:round;rotate:-90deg;transform-origin:50% 50%}
-.tw-icons{display:flex;gap:14px;margin-left:12px;color:var(--secondary)}
+.tw-icons{display:flex;align-items:center;gap:14px;margin-left:12px;color:var(--secondary)}
+/* 顶栏的「阅读助手」是带字的按钮，助手开着时有底色。 */
+.tw-aibtn{display:flex;align-items:center;gap:6px;height:28px;margin:0 -2px;padding:0 10px;border-radius:9px;color:var(--ink);font-size:12px;font-weight:600;transition:background-color .25s}
+.tw-aibtn.on{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+/* 收起顶栏和侧栏后左缘的把手：平时一道发丝线，指上去变宽、露出箭头。 */
+.tw-handle{position:absolute;left:0;top:12px;z-index:6;display:grid;place-items:center;width:20px;height:48px;border-radius:0 9px 9px 0;color:transparent;transition:width .2s var(--ease-out),background-color .2s,color .2s}
+.tw-handle::before{content:'';position:absolute;left:8px;top:12px;bottom:12px;width:2px;border-radius:1px;background:color-mix(in srgb,var(--ink) 30%,transparent);transition:opacity .2s}
+.tw-handle.hot{width:24px;background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--ink)}
+.tw-handle.hot::before{opacity:0}
+.tw-handle-enter-active{transition:opacity .3s .25s}
+.tw-handle-leave-active{transition:opacity .15s}
+.tw-handle-enter-from,.tw-handle-leave-to{opacity:0}
 .tw-clock-panel{position:absolute;right:112px;top:68px;z-index:6;width:190px;padding:14px 16px 12px;border:1px solid var(--glass-outline);border-radius:18px;background:var(--popup-glass,var(--surface));box-shadow:0 22px 50px -20px rgb(0 0 0 / .45)}
 .tw-wheel{display:flex;align-items:center;justify-content:center;gap:10px;font-variant-numeric:tabular-nums}
 .tw-wheel span{display:grid;justify-items:center;gap:2px}
@@ -541,24 +616,56 @@ const files = computed(() => {
 /* ---- 阅读区 ---- */
 .tw-reader{position:absolute;left:224px;right:330px;top:72px;bottom:0;overflow:hidden;transition:right .45s var(--ease-out),left .5s var(--ease-out),top .5s var(--ease-out)}
 .tw-reader.wide{right:14px}
-.tw-bar{position:absolute;left:50%;top:4px;z-index:4;display:flex;align-items:center;gap:12px;height:34px;padding:0 14px;border:1px solid var(--glass-outline);border-radius:999px;background:var(--surface);color:var(--secondary);translate:-50% 0;box-shadow:0 8px 22px -14px rgb(0 0 0 / .4)}
-.tw-sep{width:1px;height:14px;background:var(--line-soft)}
-.tw-percent{display:flex;align-items:center;gap:8px;font-size:12px;font-variant-numeric:tabular-nums}
-.tw-percent b{min-width:36px;padding:2px 4px;border-radius:6px;font-weight:600;text-align:center;color:var(--ink);transition:background-color .2s,color .2s}
+/* 阅读工具条：和真的一样一整条，按钮带字；窄到放不下时（大纲开在助手栏左边）只留图标，搜索框换到第二行。 */
+.tw-bar{position:absolute;left:8px;right:8px;top:4px;z-index:4;display:flex;align-items:center;gap:2px;min-height:40px;padding:5px 6px;border:1px solid var(--glass-outline);border-radius:calc(var(--tw-radius) - 6px);background:var(--surface);color:var(--secondary);box-shadow:0 8px 22px -14px rgb(0 0 0 / .4);font-size:12px}
+.tw-tb{display:flex;flex:none;align-items:center;gap:5px;height:28px;padding:0 7px;border-radius:8px;white-space:nowrap;transition:background-color .2s,color .2s}
+.tw-tb em{color:var(--ink);font-style:normal;font-weight:600}
+.tw-tb.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.tw-tb.on em{color:var(--accent)}
+.tw-tb svg{flex:none}
+.tw-pagectl{display:flex;flex:none;align-items:center;gap:5px;padding:0 4px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tw-pagectl i{padding:0 4px;font-size:15px;font-style:normal;line-height:1}
+.tw-pagectl b{min-width:36px;height:24px;padding:0 6px;border-radius:7px;background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink);font-weight:600;line-height:24px;text-align:center}
+.tw-pagectl small{font-size:11px}
+.tw-percent{display:flex;flex:none;align-items:center;gap:2px;height:28px;padding:0 2px;border-radius:8px;background:color-mix(in srgb,var(--ink) 5%,transparent);font-size:12px;font-variant-numeric:tabular-nums}
+.tw-percent i{padding:0 7px;font-style:normal}
+.tw-percent b{min-width:40px;padding:2px 4px;border-radius:6px;font-weight:600;text-align:center;color:var(--ink);transition:background-color .2s,color .2s}
 .tw-percent.fit b{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
-.tw-tool{display:grid;place-items:center;width:28px;height:26px;border-radius:8px;transition:background-color .2s,color .2s}
-.tw-tool svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-.tw-tool.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
-.tw-dot{width:12px;height:12px;border-radius:50%}
-.tw-dot.c1{background:#f2c94c;box-shadow:0 0 0 2px var(--surface),0 0 0 3px #f2c94c}.tw-dot.c2{background:#e2574c}.tw-dot.c3{background:#3b6fe0}
-.tw-outline{position:absolute;left:10px;top:46px;z-index:5;width:210px;padding:12px;border:1px solid var(--glass-outline);border-radius:14px;background:var(--popup-glass,var(--surface));box-shadow:0 22px 50px -22px rgb(0 0 0 / .45)}
-.tw-outline h6{margin:0 8px 6px;color:var(--muted);font-size:11px;letter-spacing:.08em}
-.tw-outline p{padding:6px 8px;border-radius:8px;color:var(--secondary);font-size:12.5px}
-.tw-outline p.on{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink)}
-.tw-find{position:absolute;right:18px;top:46px;z-index:5;display:flex;align-items:center;gap:8px;width:230px;height:36px;padding:0 12px;border:1px solid var(--glass-outline);border-radius:999px;background:var(--popup-glass,var(--surface));color:var(--muted);box-shadow:0 18px 40px -20px rgb(0 0 0 / .45)}
-.tw-find span{flex:1;color:var(--ink)}
-.tw-find small{font-variant-numeric:tabular-nums}
-.tw-column{position:absolute;left:10px;top:46px;bottom:14px;z-index:3;width:290px;padding:14px;border:1px solid var(--glass-outline);border-radius:var(--tw-radius);background:var(--surface)}
+.tw-refbtn{margin-left:auto}
+.tw-refbtn svg{fill:none;stroke:currentColor;stroke-width:1.65}
+.tw-search{display:flex;align-items:center;gap:6px;flex:0 1 200px;min-width:96px;height:28px;padding:0 6px 0 10px;border-radius:999px;color:var(--muted);transition:background-color .2s,box-shadow .2s}
+.tw-search>svg:first-child{flex:none;opacity:.6}
+.tw-search.focus{background:color-mix(in srgb,var(--ink) 5%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent)}
+.tw-search-in{flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+.tw-search.typed .tw-search-in{color:var(--ink)}
+.tw-search small{flex:none;font-size:10.5px;font-variant-numeric:tabular-nums}
+.tw-search small~svg{flex:none;opacity:.7}
+.tw-search .up{rotate:180deg}
+.tw-reader.outlined .tw-bar{flex-wrap:wrap;row-gap:4px}
+.tw-reader.outlined .tw-tb em{display:none}
+.tw-reader.outlined .tw-search{flex:1 1 100%;margin-left:0}
+.tw-sep{width:1px;height:20px;margin:0 3px;background:var(--line-soft)}
+/* 标记的浮动工具板，照应用里的 InkPalette。 */
+.tw-palette{position:absolute;left:50%;top:54px;z-index:5;display:flex;align-items:center;gap:2px;padding:5px;border:1px solid var(--glass-outline);border-radius:16px;background:var(--popup-glass,var(--surface));box-shadow:0 14px 34px -14px rgb(0 0 0 / .32);color:var(--ink);translate:-50% 0}
+.tw-tool{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:11px;transition:background-color .2s,box-shadow .2s}
+.tw-tool:has(i) svg{margin-bottom:3px}
+.tw-tool i{position:absolute;left:50%;bottom:4px;width:12px;height:3px;border-radius:2px;translate:-50% 0;box-shadow:inset 0 0 0 .5px rgb(0 0 0 / .18)}
+.tw-tool.on{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 38%,transparent)}
+.tw-swatch{display:grid;place-items:center;width:26px;height:32px}
+.tw-swatch i{width:15px;height:15px;border-radius:50%;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .16),0 1px 2px rgb(0 0 0 / .12);transition:scale .2s}
+.tw-swatch.on i{scale:1.12;box-shadow:0 0 0 2px var(--popup-glass,var(--surface)),0 0 0 3.5px var(--accent)}
+/* 目录：浮在阅读区左边，从工具条下面到底；正在读的那一节放在中间，左边一道强调色。 */
+.tw-outline{position:absolute;left:8px;top:54px;bottom:8px;z-index:5;display:flex;flex-direction:column;width:248px;border:1px solid var(--glass-outline);border-radius:calc(var(--tw-radius) - 6px);background:var(--popup-glass,var(--surface));box-shadow:0 22px 50px -22px rgb(0 0 0 / .45)}
+.tw-outline h6{padding:12px 16px 6px;color:var(--ink);font-size:12px;font-weight:700}
+.tw-ol-list{position:relative;flex:1;overflow:hidden;margin:0 8px 8px}
+.tw-ol-list>div{position:absolute;left:0;right:0;top:50%}
+.tw-outline p{display:flex;align-items:baseline;gap:8px;height:28px;padding:0 10px;border-radius:7px;color:var(--secondary);font-size:12.5px;line-height:28px}
+.tw-outline p.depth-1{padding-left:24px}
+.tw-outline p.depth-0{color:var(--ink);font-weight:600}
+.tw-outline p span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tw-outline p small{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.tw-outline p.on{background:color-mix(in srgb,var(--ink) 8%,transparent);box-shadow:inset 2px 0 0 var(--accent);color:var(--ink)}
+.tw-column{position:absolute;left:10px;top:54px;bottom:14px;z-index:3;width:290px;padding:14px;border:1px solid var(--glass-outline);border-radius:var(--tw-radius);background:var(--surface)}
 .tw-column header{display:flex;align-items:center;margin-bottom:12px}
 /* 划词翻译的开关和真的一样在翻译栏底部。 */
 .tw-column footer{position:absolute;left:14px;right:14px;bottom:12px;display:flex;padding-top:10px;border-top:1px solid var(--line-soft)}
@@ -569,7 +676,8 @@ const files = computed(() => {
 .tw-entry{padding:10px 0;border-top:1px solid var(--line-soft)}
 .tw-entry small{display:block;margin-bottom:6px;color:var(--muted);font-size:11.5px;line-height:1.5}
 .tw-entry p{font-size:13px;line-height:1.65}
-.tw-pages{display:flex;justify-content:center;align-items:flex-start;gap:22px;padding-top:52px;transform-origin:50% 0;transition:padding-left .45s var(--ease-out)}
+.tw-pages{display:flex;justify-content:center;align-items:flex-start;gap:22px;padding-top:58px;transform-origin:50% 0;transition:padding-left .45s var(--ease-out),padding-top .3s var(--ease-out)}
+.tw-reader.outlined .tw-pages{padding-top:88px}
 .tw-reader.column .tw-pages{padding-left:300px}
 /* 并排阅读：第二份从第一份身后滑出来，第一份跟着让到左边；两份一起缩小由脚本推页面的缩放。 */
 .tw-reader.split .tw-page.paper{z-index:-1;animation:tw-split .45s var(--ease-out) both}
@@ -609,7 +717,7 @@ const files = computed(() => {
 .tw-ribbon-leave-active{position:absolute;left:0;top:0;transition:opacity .15s}
 .tw-ribbon-enter-from{translate:-30px 0;opacity:0}
 .tw-ribbon-leave-to{opacity:0}
-.tw-rail{position:absolute;right:6px;top:56px;bottom:20px;z-index:2;width:16px;border-right:1px solid color-mix(in srgb,var(--ink) 20%,transparent)}
+.tw-rail{position:absolute;right:6px;top:58px;bottom:20px;z-index:2;width:16px;border-right:1px solid color-mix(in srgb,var(--ink) 20%,transparent)}
 .tw-line{position:absolute;right:0;width:11px;height:1.5px;border-radius:1px}
 .tw-line::before{content:'';position:absolute;left:-2px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:inherit}
 .tw-railmark-enter-active{transition:translate .4s var(--ease-spring),opacity .2s}
@@ -673,10 +781,11 @@ const files = computed(() => {
 .tw-menu{position:absolute;z-index:8;display:grid;gap:1px;min-width:150px;padding:5px;border:1px solid var(--glass-outline);border-radius:12px;background:var(--popup-glass,var(--surface));box-shadow:0 22px 50px -20px rgb(0 0 0 / .5),0 2px 6px rgb(0 0 0 / .08);color:var(--ink);font:12.5px/1.3 var(--font-ui,system-ui);text-align:left;white-space:nowrap}
 .tw-world.forced .tw-menu{font-family:inherit}
 /* 液态玻璃下弹出层是半透明的，和真的一样垫一层模糊，书页上的字才不会透上来；别的风格 --popup-blur 是 0。 */
-.tw-card,.tw-trans,.tw-menu,.tw-dialog,.tw-clock-panel,.tw-outline,.tw-find,.tw-btw,.tw-picker,.tw-toast{-webkit-backdrop-filter:blur(var(--popup-blur,0px));backdrop-filter:blur(var(--popup-blur,0px))}
+.tw-card,.tw-trans,.tw-menu,.tw-dialog,.tw-clock-panel,.tw-outline,.tw-palette,.tw-btw,.tw-picker,.tw-toast{-webkit-backdrop-filter:blur(var(--popup-blur,0px));backdrop-filter:blur(var(--popup-blur,0px))}
 .tw-menu span{display:flex;align-items:center;gap:8px;height:28px;padding:0 9px;border-radius:7px}
 .tw-menu span.dim{color:var(--muted);opacity:.6}
-.tw-menu span.line{margin-top:3px;border-top:1px solid var(--line-soft);border-radius:0 0 7px 7px;color:var(--secondary)}
+.tw-menu span.line{margin-top:3px;border-top:1px solid var(--line-soft);border-radius:0 0 7px 7px}
+.tw-menu span.off{color:var(--muted)}
 .tw-menu b{color:var(--accent);font-weight:600}
 .tw-menu .tw-art{flex:none;width:36px;height:15px;border-radius:2px;box-shadow:0 0 0 1px rgb(0 0 0 / .18)}
 .tw-menu small{margin-left:auto;padding-left:14px;color:var(--muted);font-size:11px}
@@ -856,7 +965,7 @@ const files = computed(() => {
 .tw-mem b.on{color:var(--ink)}
 .tw-mem b.on::after{scale:1 1}
 .tw-world[data-look='sketch'] :is(.tw-sum,.tw-sumreq,.tw-draft,.tw-draft-ask){border-width:1.5px}
-.tw-options{left:14px;right:14px;top:calc(100% - 8px)}
+.tw-options{left:0;right:0;top:calc(100% + 3px);z-index:9;color:var(--ink);font-size:12px}
 .tw-quote{left:26px;top:150px}
 .tw-cmds{left:0;right:0;bottom:52px}
 .tw-cmds span{height:32px}
@@ -975,23 +1084,42 @@ const files = computed(() => {
 .tw-pane{padding:4px 24px 20px 18px}
 .tw-pane h5{display:flex;align-items:center;gap:8px;margin:8px 0 10px;font-size:13px;font-weight:650}
 .tw-pane h5 i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:11px}
-.tw-links{display:flex;flex-wrap:wrap;gap:8px}
-.tw-link{display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border:1px solid var(--line-soft);border-radius:999px;font-size:12.5px;transition:border-color .25s,background-color .25s}
-.tw-link i{width:7px;height:7px;border-radius:50%;background:color-mix(in srgb,var(--ink) 22%,transparent);transition:background-color .25s,box-shadow .25s}
-.tw-link small{color:var(--muted);font-size:11px}
-.tw-link.open{border-color:color-mix(in srgb,var(--ink) 40%,transparent)}
-.tw-link.on{border-color:color-mix(in srgb,#2e9d62 55%,transparent);background:color-mix(in srgb,#2e9d62 8%,transparent)}
-.tw-link.on i{background:#2e9d62;box-shadow:0 0 0 3px color-mix(in srgb,#2e9d62 22%,transparent)}
-.tw-key{display:flex;align-items:center;gap:12px;height:36px;margin-top:10px;padding:0 14px;border:1px solid var(--line-soft);border-radius:10px;animation:tw-page .3s var(--ease-out)}
-.tw-key small{color:var(--muted);font-size:11.5px}
-.tw-key span{letter-spacing:.14em}
+/* AI 页：内容比窗口高，里面一层往上平移就是往下滚。 */
+.tw-ai-pane{position:relative;overflow:hidden;padding:0}
+.tw-pane-in{padding:4px 24px 20px 18px;transition:translate 0s}
+/* 服务：一个框里一行一家，左边状态点、右边状态字；点开的那一行在下面多出输入框或按钮。 */
+.tw-links{display:grid;border:1px solid var(--line-soft);border-radius:10px;overflow:hidden}
+.tw-link{display:grid;padding:0 12px;font-size:12px;transition:background-color .25s}
+.tw-link+.tw-link{border-top:1px solid var(--line-soft)}
+.tw-link-head{display:flex;align-items:center;gap:8px;height:27px}
+.tw-link-head>i{width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--ink) 22%,transparent);transition:background-color .25s,box-shadow .25s}
+.tw-link-head>b{font-weight:500}
+.tw-link-head>small{margin-left:auto;color:var(--muted);font-size:11px}
+.tw-link .tw-risk{margin:-5px 0 6px 14px;color:var(--muted);font-size:10.5px}
+.tw-link.open{background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.tw-link.on .tw-link-head>i{background:#2e9d62;box-shadow:0 0 0 3px color-mix(in srgb,#2e9d62 22%,transparent)}
+.tw-link.on .tw-link-head>small{color:#2e9d62}
+.tw-field{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px;margin:0 0 7px 14px;color:var(--secondary);font-size:11.5px;animation:tw-page .3s var(--ease-out)}
+.tw-field>span{display:flex;align-items:center;height:28px;padding:0 10px;border:1px solid var(--line-soft);border-radius:8px;background:var(--surface);color:var(--ink)}
+.tw-field em{color:var(--muted);font-style:normal}
+.tw-key{letter-spacing:.14em}
+.tw-field .tw-codex-check{grid-column:1 / -1;justify-self:start;padding:0 14px;border-color:color-mix(in srgb,var(--ink) 26%,transparent);font-weight:600}
+.tw-check{display:flex;align-items:center;justify-content:space-between;margin:10px 2px 0;color:var(--secondary);font-size:12px}
+.tw-check i{position:relative;width:28px;height:16px;border-radius:8px;background:color-mix(in srgb,var(--ink) 18%,transparent)}
+.tw-check i::after{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
 .tw-pane h5:nth-of-type(2){margin-top:18px}
+/* 功能：两列卡片，每格「服务 / 模型 / 思考强度」三个下拉，字在上面。 */
 .tw-slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.tw-slot{position:relative;padding:11px 14px 12px;border:1px solid var(--line-soft);border-radius:12px}
-.tw-slot p{display:grid;margin-bottom:8px}
-.tw-slot b{font-size:13px}.tw-slot small{color:var(--muted);font-size:11px}
-.tw-select{display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 10px;border:1px solid var(--line-soft);border-radius:8px;color:var(--muted);font-size:12.5px;transition:color .2s,border-color .2s}
-.tw-select.set{color:var(--ink);border-color:color-mix(in srgb,var(--ink) 26%,transparent)}
+.tw-slot{position:relative;display:grid;gap:6px;align-content:start;padding:10px 12px 12px;border:1px solid var(--line-soft);border-radius:12px}
+.tw-slot-name{display:flex;align-items:baseline;gap:8px;margin-bottom:2px}
+.tw-slot b{flex:none;font-size:12.5px}.tw-slot small{overflow:hidden;color:var(--muted);font-size:10.5px;white-space:nowrap;text-overflow:ellipsis}
+.tw-slot label{position:relative;display:grid;gap:3px;color:var(--muted);font-size:10.5px}
+.tw-select{display:flex;align-items:center;justify-content:space-between;height:27px;padding:0 10px;border:1px solid var(--line-soft);border-radius:8px;background:var(--surface);color:var(--ink);font-size:12px;transition:color .2s,border-color .2s}
+.tw-select.open{border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
+.tw-options span.on{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.tw-models span{height:auto;flex-direction:column;align-items:flex-start;gap:0;padding:5px 9px}
+.tw-models b{color:var(--ink);font-weight:600}
+.tw-models small{margin-left:0;padding-left:0}
 .tw-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .tw-style{display:grid;gap:8px;padding:8px 8px 10px;border:1px solid var(--line-soft);border-radius:12px;font-size:12px;text-align:center;transition:border-color .25s,box-shadow .25s}
 .tw-style.on{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
@@ -1051,8 +1179,6 @@ const files = computed(() => {
 .tw-mark.tw-fade-enter-active{overflow:hidden;transition:height .3s var(--ease-out),opacity .3s var(--ease-out),translate .36s var(--ease-out)}
 .tw-mark.tw-fade-enter-from{height:0}
 /* 截图一课：拖出来的框、快捷提问的气泡、输入框里的小图。 */
-.tw-cropbtn{display:grid;place-items:center;width:28px;height:26px;margin:0 -6px;border-radius:8px;transition:background-color .2s,color .2s}
-.tw-cropbtn.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
 .tw-frame{position:absolute;z-index:9;box-sizing:border-box;border:1.5px dashed var(--accent);border-radius:4px;background:color-mix(in srgb,var(--accent) 9%,transparent);transition:box-shadow .35s var(--ease-out),border-radius .3s,background-color .3s}
 .tw-frame.set{border:1.5px solid rgb(255 255 255 / .92);border-radius:7px;background:none;box-shadow:0 0 0 1px rgb(0 0 0 / .22),0 0 24px 2px color-mix(in srgb,var(--accent) 45%,transparent)}
 .tw-dim{position:absolute;inset:0;z-index:9;background:rgb(12 16 26 / .3)}

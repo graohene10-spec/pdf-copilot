@@ -6,6 +6,7 @@ import { CHAPTER_PLAN, loadProgress, saveProgress, type ChapterPlan, type TourPr
 /* 示意界面的状态：脚本只改这里，画面跟着变。 */
 export type Look = 'glass' | 'crystal' | 'warm' | 'sketch'
 export type SlotId = 'assistant' | 'translation' | 'explain'
+export type SlotPick = { provider: string; model: string }
 export type Scene = {
   /** board 是学习进度页（大纲与进度一课）。 */
   view: 'reader' | 'library' | 'board'
@@ -35,11 +36,14 @@ export type Scene = {
   visual: boolean
   lambda: number
   settings: '' | 'ai' | 'look'
+  /** 设置 → AI：DeepSeek 那一行展开了、Key 填了几个字、Codex 那一行展开了、检查过登录；三个功能各选了哪个服务和模型、开着哪个下拉；页面往下滚了多少。 */
   link: boolean
   key: number
+  codexOpen: boolean
   codex: boolean
-  slots: Record<SlotId, string>
-  menu: '' | SlotId
+  slots: Record<SlotId, SlotPick>
+  menu: '' | `${SlotId}.${'provider' | 'model'}`
+  aiScroll: number
   draft: string
   asked: boolean
   answer: number
@@ -142,6 +146,8 @@ export type Scene = {
   fileName: string
   /** 窗口底部的提示。 */
   toast: string
+  /** 鼠标指着、要显出悬停样子的那一处（比如收起后左缘的把手）。 */
+  hover: string
   /** 大纲与进度一课：大纲栏、学习进度页、文库书卡上的进度条；别的课里是 null。 */
   plan: PlanScene | null
   /** 学习一课：设定表、摸底和带读的对话、助手栏左边的大纲。 */
@@ -151,14 +157,16 @@ export type Scene = {
 export const freshScene = (): Scene => ({
   view: 'reader', look: '', dark: false, picker: false, picture: false, preview: false, chrome: true, ai: true, doc: 'algebra', split: false, scroll: 0, zoom: 1, fit: false, selected: 0,
   card: 'none', cardAt: { x: 0, y: 0 }, running: false, words: 0, drawn: false, visual: false, lambda: 2.5,
-  settings: '', link: false, key: 0, codex: false, slots: { assistant: '未选择', translation: '未选择', explain: '未选择' }, menu: '',
+  // 新装好时三个功能都默认是 DeepSeek 的 deepseek-flash（和真的一样），只是还没连上。
+  settings: '', link: false, key: 0, codexOpen: false, codex: false, menu: '', aiScroll: 0,
+  slots: { assistant: { provider: 'deepseek', model: 'deepseek-flash' }, translation: { provider: 'deepseek', model: 'deepseek-flash' }, explain: { provider: 'deepseek', model: 'deepseek-flash' } },
   draft: '', asked: false, answer: 0, quote: false, quotePop: false, side: false, sideAsk: '', sideAnswer: 0, branch: false, commands: false, ctxFill: null, compacting: false, btw: false, btwAnswer: 0,
   pop: false, column: false, auto: false, ink: '', hl: 0, pen: 0, ul: 0, mark: false, art: 0, markMenu: false,
   files: 6, ghost: null, query: '', fileMenu: false, grouped: false, starred: false, outline: false, finding: false, find: '', clock: 'idle', minutes: 5, follow: 'page', hold: 0, desk: 0,
   crop: false, frame: null, quick: false, ctx: null, rightOn: false, quickOff: false, shots: 0, kept: 0, shotSent: false, shotAnswer: 0, asking: false, cardDraft: '', cardAsk: false, cardAnswer: 0,
   ribbonAt: null, ribbonLift: false, manager: false, cmPeek: false, cmDrag: null, cmSlot: false, cmMoved: false, cmFlash: '', cmQuery: '',
   memDrag: null, memShift: 0, memSwap: false, memStill: false, memAsk: '', memBusy: false, memNote: '', memMerged: false, talk: '', histOpen: false, histQuery: '',
-  mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', renaming: null, fileName: '', toast: '',
+  mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', renaming: null, fileName: '', toast: '', hover: '',
   plan: null,
   learn: freshLearn(),
 })
@@ -215,8 +223,13 @@ export const PICTURE = '湖边日落.jpg'
 /* 总结第一次存进文库时，助手照内容起的名字。 */
 export const SUM_NAME = '线代讲义 5.1–5.2 特征值'
 export const sumLength = SUM.blocks.reduce((total, block) => total + block[1].length, 0)
-/* 后两个所属的服务在这一课里没有连接，菜单里是灰的。 */
-export const MODELS = ['DeepSeek Flash', 'DeepSeek V4 Pro', 'GPT-5.4（未连接）', 'Opus 5.5（未连接）']
+/* 设置 → AI 的服务，和应用里的名单、次序一样；DeepSeek 的两个模型。 */
+export const PROVIDERS = [
+  { id: 'deepseek', name: 'DeepSeek' }, { id: 'openai', name: 'OpenAI API' }, { id: 'anthropic', name: 'Claude（Anthropic）' }, { id: 'gemini', name: 'Gemini（Google）' },
+  { id: 'kimi', name: 'Kimi（月之暗面）' }, { id: 'glm', name: '智谱 GLM' }, { id: 'qwen', name: '通义千问' }, { id: 'custom', name: '自定义接口' },
+  { id: 'codex', name: 'Codex 本机登录' }, { id: 'antigravity', name: 'Antigravity 本机登录' },
+]
+export const DS_MODELS = [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }, { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro' }]
 export const replyLength = TEXT.reply.join('').length
 
 export type Caption = { text: string; keys?: string[]; mouse?: boolean | 'left' | 'right'; top?: boolean }
@@ -248,20 +261,21 @@ async function click(stage: Stage, target: string, at?: [number, number]) {
 }
 
 const setup: Play = async (stage, scene, say) => {
-  const pick = async (slot: SlotId, option: number) => {
-    await click(stage, `.tw-slot-${slot} .tw-select`)
-    scene.menu = slot
-    await stage.wait(200)
-    await click(stage, `.tw-opt-${option}`)
-    scene.slots[slot] = MODELS[option]; scene.menu = ''
+  // 点开一格的「服务」或「模型」下拉，点其中一项。
+  const pick = async (slot: SlotId, field: 'provider' | 'model', option: string) => {
+    await click(stage, `.tw-slot-${slot} .tw-sel-${field}`)
+    scene.menu = `${slot}.${field}`
     await stage.wait(260)
+    await click(stage, `.tw-opt-${option}`)
+    scene.slots[slot][field] = option; scene.menu = ''
+    await stage.wait(280)
   }
   say('在设置的 AI 页连接服务')
   stage.place({ x: 560, y: 790 })
   await click(stage, '.tw-set')
   scene.settings = 'ai'
   await stage.wait(320)
-  stage.look('.tw-links', 1.6)
+  stage.look('.tw-links', 1.45, [.5, .4])
   await click(stage, '.tw-link-deepseek')
   scene.link = true
   await stage.wait(240)
@@ -271,18 +285,27 @@ const setup: Play = async (stage, scene, say) => {
   await stage.tween(620, k => { scene.key = Math.round(k * 20) }, true)
   await stage.wait(220)
   await click(stage, '.tw-link-codex')
+  scene.codexOpen = true
+  await stage.wait(300)
+  await click(stage, '.tw-codex-check')
   scene.codex = true
-  await stage.wait(520)
+  await stage.wait(600)
 
+  // 设置页往下滚到「每个功能用哪个模型」。
   say('翻译和快速解释：选服务和响应快的模型')
-  stage.look('.tw-slots', 1.55)
-  await stage.wait(200)
-  await pick('translation', 0)
-  await pick('explain', 0)
+  const pane = stage.box('.tw-pane'), step = stage.box('.tw-step-2')
+  const to = step.y - pane.y - 6
+  await stage.tween(600, k => { scene.aiScroll = to * k })
+  stage.look('.tw-slots', 1.5, [.5, .3])
+  await stage.wait(300)
+  await pick('translation', 'provider', 'deepseek')
+  await pick('translation', 'model', 'deepseek-flash')
+  await pick('explain', 'model', 'deepseek-flash')
   await stage.wait(300)
 
   say('阅读助手：选服务和能力强的旗舰模型')
-  await pick('assistant', 1)
+  await pick('assistant', 'provider', 'deepseek')
+  await pick('assistant', 'model', 'deepseek-v4-pro')
   await stage.wait(700)
   stage.look(null, 1)
   await stage.wait(900)
@@ -486,16 +509,20 @@ async function frame(stage: Stage, scene: Scene, target: string, pad: [number, n
 }
 /* 在文档里右键，点菜单里的一项。 */
 async function menu(stage: Stage, scene: Scene, item: string) {
-  await stage.move('.tw-ul', { at: [.7, 2.4], ms: 700 })
+  await stage.move('.tw-ul', { at: [.55, -2.2], ms: 700 })
   await stage.wait(200)
   await stage.click('right')
-  scene.ctx = stage.locate('.tw-ul', [.7, 2.4])
-  await stage.wait(900)
+  scene.ctx = stage.locate('.tw-ul', [.55, -2.2])
+  // 菜单项多，镜头跟过去，下面几项不落到字幕底下。
+  await stage.wait(200)
+  stage.look('.tw-ctx', 1.4, [.5, .62])
+  await stage.wait(700)
   await stage.move(item, { ms: 620 })
   await stage.wait(260)
   await stage.click()
   await stage.wait(160)
   scene.ctx = null
+  stage.look({ x: 600, y: 520 }, 1.4)
 }
 
 const capture: Play = async (stage, scene, say) => {
@@ -595,7 +622,7 @@ const translate: Play = async (stage, scene, say) => {
 const ink: Play = async (stage, scene, say) => {
   say({ text: '用快捷键拿起荧光笔', keys: ['Alt', '2'] })
   stage.place(ENTRY)
-  stage.look('.tw-bar', 1.5)
+  stage.look('.tw-bar', 1.5, [.5, 1.6])
   await stage.move('.tw-page', { at: [.3, .2] })
   await stage.wait(500)
   scene.ink = 'highlighter'
@@ -622,10 +649,10 @@ const ink: Play = async (stage, scene, say) => {
 
   say({ text: '换成划线，画一条手写横线', keys: ['Alt', '3'] })
   scene.ink = 'underline'
-  await stage.move('.tw-ul', { at: [0, 1], look: 1.8 })
+  await stage.move('.tw-ul', { at: [0, .95], look: 1.8 })
   stage.look('.tw-ul', 1.8)
   stage.press()
-  await stage.move('.tw-ul', { at: [1, 1], ms: 650, step: k => { scene.ul = k } })
+  await stage.move('.tw-ul', { at: [1, .95], ms: 650, step: k => { scene.ul = k } })
   stage.release()
   await stage.wait(400)
 
@@ -943,20 +970,23 @@ const tabs: Play = async (stage, scene, say) => {
 }
 
 const view: Play = async (stage, scene, say) => {
+  // 目录一打开就停在正在读的那一节。
   say('目录按钮列出章节')
   stage.place(ENTRY)
-  stage.look('.tw-bar', 1.4)
+  stage.look('.tw-bar', 1.4, [.35, 5])
   await click(stage, '.tw-ol')
   scene.outline = true
-  await stage.wait(260)
-  await click(stage, '.tw-ol-2')
+  await stage.wait(700)
+  await click(stage, '.tw-ol-53')
   await stage.tween(600, k => { scene.scroll = k * 210 })
   scene.outline = false
   await stage.wait(300)
 
+  // 焦点落进工具条右端的搜索框，命中数写在框里。
   say({ text: '在文档内搜索', keys: ['Ctrl', 'F'] })
+  stage.look('.tw-search', 1.7, [.3, 2])
   scene.finding = true
-  await stage.wait(200)
+  await stage.wait(300)
   await stage.type('特征值', value => { scene.find = value }, 150)
   await stage.wait(900)
   scene.finding = false; scene.find = ''
@@ -984,12 +1014,19 @@ const view: Play = async (stage, scene, say) => {
   await stage.tween(450, k => { scene.zoom = .7 + k * .44 })
   await stage.wait(900)
 
+  // 收起以后屏幕左边缘留一道细把手，点它展开。
   say({ text: '收起顶栏和侧栏', keys: ['Ctrl', 'Shift', 'H'] })
   await stage.wait(300)
   scene.chrome = false
-  await stage.wait(1300)
-  scene.chrome = true
   await stage.wait(700)
+  stage.look('.tw-handle', 2.2, [3, 3])
+  await stage.move('.tw-handle', { ms: 900 })
+  scene.hover = 'handle'
+  await stage.wait(700)
+  await stage.click()
+  scene.chrome = true; scene.hover = ''
+  stage.look(null, 1)
+  await stage.wait(900)
 }
 
 const focus: Play = async (stage, scene, say) => {
