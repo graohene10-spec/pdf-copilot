@@ -91,7 +91,7 @@ try {
   assert.equal(await answers().count(), 2);
   assert.equal(await pane().locator('.answer-meta').getByText(/tokens/).count(), 0, 'Answers no longer list token counts.');
   await answers().last().hover();
-  await answers().last().getByRole('button', { name: '重新生成', exact: true }).click();
+  await answers().last().getByRole('button', { name: /^重试/ }).click();
   await until(() => held.has('JOB_TWO'), 'regenerated JOB_TWO');
   assert.equal(asked.at(-1).job, 'JOB_TWO'); assert.equal(asked.at(-1).history, 2, 'Regeneration resends the question after the first turn only.');
   finish('JOB_TWO'); await idle();
@@ -101,7 +101,7 @@ try {
   // Branch from the first answer: a new conversation with only the first turn.
   const original = await title();
   await answers().first().hover();
-  await answers().first().getByRole('button', { name: '从这里分支', exact: true }).click();
+  await answers().first().getByRole('button', { name: '分支', exact: true }).click();
   await until(async () => (await questions().count()) === 1, 'branch shows one turn');
   assert.match(await title(), / · 分支$/);
   await pane().getByRole('button', { name: '对话记录', exact: true }).click();

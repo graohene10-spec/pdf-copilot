@@ -25,6 +25,8 @@ import { warmNative } from '../ai/native.mjs'
 import { ANTIGRAVITY_DISABLED, DEFAULT_APPEAL } from '../ai/antigravity-notice.mjs'
 import { confirmAntigravity, declinedAntigravity, needsAntigravityConsent } from '../ai/antigravity-consent'
 import { openAppealPage } from '../sdk/updater'
+import { library } from '../sdk'
+import { historyKey, sharedHistory, type Browse } from '../ai/prompt-history'
 import { useSettings } from '../settings'
 import { searchTalks } from '../ai/conversation-search'
 import AppIcon from './AppIcon.vue'
@@ -439,6 +441,17 @@ function editKeydown(event: KeyboardEvent, message: Message) {
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelEdit() }
   else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submitEdit(message) }
 }
+// 「编辑问题」那颗键什么时候有、什么时候灰着；双击问题气泡照它来。
+const editShown = (message: Message) => (!props.side || message.id === lastQuestionId.value) && !state.value.learning
+const editLocked = (message: Message) => busy.value && message.id === lastQuestionId.value
+// 双击问题气泡 = 点「编辑」。双击本来会选中一个词：能编辑时第二下按下去就不让它选，进了编辑框也不留一闪而过的选区。点在链接、按钮、图片上不算。
+const onControl = (event: Event) => Boolean((event.target as Element).closest('a, button, input, textarea, select, img, [contenteditable]'))
+function questionPress(event: MouseEvent, message: Message) { if (event.detail > 1 && editShown(message) && !editLocked(message) && !onControl(event)) event.preventDefault() }
+function questionDblclick(event: MouseEvent, message: Message) {
+  if (!editShown(message) || editLocked(message) || onControl(event)) return
+  window.getSelection()?.removeAllRanges()
+  startEdit(message)
+}
 function questionOf(answer: Message) { const index = messages.value.indexOf(answer); return messages.value.slice(0, index).reverse().find(item => item.role === 'user' && !item.note) }
 function regenerate(answer: Message) { const question = questionOf(answer); if (question) resend(question, question.content) }
 function branchFrom(message: Message) { useConversation(branchConversation(props.document.id, state.value.id, message.id).id) }
@@ -767,6 +780,12 @@ const pickerModels = computed<{ id: string; name: string; efforts?: string[]; de
   return [...extra, ...custom, ...list]
 })
 const modelLabel = computed(() => pickerModels.value.find(item => item.id === (settings.value.model || ''))?.name || settings.value.model || '默认模型')
+// 回答下面的「重试」后面写上点下去会用的模型（和模型按钮上的名字一样）；用的是默认、说不出名字时只写「重试」。
+const retryLabel = computed(() => {
+  const id = settings.value.model || '', name = pickerModels.value.find(item => item.id === id)?.name
+  const shown = id ? name || id : name === '模型默认' ? '' : name
+  return shown ? `重试（${shown}）` : '重试'
+})
 function commitChoice(model: string, effort: string, fast?: boolean, tier?: string) { saveModelChoice(model, effort, fast, tier); settings.value = loadAiSettings() }
 const fastChoice = computed(() => supportsFast(settings.value.provider) ? Boolean(settings.value.fast) : undefined)
 function chooseFast(value: boolean) { commitChoice(settings.value.model || '', settings.value.effort || '', value, value ? 'priority' : '') }
@@ -848,7 +867,43 @@ watch(historyOpen, open => { deleteArmed.value = ''; if (open) { document.addEve
 watch([() => props.context?.selection, () => Boolean(props.context?.selection?.image)], ([selection]) => { includeSelection.value = Boolean(selection?.text || selection?.image) }, { immediate: true })
 function focusPrompt() { void nextTick(() => input.value?.focus()) }
 function stop() { stopChat(props.document.id, state.value.id) }
+// ---- Esc 停止回答 ----
+// App 在关完临时的东西（菜单、弹层、改名……）之后、退出放映 / 全屏之前来问：这个窗口看得见、又正在生成，就交出停它的办法（和点「停止」一样）。
+// focused：只认焦点在这个窗口里的，焦点在附属对话里时先停附属对话。已经停了、还没收尾的那一段不算：紧接着的第二下 Esc 才能去退出放映、全屏。
+const sidePane = ref<{ escapeStop: typeof escapeStop }>()
+function escapeStop(target: Element | null, focused: boolean): (() => void) | null {
+  const element = pane.value
+  if (!element?.offsetParent || (focused && !(target && element.contains(target)))) return null
+  if (focused) { const own = sidePane.value?.escapeStop(target, true); if (own) return own }
+  if (state.value.request && !state.value.request.controller.signal.aborted) return stop
+  return focused ? null : sidePane.value?.escapeStop(null, false) || null
+}
 function applySettings(value: any) { settings.value = value; configureRequests(value) }
+// ---- 输入框的历史消息：像 Claude Code 一样按 ↑ / ↓ 翻以前发过的问题。所有对话、所有文档共用一份，记在本机设置里 ----
+const sentHistory = sharedHistory(library)
+/** 正在翻的话：翻到哪、开始翻之前输入框里的草稿。读者一动手改，就当成新草稿（不再算在翻）。 */
+let browse: Browse = null
+function onType() { clearNote(); browse = null }
+// 换了对话（草稿每段对话各一份）：正在翻的话，把那段对话原来的草稿放回去，不让翻出来的字顶掉它。
+watch(state, (now, before) => { if (browse && before && before !== now) before.draft = browse.draft; browse = null })
+// 光标在不在第一行 / 最后一行：按屏幕上折出来的行算，一段长话折成几行时在中间那行按 ↑ 是往上走一行。有选区时不算，↑↓ 照常收起选区。
+function onRow(field: HTMLTextAreaElement, which: 'first' | 'last') {
+  const at = field.selectionStart, text = field.value
+  if (at !== field.selectionEnd || (which === 'first' ? text.slice(0, at) : text.slice(at)).includes('\n')) return false
+  return rowOf(field, at) === rowOf(field, which === 'first' ? 0 : text.length)
+}
+// 光标所在那一行的高度：照输入框的排版摆一个看不见的 div，光标前的字直接放进去，光标后的字放进一个 span，span 的顶就是光标那一行的顶。
+function rowOf(field: HTMLTextAreaElement, at: number) {
+  const style = getComputedStyle(field), mirror = document.createElement('div'), mark = document.createElement('span')
+  for (const name of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'lineHeight', 'textTransform', 'textIndent', 'tabSize', 'paddingLeft', 'paddingRight', 'overflowWrap', 'wordBreak', 'lineBreak'] as const) mirror.style[name] = style[name]
+  Object.assign(mirror.style, { position: 'fixed', left: '-9999px', top: '0', visibility: 'hidden', boxSizing: 'border-box', width: `${field.clientWidth}px`, whiteSpace: 'pre-wrap', border: '0', paddingTop: '0', paddingBottom: '0' })
+  mirror.textContent = field.value.slice(0, at)
+  mark.textContent = field.value.slice(at) || '\u200b'
+  mirror.append(mark); document.body.append(mirror)
+  const top = mark.offsetTop
+  mirror.remove()
+  return top
+}
 function keydown(event: KeyboardEvent) {
   const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing && event.keyCode !== 229
   if (commandMatches.value.length && plain) {
@@ -862,6 +917,17 @@ function keydown(event: KeyboardEvent) {
     // Tab 或回车：采用预判的问题，放进输入框里可以再改；发送仍用发送键。
     if ((event.key === 'Tab' || event.key === 'Enter') && plain) { event.preventDefault(); prompt.value = prediction.value; hintLearned('predict-accept'); return }
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismissed = predictionKey(predictContext()); prediction.value = ''; return }
+  }
+  // ↑ / ↓ 翻以前发过的问题：光标在第一行 / 最后一行时才翻，不然照常移动光标。斜杠命令菜单开着时上面已经归菜单了，输入法拼字时 plain 不成立。
+  if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && plain) {
+    const field = event.target as HTMLTextAreaElement, up = event.key === 'ArrowUp'
+    const step = (up || browse) && historyKey(up ? 'up' : 'down', { first: up && onRow(field, 'first'), last: !up && onRow(field, 'last') }, sentHistory.items, browse, prompt.value)
+    if (!step) return
+    event.preventDefault()
+    browse = step.browse; prompt.value = step.text
+    // 往前翻：光标放在第一行（只有一行就放在行尾，接着改方便），再按 ↑ 直接到更早的一条；往后翻：放在末尾。
+    void nextTick(() => { const end = field.value.length, at = step.caret === 'end' || rowOf(field, end) === rowOf(field, 0) ? end : 0; field.setSelectionRange(at, at); if (!at) field.scrollTop = 0 })
+    return
   }
   if (event.key === 'Enter' && plain && !props.sendShortcut) { event.preventDefault(); void send() }
   // 默认回车发送；Ctrl + Enter（或 Shift + Enter）换行。
@@ -1181,6 +1247,9 @@ function send(question?: string) {
   // 总结对话还停在设置表格上：按发送就是开始，输入框里写的算作「其他要求」。
   if (question === undefined && state.value.summary && !state.value.summary.started) { startSummary(); return }
   if (question === undefined && state.value.learning?.phase === 'setup') { startLearn(); return }
+  // 输入框里打的问题：发出去了就记进历史（↑ 能翻回来）。斜杠命令、设置表、回答里的按钮、改问题重发、猜到的下一问都不记。
+  const typed = question === undefined ? prompt.value.trim() : ''
+  if (typed) browse = null
   // 输入框空着而有预判的问题时，按发送键直接发送它。
   if (preferences.value.assistant.predictQuestions && question === undefined && !prompt.value.trim() && prediction.value) { question = prediction.value; hintLearned('predict-accept') }
   const id = props.document.id
@@ -1194,6 +1263,7 @@ function send(question?: string) {
     // The request can be accepted after this pane closes or switches files.
     if (usesSelection) consumeCapture?.({ documentId: id, selection })
     if (sentImages.length) setPendingImages(sentKey, pendingImages(sentKey).filter(item => !sentImages.includes(item)))
+    if (typed) sentHistory.add(typed)
   }, question, { conversationId: state.value.id, attachments: sentImages })
 }
 // ---- Predicted next question --------------------------------------------------
@@ -1253,7 +1323,7 @@ onMounted(() => {
   if (messageList.value) observer.observe(messageList.value)
 })
 onBeforeUnmount(() => { unwatch?.(); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(revealFrame); rememberScroll(); clearInterval(ticker); clearTimeout(predictTimer); predicting?.abort(); observer?.disconnect(); if (renderFrame) cancelAnimationFrame(renderFrame); pickerRequest?.abort(); document.removeEventListener('pointerdown', pickerOutside, true); window.removeEventListener('keydown', strayEscape, true); document.removeEventListener('pointerdown', historyOutside, true) })
-defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startConversation, closeSide, summarize, revise, learn })
+defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversation: startConversation, closeSide, summarize, revise, learn })
 </script>
 
 <template>
@@ -1352,18 +1422,18 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
             </div>
             <template v-else>
               <!-- 总结对话的第一问是那张设置表：照样显示成一张表，不是便签。 -->
-              <div v-if="requestTable(message)" class="sum-request">
+              <div v-if="requestTable(message)" class="sum-request" @mousedown="questionPress($event, message)" @dblclick="questionDblclick($event, message)">
                 <p class="sum-request-head"><b>总结</b><span>{{ requestTable(message)!.title }}</span></p>
                 <dl v-if="requestTable(message)!.rows.length"><template v-for="row in requestTable(message)!.rows" :key="row[0]"><dt>{{ row[0] }}</dt><dd>{{ row[1] }}</dd></template></dl>
                 <p v-else class="sum-request-none">没有另外的要求，由助手决定。</p>
               </div>
               <!-- 草稿上划选后发来的修改：对话栏里只显示要求，划选的原文缩成一行（指上去看全文）。原文照样整段发给助手。 -->
-              <div v-else-if="reviseParts(message)" class="user-question revise-ask"><span class="revise-quote" :data-tip="reviseParts(message)!.quote.slice(0, 400)"><AppIcon name="doc" :size="12" />{{ reviseParts(message)!.quote.replace(/\s+/g, ' ').slice(0, 26) }}{{ reviseParts(message)!.quote.length > 26 ? '…' : '' }}</span>{{ reviseParts(message)!.instruction }}</div>
+              <div v-else-if="reviseParts(message)" class="user-question revise-ask" @mousedown="questionPress($event, message)" @dblclick="questionDblclick($event, message)"><span class="revise-quote" :data-tip="reviseParts(message)!.quote.slice(0, 400)"><AppIcon name="doc" :size="12" />{{ reviseParts(message)!.quote.replace(/\s+/g, ' ').slice(0, 26) }}{{ reviseParts(message)!.quote.length > 26 ? '…' : '' }}</span>{{ reviseParts(message)!.instruction }}</div>
               <div v-else-if="message.learn?.length" class="user-question learn-answer"><b>{{ answerLabel(message.learn) }}</b><span v-if="message.learn.length === 1 && message.learn[0]!.thinking">{{ message.learn[0]!.thinking }}</span></div>
-              <div v-else class="user-question">{{ message.content }}</div>
+              <div v-else class="user-question" @mousedown="questionPress($event, message)" @dblclick="questionDblclick($event, message)">{{ message.content }}</div>
               <!-- 问题下面只占一行：左边是指上去才出现的「编辑」「复制」，右边是随问题发出的引文、图片、页码。 -->
               <div class="question-foot">
-                <div class="question-actions"><button v-if="(!side || message.id === lastQuestionId) && !state.learning" class="meta-button" :disabled="busy && message.id === lastQuestionId" aria-label="编辑问题" :data-tip="busy && message.id === lastQuestionId ? '正在回答，答完才能编辑' : '编辑后重新回答；不是最后一问时另开分支'" @click="startEdit(message)"><AppIcon name="edit" :size="13" /></button><button class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制问题'" :data-tip="copiedId === message.id ? '已复制' : '复制问题'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button></div>
+                <div class="question-actions"><button v-if="editShown(message)" class="meta-button" :disabled="editLocked(message)" aria-label="编辑问题" :data-tip="editLocked(message) ? '正在回答，答完才能编辑' : '编辑后重新回答；不是最后一问时另开分支'" @click="startEdit(message)"><AppIcon name="edit" :size="13" /></button><button class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制问题'" :data-tip="copiedId === message.id ? '已复制' : '复制问题'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button></div>
                 <div v-if="message.ask?.text || message.images?.length || message.ask?.includeDocument || message.excerpts?.length" class="sent-context" aria-label="随问题发送的上下文">
                   <span v-for="item in message.excerpts || []" :key="item.id" class="sent-quote sent-excerpt" :data-tip="`${excerptLabel(item.from)}：${item.text.slice(0, 300)}`"><AppIcon :name="item.from === 'self' ? 'pin' : 'branch'" :size="10" />{{ item.text.slice(0, 40) }}{{ item.text.length > 40 ? '…' : '' }}</span>
                   <img v-for="(image, index) in (message.images || []).slice(0, 5)" :key="index" :src="image" alt="随问题发送的图片" data-tip="双击放大" @dblclick="viewSent(image, $event)" />
@@ -1395,9 +1465,9 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
             <QuizCard v-for="(quiz, at) in quizzesOf(message)" :key="quiz.index" :quiz="quiz" :seed="`${message.id}:${quiz.index}`" :answered="answerOf(message, quiz)" :disabled="busy" :batch="quizzesOf(message).length > 1" :number="quizzesOf(message).length > 1 ? at + 1 : undefined" @answer="(answer, correct) => submitQuiz(message, [{ quiz, answer, correct }])" @draft="(answer, correct) => fill(message, quiz, answer, correct)" />
             <div v-if="quizzesOf(message).length > 1 && !answerOf(message, quizzesOf(message)[0]!)" class="quiz-all"><span>{{ filledOf(message).length }} / {{ quizzesOf(message).length }}</span><button type="button" :disabled="busy || filledOf(message).length < quizzesOf(message).length" @click="submitQuiz(message, filledOf(message))">一起提交</button></div>
             <div v-if="!live(message)" class="answer-meta">
-              <button v-if="message.content" class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制回答'" :data-tip="copiedId === message.id ? '已复制' : '复制回答'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button>
-              <button v-if="(!side || isLastAnswer(message)) && (!state.learning || message.failed)" class="meta-button" :disabled="busy" aria-label="重新生成" :data-tip="busy ? '正在回答，答完才能重新生成' : '重新生成'" @click="regenerate(message)"><AppIcon name="retry" :size="13" /></button>
-              <button v-if="!side && !state.learning" class="meta-button" aria-label="从这里分支" data-tip="从这里开一个分支对话" @click="branchFrom(message)"><AppIcon name="branch" :size="13" /></button>
+              <button v-if="message.content" class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制'" :data-tip="copiedId === message.id ? '已复制' : '复制'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button>
+              <button v-if="(!side || isLastAnswer(message)) && (!state.learning || message.failed)" class="meta-button" :disabled="busy" :aria-label="retryLabel" :data-tip="busy ? '正在回答，答完才能重试' : retryLabel" @click="regenerate(message)"><AppIcon name="retry" :size="13" /></button>
+              <button v-if="!side && !state.learning" class="meta-button" aria-label="分支" data-tip="分支" @click="branchFrom(message)"><AppIcon name="branch" :size="13" /></button>
               <span v-if="message.stopped" class="meta-flag">已停止</span>
 
               <span v-else-if="message.failed" class="meta-flag error">未完成</span>
@@ -1473,7 +1543,7 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
           </span>
         </TransitionGroup>
         <div class="prompt-box">
-          <textarea ref="input" v-model="prompt" @paste="pasteImages" :style="{ height: `${composerHeight}px` }" :placeholder="prediction || composing ? '' : placeholder" aria-label="向 AI 提问" :aria-describedby="prediction ? `prediction-${state.id}` : undefined" @keydown="keydown" @input="clearNote" @compositionstart="composing = true" @compositionend="composing = false" @blur="composing = false" />
+          <textarea ref="input" v-model="prompt" @paste="pasteImages" :style="{ height: `${composerHeight}px` }" :placeholder="prediction || composing ? '' : placeholder" aria-label="向 AI 提问" :aria-describedby="prediction ? `prediction-${state.id}` : undefined" @keydown="keydown" @input="onType" @compositionstart="composing = true" @compositionend="composing = false" @blur="composing = false" />
           <!-- 预判的问题：像 Claude Code 一样以淡色出现在空输入框里，按 Tab 或回车采用。 -->
           <p v-if="prediction && !prompt && !composing" :id="`prediction-${state.id}`" class="prompt-ghost"><span>{{ prediction }}</span><span class="visually-hidden">，按 Tab 或回车采用</span></p>
         </div>
@@ -1501,7 +1571,7 @@ defineExpose({ send, stop, applySettings, focusPrompt, newConversation: startCon
     <Transition name="side-col">
       <div v-if="sideOpen && sideId" class="ai-side" :style="{ width: `${sideWidth}px` }">
         <div class="side-divider" role="separator" aria-orientation="vertical" aria-label="拖动调整主对话与附属对话的宽度" data-tip="拖动调整宽度" @pointerdown="startSideDrag" @pointermove="moveSideDrag" @pointerup="endSideDrag" @pointercancel="endSideDrag" />
-        <AiPane side class="embedded" :document="document" :context="context" :conversation-id="sideId" :arrived="arrivedNote" :main-title="title" :send-shortcut="sendShortcut" :consume-capture="consumeCapture" @close="closeSide" @settings="emit('settings')" @jump="value => emit('jump', value)" @clear-selection="emit('clearSelection')" />
+        <AiPane ref="sidePane" side class="embedded" :document="document" :context="context" :conversation-id="sideId" :arrived="arrivedNote" :main-title="title" :send-shortcut="sendShortcut" :consume-capture="consumeCapture" @close="closeSide" @settings="emit('settings')" @jump="value => emit('jump', value)" @clear-selection="emit('clearSelection')" />
       </div>
     </Transition>
     </div>
