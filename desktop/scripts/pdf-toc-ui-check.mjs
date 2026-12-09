@@ -1,0 +1,399 @@
+// 没有书签的 PDF 认出目录：浏览器预览里的检查。自己起一个 Vite（依赖缓存放系统临时目录，不写 node_modules），
+// 用无痕的 Edge 打开应用，除了这个 Vite 的请求一律拦掉，不调用任何模型。PDF 是脚本现造的（手写 PDF 对象），
+// 自带书签的那份用 public/samples/sample.pdf（浏览器预览第一次打开时自动放进文档库）。
+//
+// 用法（在 desktop 目录下）：
+//   node scripts/pdf-toc-ui-check.mjs [port=1580] [out=artifacts/pdf-toc-ui] [shots=<截图目录>]
+//   node scripts/pdf-toc-ui-check.mjs [port=1581] book=<一本没有书签的 PDF> [go=标题1|标题2|…] [shots=<截图目录>]
+//   port   只用 1580–1599。
+//   out    report.json、各风格的目录栏截图放这里。
+//   shots  给人看的截图（中文文件名）放这里，默认同 out。
+//   book   拿一本真书实测：识别用了多久、认出多少条，再点 go 里的几条（默认挑前后几章）看落点，每条截一张。
+//          书只读：经文件选择框交给浏览器，存进浏览器里的文档库，不复制到别处。
+// 有一项不过就以非 0 退出。
+import { chromium } from 'playwright'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const port = Number(args.port || (args.book ? 1581 : 1580))
+if (!(port >= 1580 && port <= 1599)) { console.error('port 只用 1580–1599'); process.exit(2) }
+const out = resolve(root, args.out || 'artifacts/pdf-toc-ui'), shots = resolve(root, args.shots || out)
+mkdirSync(out, { recursive: true }); mkdirSync(shots, { recursive: true })
+const sleep = ms => new Promise(done => setTimeout(done, ms))
+const results = [], errors = []
+const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail))}`) }
+
+// ---- 现造的 PDF：中文用不嵌入的 STSong-Light（UniGB-UCS2-H），pdf.js 用系统字体画，文字层照常取得到 ----
+function writePdf(pageList, { outline } = {}) {
+  const objects = []
+  const add = value => { objects.push(value); return objects.length }
+  add(''); add('')
+  const font = add('<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 /W [1 95 500] >>] >>')
+  const hex = text => '<' + [...text].map(c => c.codePointAt(0).toString(16).padStart(4, '0')).join('') + '>'
+  const pages = []
+  for (const drawing of pageList) {
+    const ops = drawing.map(op => op.text !== undefined ? `BT /F1 ${op.size} Tf ${op.x} ${op.y} Td ${hex(op.text)} Tj ET` : op.raw).join('\n')
+    const content = add(`<< /Length ${Buffer.byteLength(ops)} >>\nstream\n${ops}\nendstream`)
+    pages.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 700] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`))
+  }
+  let extra = ''
+  if (outline) {
+    const top = objects.length + 1, first = top + 1
+    add(`<< /Type /Outlines /First ${first} 0 R /Last ${first + outline.length - 1} 0 R /Count ${outline.length} >>`)
+    outline.forEach(([title, page], i) => add(`<< /Title ${hex('﻿' + title)} /Parent ${top} 0 R${i ? ` /Prev ${first + i - 1} 0 R` : ''}${i < outline.length - 1 ? ` /Next ${first + i + 1} 0 R` : ''} /Dest [${pages[page - 1]} 0 R /XYZ 0 700 null] >>`))
+    extra = ` /Outlines ${top} 0 R`
+  }
+  objects[0] = `<< /Type /Catalog /Pages 2 0 R${extra} >>`
+  objects[1] = `<< /Type /Pages /Kids [${pages.map(id => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`
+  let body = '%PDF-1.7\n'
+  const offsets = []
+  objects.forEach((object, index) => { offsets.push(Buffer.byteLength(body)); body += `${index + 1} 0 obj\n${object}\nendobj\n` })
+  const xref = Buffer.byteLength(body)
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(value => String(value).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
+  return Buffer.from(body)
+}
+const BODY = ['这一页是正文，用来撑起页面，让标题的字号显得大一些。', '群论里常说的运算满足结合律，有单位元，也有逆元。', '下面几行只是凑数的文字，读起来没有什么意思。', '再写一行正文，保证这一页的大多数字都是正文字号。']
+const bodyLines = (n, from, page) => Array.from({ length: n }, (_, i) => ({ text: BODY[(i + page) % BODY.length], size: 11, x: 60, y: from - i * 18 }))
+// 章 22 号字、在页顶；节 15 号字、在页中间；正文 11 号字，页脚印页码。第 6 页有一条定理，第 20 页引用它（书内链接 1 处）。
+const HEADS = { 2: ['第 1 章 群的定义', 22], 5: ['1.1 运算与单位元', 15], 8: ['1.2 子群', 15], 12: ['第 2 章 同态', 22], 15: ['2.1 核与像', 15], 18: ['2.2 同构定理', 15], 23: ['第 3 章 群作用', 22], 27: ['3.1 轨道', 15], 31: ['3.2 稳定子', 15], 36: ['第 4 章 西罗定理', 22] }
+const EXPECTED = Object.entries(HEADS).map(([page, [title, size]]) => ({ title, page: Number(page), depth: size > 20 ? 0 : 1 }))
+function tocBook(pages = 40) {
+  const list = []
+  for (let n = 1; n <= pages; n++) {
+    const ops = []
+    if (n === 1) ops.push({ text: '目录识别示例', size: 26, x: 150, y: 520 }, { text: '一本没有书签的小书', size: 13, x: 190, y: 480 })
+    else {
+      let y = 620
+      const head = HEADS[n]
+      if (head?.[1] > 20) { ops.push({ text: head[0], size: head[1], x: 60, y }); y -= 50 }
+      ops.push(...bodyLines(8, y, n)); y -= 8 * 18 + 20
+      if (head && head[1] < 20) { ops.push({ text: head[0], size: head[1], x: 60, y }); y -= 32 }
+      if (n === 6) { ops.push({ text: '定理 1.1（单位元唯一）设 G 是群，则 G 的单位元只有一个。', size: 11, x: 60, y }); y -= 18 }
+      if (n === 20) { ops.push({ text: '由定理 1.1 可知，同态把单位元送到单位元。', size: 11, x: 60, y }); y -= 18 }
+      ops.push(...bodyLines(Math.max(0, Math.floor((y - 80) / 18)), y, n + 1))
+    }
+    ops.push({ text: String(n), size: 10, x: 245, y: 40 })
+    list.push(ops)
+  }
+  return writePdf(list)
+}
+const plainBook = (pages = 4) => writePdf(Array.from({ length: pages }, (_, i) => [...bodyLines(28, 640, i), { text: String(i + 1), size: 10, x: 245, y: 40 }]))
+const scanBook = (pages = 3) => writePdf(Array.from({ length: pages }, () => Array.from({ length: 24 }, (_, i) => ({ raw: `0.35 g 60 ${620 - i * 22} ${300 + (i * 37) % 80} 9 re f` }))))
+const BUILT_IN = 'PDF 阅读示例.pdf', TOC = '目录识别示例.pdf', PLAIN = '没有标题的讲义.pdf', SCAN = '扫描版讲义.pdf', LOOK = '按钮样子.pdf'
+
+// ---- Vite + 浏览器 ----
+// 工作区没有 public/vendor（打包时才从 pdfjs-dist 拷过去）：CMap、标准字体、解码器在这里临时从 node_modules/pdfjs-dist 供给，不落盘。
+const vendor = { name: 'pdfjs-vendor', configureServer(server) {
+  server.middlewares.use('/vendor/pdfjs/', (req, res, next) => {
+    const rel = decodeURIComponent(req.url.split('?')[0]), file = join(root, 'node_modules/pdfjs-dist', rel)
+    if (!/^(cmaps|standard_fonts|wasm|iccs)$/.test(rel.split('/')[1]) || rel.includes('..') || !existsSync(file)) return next()
+    res.setHeader('Content-Type', file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'); res.end(readFileSync(file))
+  })
+} }
+const { createServer } = await import('vite')
+const server = await createServer({ root, configLoader: 'native', cacheDir: resolve(tmpdir(), `kaizhi-pdf-toc-vite-${port}`), logLevel: 'error', plugins: [vendor],
+  server: { host: '127.0.0.1', port, strictPort: true, watch: null, hmr: false } })
+await server.listen()
+const origin = `http://127.0.0.1:${port}`
+const browser = await chromium.launch({ channel: 'msedge', headless: true })
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} })
+const page = await context.newPage()
+page.setDefaultTimeout(30000)
+page.on('pageerror', error => errors.push(`pageerror: ${error.message}`))
+page.on('console', message => { if (message.type() === 'error') errors.push(`console: ${message.text().slice(0, 300)}`) })
+await page.route(/^(https?|wss?):\/\//, route => route.request().url().startsWith(origin) ? route.continue() : route.abort())
+const cdp = await context.newCDPSession(page)
+const throttle = rate => cdp.send('Emulation.setCPUThrottlingRate', { rate })
+
+const reader = '.pdf-reader:visible'
+const panel = () => page.locator(`${reader} .document-outline`)
+const entries = () => page.locator(`${reader} .document-outline > button:not(.outline-detect)`)
+const detectButton = () => page.getByRole('button', { name: '识别目录', exact: true })
+const refButton = () => page.locator(`${reader} .ref-button`)
+const shot = name => page.screenshot({ path: join(shots, `${name}.png`), caret: 'hide' })
+const settled = () => page.waitForFunction(() => !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.dialog-enter-active,.history-pop-enter-active,.history-pop-leave-active'), null, { timeout: 8000 }).catch(() => {})
+
+async function appearance(patch) {
+  await page.evaluate(async patch => {
+    const { useSettings } = await import('/src/settings/index.ts')
+    const settings = useSettings(); await settings.load()
+    const value = JSON.parse(JSON.stringify(settings.preferences.value))
+    Object.assign(value.appearance, patch); value.appearance.manifold.show = false
+    await settings.save(value)
+  }, patch)
+  await sleep(700); await settled()
+}
+async function toLibrary() {
+  for (let i = 0; i < 5 && !(await page.locator('.document-card').count()); i++) {
+    const back = page.getByRole('button', { name: '返回文档库' })
+    if (await back.count()) await back.first().click().catch(() => {})
+    else await page.locator('.tab-library').first().click().catch(() => {})
+    await sleep(700)
+  }
+  await page.locator('.document-card').first().waitFor(); await settled()
+}
+async function openDoc(name) {
+  await toLibrary()
+  await page.getByRole('button', { name: `打开 ${name}`, exact: true }).click()
+  await page.locator(`${reader} .page-ready`).first().waitFor({ timeout: 60000 })
+  await sleep(500); await settled()
+}
+async function openOutline() {
+  if (!(await panel().count())) await page.locator(`${reader} .reader-tools button`, { hasText: '目录' }).first().click()
+  await panel().waitFor(); await settled()
+}
+async function closeTab(name) {
+  await page.getByRole('button', { name: `关闭 ${name} 标签`, exact: true }).click()
+  await sleep(600); await settled()
+}
+async function refMenu(label) {
+  await refButton().click()
+  await page.locator('.ref-menu button').filter({ hasText: new RegExp(`^${label}$`) }).click()
+}
+const refPhase = () => refButton().evaluate(button => ['none', 'indexing', 'done', 'textless'].find(phase => button.classList.contains(phase)))
+const waitIndexed = (timeout = 60000) => page.waitForFunction(() => { const button = [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)?.querySelector('.ref-button'); return button && !button.classList.contains('indexing') }, null, { timeout })
+const panelText = () => panel().evaluate(aside => aside.innerText.trim().replace(/\n+/g, '\n'))
+const listed = () => entries().evaluateAll(buttons => buttons.map(button => ({ title: button.querySelector('.outline-title')?.textContent, page: Number(button.querySelector('.outline-page')?.textContent) || null, current: button.classList.contains('current') })))
+/** 目录栏里出现过的进度句子、工具条按钮出现过的百分比：识别很快，用 MutationObserver 记下来。 */
+const watchProgress = () => page.evaluate(() => {
+  const seen = window.__tocSeen = { panel: [], ring: [] }
+  const look = () => {
+    const box = [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)
+    const text = box?.querySelector('.document-outline .outline-progress')?.textContent
+    if (text && seen.panel.at(-1) !== text) seen.panel.push(text)
+    const ring = box?.querySelector('.ref-button.indexing .ref-percent')?.textContent
+    if (ring && seen.ring.at(-1) !== ring) seen.ring.push(ring)
+  }
+  window.__tocObserver?.disconnect()
+  window.__tocObserver = new MutationObserver(look)
+  window.__tocObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
+})
+const progressSeen = () => page.evaluate(() => window.__tocSeen)
+/** 点目录项跳过去之后：页码框、标题那一行离阅读区上沿多远（落点留 56px）、亮没亮、「跳转前」书签多了没有。 */
+async function landing(pageNo, title) {
+  return page.evaluate(({ pageNo, title }) => {
+    const box = [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)
+    const scroll = box.querySelector('.pdf-scroll').getBoundingClientRect(), slot = box.querySelector(`.page-slot[data-page="${pageNo}"]`)
+    const squash = s => s.replace(/\s+/g, '')
+    const spans = [...(slot?.querySelectorAll('.textLayer span') || [])].filter(span => span.firstChild?.nodeType === Node.TEXT_NODE)
+    const head = spans.find(span => squash(span.textContent) && squash(title).startsWith(squash(span.textContent).slice(0, 6)))
+    const rect = head?.getBoundingClientRect()
+    const mark = slot?.querySelector('.citation-highlight.landing')?.getBoundingClientRect()
+    // 落点那一带（上沿往下 24–160px）的字：真书上核对标题是不是在这里。章的标题块常是「CHAPTER 4」一行加章名一行，落点在第一行。
+    const near = spans.map(span => ({ span, r: span.getBoundingClientRect() })).filter(({ r }) => r.top - scroll.top > 24 && r.top - scroll.top < 160).sort((a, b) => Math.round(a.r.top / 8) - Math.round(b.r.top / 8) || a.r.left - b.r.left).map(({ span }) => span.textContent).join(' ')
+    return { input: box.querySelector('[aria-label="页码"]').value, headTop: rect ? Math.round(rect.top - scroll.top) : null, mark: mark && rect ? { top: Math.round(mark.top - scroll.top), covers: mark.top <= rect.top + 2 && mark.bottom >= rect.bottom - 2 } : null,
+      // 一个书签在书签栏和页边各画一份：按书签 id 数。
+      hollow: new Set([...document.querySelectorAll('.bookmark.hollow[data-mark]')].map(node => node.dataset.mark)).size, current: box.querySelector('.document-outline > button.current .outline-title')?.textContent, near: near.slice(0, 160) }
+  }, { pageNo, title })
+}
+async function addFiles(files) {
+  await page.evaluate(async files => {
+    const { importDroppedDocuments } = await import('/src/sdk/index.ts')
+    for (const file of files) await importDroppedDocuments([new File([Uint8Array.from(atob(file.b64), c => c.charCodeAt(0))], file.name, { type: 'application/pdf', lastModified: 1 })])
+  }, files.map(({ name, data }) => ({ name, b64: data.toString('base64') })))
+}
+const stored = name => page.evaluate(async name => {
+  const { library } = await import('/src/sdk/index.ts')
+  const doc = (await library.list()).find(item => item.name === name)
+  const raw = doc && await library.getSetting('pdf.references.' + doc.id)
+  return raw ? JSON.parse(raw) : null
+}, name)
+
+try {
+  await page.goto(origin)
+  await page.locator('.app-shell').waitFor()
+  await appearance({ style: 'sketch', theme: 'light' })
+
+  if (args.book) {
+    // ================= 真书实测 =================
+    const name = args.book.split(/[\\/]/).pop()
+    await page.evaluate(() => { const input = document.createElement('input'); input.type = 'file'; input.id = '__toc_book'; input.hidden = true; document.body.append(input) })
+    await page.setInputFiles('#__toc_book', args.book)
+    await page.evaluate(async () => { const { importDroppedDocuments } = await import('/src/sdk/index.ts'); await importDroppedDocuments([...document.querySelector('#__toc_book').files]) })
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await openDoc(name); await openOutline()
+    const pages = await page.locator(`${reader} [aria-label="页码"]`).getAttribute('max')
+    check('真书：没有自带书签，目录栏有「识别目录」', await detectButton().isVisible(), await panelText())
+    await watchProgress()
+    const started = Date.now()
+    await detectButton().click()
+    await page.locator(`${reader} .document-outline .outline-progress`).filter({ hasText: /正在识别 (2\d|3\d)%/ }).waitFor({ timeout: 120000 }).catch(() => {})
+    await shot('识别中')
+    await waitIndexed(600000)
+    const seconds = (Date.now() - started) / 1000
+    await sleep(300)
+    const list = await listed()
+    const seen = await progressSeen()
+    check(`真书：识别完目录栏列出认出来的目录（${pages} 页，${seconds.toFixed(1)} 秒，${list.length} 条）`, list.length > 0, { seconds, count: list.length, progress: seen.panel.slice(0, 3).concat(seen.panel.slice(-2)) })
+    await panel().evaluate(aside => { aside.scrollTop = 0 })
+    await shot('认出来的目录-Rotman')
+    const wanted = (args.go || '').split('|').filter(Boolean)
+    const picks = wanted.length ? wanted.map(title => list.find(item => item.title.includes(title))).filter(Boolean)
+      : [list[Math.floor(list.length * .2)], list[Math.floor(list.length * .45)], list[Math.floor(list.length * .7)], list.at(-4)].filter(Boolean)
+    const jumps = []
+    const fold = text => text.replace(/\s+/g, '').toLowerCase()
+    for (const [i, item] of picks.entries()) {
+      await entries().filter({ has: page.locator('.outline-title', { hasText: item.title }) }).first().click()
+      await sleep(900)
+      const at = await landing(item.page, item.title)
+      jumps.push({ ...item, ...at })
+      const words = item.title.split(/\s+/).slice(0, 3).map(fold)
+      check(`真书：点「${item.title}」到第 ${item.page} 页，标题那一行在落点`, at.input === String(item.page) && words.every(word => fold(at.near).includes(word)), at)
+      await shot(`点目录项跳过去之后-Rotman-${i + 1}`)
+    }
+    writeFileSync(join(out, 'book-report.json'), JSON.stringify({ name, pages, seconds, count: list.length, list, jumps, progress: seen }, null, 1))
+  } else {
+    // ================= 现造的书 =================
+    await addFiles([{ name: TOC, data: tocBook() }, { name: PLAIN, data: plainBook(40) }, { name: SCAN, data: scanBook() }, { name: LOOK, data: plainBook(2) }])
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+
+    // ---- 1. 没有书签、没认过：「此文档没有目录。」+「识别目录」 ----
+    await openDoc(TOC); await openOutline()
+    await detectButton().waitFor()
+    check('没认过：目录栏写「此文档没有目录。」，下面一颗「识别目录」', (await panelText()).startsWith('目录\n此文档没有目录。') && await detectButton().isVisible(), await panelText())
+    check('没认过：工具条按钮是未识别', await refPhase() === 'none')
+    await shot('空目录栏和按钮')
+
+    // ---- 2. 点「识别目录」：进度出现（目录栏和工具条同一句话），停止后回到识别前的样子 ----
+    await watchProgress()
+    await throttle(12)
+    await detectButton().click()
+    await page.locator(`${reader} .document-outline .outline-progress`).waitFor()
+    const midway = { panel: await page.locator(`${reader} .document-outline .outline-progress`).textContent(), phase: await refPhase() }
+    await refButton().click()
+    const menuLine = await page.locator('.ref-menu .ref-menu-status').textContent()
+    await page.locator('.ref-menu button', { hasText: '停止' }).click()
+    await throttle(1)
+    await sleep(400)
+    check('识别中：目录栏写进度，和书内链接菜单第一行同一句；工具条按钮在转', /^正在识别 \d+%$/.test(midway.panel) && /^正在识别 \d+%$/.test(menuLine) && midway.phase === 'indexing', { ...midway, menuLine })
+    check('中途停止：目录栏回到「此文档没有目录。」+「识别目录」，工具条回到未识别', (await panelText()).startsWith('目录\n此文档没有目录。') && await detectButton().isVisible() && await refPhase() === 'none', await panelText())
+    await watchProgress()
+    await throttle(4)
+    await detectButton().click()
+    await waitIndexed(); await throttle(1); await sleep(300)
+    const seen = await progressSeen()
+    const list = await listed()
+    check('识别时目录栏的进度一路跟着走（和工具条的百分比同步）', seen.panel.length >= 2 && seen.panel.every(text => /^正在识别 \d+%$/.test(text)) && seen.ring.length >= 2, seen)
+    check('识别完：目录栏列出认出来的 10 条，层级、页码对', JSON.stringify(list.map(({ title, page }) => ({ title, page }))) === JSON.stringify(EXPECTED.map(({ title, page }) => ({ title, page }))), list)
+    const depths = await entries().evaluateAll(buttons => buttons.map(button => [...button.classList].find(name => name.startsWith('depth-'))))
+    check('识别完：章是第一层、节是第二层（和自带目录一样的缩进样式）', JSON.stringify(depths) === JSON.stringify(EXPECTED.map(item => `depth-${item.depth}`)), depths)
+    check('识别完：没有「识别目录」，没有「自动生成」之类的字', !(await detectButton().count()) && !/自动|生成|识别/.test(await panelText()))
+    check('识别完：工具条按钮是已识别（书内链接 1 处）', await refPhase() === 'done' && await refButton().getAttribute('aria-label') === '书内链接 1 处', await refButton().getAttribute('aria-label'))
+    const record = await stored(TOC)
+    check('本地记录：第 5 项写 0，第 6 项是认出来的 10 条', record?.length === 6 && record[4] === 0 && record[5].length === 10 && record[5].every(row => row.length === 4), record?.slice(4))
+    await shot('认出来的目录-现造PDF')
+
+    // ---- 3. 点目录项：跳到那一页标题那一行，亮一下，留「跳转前」，当前章节高亮 ----
+    const hollow = (await landing(1, '')).hollow
+    await entries().filter({ hasText: '第 3 章 群作用' }).click()
+    await sleep(700)
+    const chapter = await landing(23, '第 3 章 群作用')
+    check('点「第 3 章 群作用」：到第 23 页，标题那一行停在阅读区上沿下面约 56px，亮一下', chapter.input === '23' && chapter.headTop !== null && Math.abs(chapter.headTop - 56) <= 14 && chapter.mark?.covers, chapter)
+    check('点「第 3 章 群作用」：远跳留了一个「跳转前」书签；当前章节高亮跟到这一条', chapter.hollow === hollow + 1 && chapter.current === '第 3 章 群作用', { before: hollow, after: chapter.hollow, current: chapter.current })
+    await shot('点目录项跳过去之后')
+    await entries().filter({ hasText: '1.2 子群' }).click()
+    await sleep(700)
+    const section = await landing(8, '1.2 子群')
+    check('点「1.2 子群」（在页中间）：到第 8 页，标题那一行在落点、亮一下', section.input === '8' && section.headTop !== null && Math.abs(section.headTop - 56) <= 14 && section.mark?.covers && section.current === '1.2 子群', section)
+
+    // ---- 4. 重新识别中途停止：目录不动 ----
+    await throttle(12)
+    await refMenu('重新识别')
+    await page.waitForFunction(() => [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)?.querySelector('.ref-button.indexing'))
+    const during = await listed()
+    await refMenu('停止')
+    await throttle(1); await sleep(300)
+    check('重新识别时旧目录一直留着；中途停止后目录照旧、工具条回到已识别', during.length === 10 && (await listed()).length === 10 && await refPhase() === 'done' && !(await detectButton().count()))
+
+    // ---- 5. 关掉、刷新（相当于重开应用）再打开：目录还在，不用再识别 ----
+    await closeTab(TOC)
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await openDoc(TOC); await openOutline()
+    await entries().first().waitFor()
+    check('关掉再打开：目录直接就有，工具条是已识别', (await listed()).length === 10 && await refPhase() === 'done' && !(await detectButton().count()), await listed())
+
+    // ---- 6. 自带书签的书：目录照旧，不出现按钮，识别时不认目录 ----
+    await page.evaluate(() => {
+      window.__tocButtonSeen = false
+      window.__tocButtonObserver = new MutationObserver(() => { if (document.querySelector('.outline-detect')) window.__tocButtonSeen = true })
+      window.__tocButtonObserver.observe(document.body, { subtree: true, childList: true })
+    })
+    await openDoc(BUILT_IN); await openOutline()
+    await entries().first().waitFor()
+    const builtIn = await listed()
+    check('自带书签的书：目录栏列出书签，不出现「识别目录」', builtIn.length > 0 && !(await detectButton().count()), builtIn)
+    await refMenu('识别'); await waitIndexed(); await sleep(300)
+    const after = await listed()
+    const builtInRecord = await stored(BUILT_IN)
+    const flashed = await page.evaluate(() => { window.__tocButtonObserver.disconnect(); return window.__tocButtonSeen })
+    check('自带书签的书：识别书内链接后目录不变，记录里没有第 6 项，按钮一次也没闪过', JSON.stringify(after.map(item => item.title)) === JSON.stringify(builtIn.map(item => item.title)) && builtInRecord && builtInRecord.length <= 5 && !flashed, { record: builtInRecord?.length, flashed })
+    await closeTab(BUILT_IN)
+
+    // ---- 7. 有字但认不出：「没认出目录。」 ----
+    await openDoc(PLAIN); await openOutline()
+    await detectButton().click(); await waitIndexed(); await sleep(300)
+    check('认过但没认出：目录栏写「没认出目录。」，没有按钮', (await panelText()) === '目录\n没认出目录。' && !(await detectButton().count()) && await refPhase() === 'done', await panelText())
+    await shot('没认出')
+    // 从工具条重新识别：「没认出目录。」下面也写进度；停止后回到「没认出目录。」。
+    await throttle(12)
+    await refMenu('重新识别')
+    await page.locator(`${reader} .document-outline .outline-progress`).waitFor()
+    const again = await panelText()
+    await shot('选择-重新识别中-没认出')
+    await refMenu('停止')
+    await throttle(1); await sleep(300)
+    check('没认出的书重新识别：「没认出目录。」下面写进度，停止后回到「没认出目录。」', /^目录\n没认出目录。\n正在识别 \d+%$/.test(again) && (await panelText()) === '目录\n没认出目录。', again)
+    await closeTab(PLAIN)
+
+    // ---- 8. 扫描版：「扫描版没有文字，认不出目录。」 ----
+    await openDoc(SCAN); await openOutline()
+    await detectButton().click(); await waitIndexed(); await sleep(300)
+    check('扫描版：目录栏写「扫描版没有文字，认不出目录。」，工具条是没有文字层', (await panelText()) === '目录\n扫描版没有文字，认不出目录。' && !(await detectButton().count()) && await refPhase() === 'textless', await panelText())
+    await shot('扫描版')
+    // 0.10.172 以前识别过的扫描版：记录里只有第 5 项（1），没有第 6 项。按「没有第 6 项 = 还没认过目录」显示按钮。
+    await page.evaluate(async name => {
+      const { library } = await import('/src/sdk/index.ts')
+      const doc = (await library.list()).find(item => item.name === name), key = 'pdf.references.' + doc.id
+      await library.setSetting(key, JSON.stringify(JSON.parse(await library.getSetting(key)).slice(0, 5)))
+    }, SCAN)
+    await closeTab(SCAN)
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await openDoc(SCAN); await openOutline()
+    await detectButton().waitFor()
+    check('旧版本存下的扫描版记录（没有第 6 项）：工具条是没有文字层，目录栏照「没认过」放按钮', await refPhase() === 'textless' && (await panelText()).startsWith('目录\n此文档没有目录。'), await panelText())
+    await shot('旧扫描版记录')
+    await closeTab(SCAN)
+
+    // ---- 9. 五种风格下的按钮样子（给自己核对）、深色、构成主义 ----
+    for (const [style, theme] of [['sketch', 'light'], ['glass', 'light'], ['crystal', 'light'], ['warm', 'light'], ['constructivist', 'light'], ['sketch', 'dark'], ['constructivist', 'dark']]) {
+      await appearance({ style, theme })
+      await openDoc(LOOK); await openOutline()
+      const box = await panel().boundingBox()
+      await page.screenshot({ path: join(out, `button-${style}-${theme}.png`), clip: { x: box.x, y: box.y, width: box.width, height: Math.min(box.height, 220) } })
+      const look = await detectButton().evaluate(button => { const s = getComputedStyle(button); return { height: button.getBoundingClientRect().height, color: s.color, background: s.backgroundColor, font: s.fontSize } })
+      check(`按钮在 ${style}/${theme} 下看得见`, look.height >= 26, look)
+    }
+    await appearance({ style: 'sketch', theme: 'dark' })
+    await openDoc(TOC); await openOutline(); await sleep(400)
+    await shot('深色')
+    await appearance({ style: 'constructivist', theme: 'light' })
+    await openDoc(TOC); await openOutline(); await sleep(400)
+    await shot('构成主义')
+    await appearance({ style: 'sketch', theme: 'light' })
+  }
+} catch (error) {
+  check('脚本跑完', false, error.message.split('\n').slice(0, 8).join(' | '))
+  await page.screenshot({ path: join(out, 'failure.png') }).catch(() => {})
+}
+const unique = [...new Set(errors)]
+check('页面没有报错', !unique.length, unique.slice(0, 10))
+writeFileSync(join(out, args.book ? 'book-checks.json' : 'report.json'), JSON.stringify({ passed: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, results, errors: unique }, null, 1))
+console.log(results.every(r => r.ok) ? `✓ 全部通过（${results.length} 项）` : `✗ ${results.filter(r => !r.ok).length} 项没过`)
+await browser.close()
+await Promise.race([server.close(), sleep(3000)])
+process.exit(results.every(r => r.ok) ? 0 : 1)
