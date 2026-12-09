@@ -561,7 +561,8 @@ async function restoreReferences(current: number, key: string) {
     const stored = deserializeReferences(raw, identity, pdfjs.version, pdf.numPages)
     if (stored) {
       showReferences(stored.links); refState.value = restoredState(stored)
-      if (stored.outline) void showDetected({ items: stored.outline, textless: stored.textless })
+      // 以前存下的扫描版记录没有目录这一项：直接按扫描版说，和工具条的「没有文字层」一致。
+      if (stored.outline || stored.textless) void showDetected({ items: stored.outline ?? [], textless: stored.textless })
     }
   }
   if (current === epoch) {

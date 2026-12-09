@@ -375,7 +375,7 @@ try {
     await detectButton().click(); await waitIndexed(); await sleep(300)
     check('扫描版：目录栏写「扫描版没有文字，认不出目录。」，工具条是没有文字层', (await panelText()) === '目录\n扫描版没有文字，认不出目录。' && !(await detectButton().count()) && await refPhase() === 'textless', await panelText())
     await shot('扫描版')
-    // 0.10.172 以前识别过的扫描版：记录里只有第 5 项（1），没有第 6 项。按「没有第 6 项 = 还没认过目录」显示按钮。
+    // 以前识别过的扫描版：记录里只有第 5 项（1），没有第 6 项。目录栏直接写扫描版那句，不放按钮。
     await page.evaluate(async name => {
       const { library } = await import('/src/sdk/index.ts')
       const doc = (await library.list()).find(item => item.name === name), key = 'pdf.references.' + doc.id
@@ -384,8 +384,9 @@ try {
     await closeTab(SCAN)
     await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
     await openDoc(SCAN); await openOutline()
-    await detectButton().waitFor()
-    check('旧版本存下的扫描版记录（没有第 6 项）：工具条是没有文字层，目录栏照「没认过」放按钮', await refPhase() === 'textless' && (await panelText()).startsWith('目录\n此文档没有目录。'), await panelText())
+    await page.waitForFunction(() => [...document.querySelectorAll('.pdf-reader')].find(e => e.offsetParent)?.querySelector('.ref-button.textless'))
+    await sleep(300)
+    check('旧版本存下的扫描版记录（没有第 6 项）：工具条是没有文字层，目录栏直接写「扫描版没有文字，认不出目录。」，没有按钮', await refPhase() === 'textless' && (await panelText()) === '目录\n扫描版没有文字，认不出目录。' && !(await detectButton().count()), await panelText())
     await shot('旧扫描版记录')
     await closeTab(SCAN)
 
