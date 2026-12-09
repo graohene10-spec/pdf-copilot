@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { restoreNotes } from '../ai/explain'
-import { ref, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
 import 'katex/dist/katex.min.css'
 import { library } from '../sdk'
 import { documentMarkdown } from '../reader/markdown-document'
@@ -16,6 +16,10 @@ import { selectionText } from '../reader/selection-text'
 import ReaderSearch from './ReaderSearch.vue'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
+import ReferenceButton from './ReferenceButton.vue'
+import MarkdownPeek from './MarkdownPeek.vue'
+import { refIdle, type RefState } from '../reader/reference-status'
+import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement, type MdRefTarget } from '../reader/markdown-links'
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
 
 const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
@@ -88,6 +92,8 @@ function selectedText() {
 // 滚动事件一帧可能来好几次：读位置的活合到下一帧做一次。
 let progressFrame = 0
 function scrolled() {
+  // 正文滚走了，悬停的预览就对不上链接了：收起来（钉住的不动）。
+  if (!inPeek) { clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek() }
   if (widthDragging) return
   if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; progress() })
   if (ink.state.enabled) inkSchedule()
@@ -735,6 +741,8 @@ async function renderDocument() {
   if (epoch !== current) return
   // 文档里的 ui 代码块（总结文档里的图解、可交互界面）：先画出来再恢复滚动位置，它们会撑开高度。
   if (body.value && !raw.value && text.includes('```ui')) mountIntelligentUi(body.value)
+  // 识别过的文档：每次画好都重新铺一遍书内链接（在下面重建搜索之前，搜索要按拆开以后的文字节点建）。
+  if (refWanted && !raw.value) layReferences()
   const first = !keepLine && heavy.value && startLine > 0 && (startLine > 1 || startPart > 0 || targetProgress > 0)
   // 库里只存了比例、行号还停在开头的：按比例折成行号，仍旧不用高度比例。
   const begin = first && startLine <= 1 && targetProgress > 0 ? Math.round(targetProgress * (totalLines - 1)) + 1 : startLine
@@ -757,6 +765,7 @@ async function renderDocument() {
   }
   rendered = true
   blockCache = undefined
+  peekEpoch.value++
   measureBlocks()
   if (settle && active && scroll.value) holdAt(settle)
   if (body.value) restoreNotes(body.value, props.documentId)
@@ -774,7 +783,23 @@ async function render() {
     if (active) emit('error', error.value)
   }
 }
+/** 文内链接（#…）指向哪个标题：标题原文、标题的 id，或者 GitHub 式的写法（小写、空格换成 -）。 */
+function headingFor(href: string) {
+  if (!href.startsWith('#') || href === '#') return undefined
+  let id = href.slice(1)
+  try { id = decodeURIComponent(id) } catch { /* 写坏了的 %：按原样比 */ }
+  return headings.value.find(item => item.title === id || item.id === id || item.title.toLowerCase().replace(/\s+/g, '-') === id.toLowerCase())
+}
 function linkClick(event: MouseEvent) {
+  const reference = (event.target as HTMLElement)?.closest?.<MdRefElement>(`.${REF_CLASS}`)
+  if (reference?.refTarget) {
+    event.preventDefault()
+    // 拖着选字、在引用上松手也算一次点击：选着字就不跳。
+    if (window.getSelection()?.isCollapsed === false) return
+    clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek()
+    goToSpot({ block: reference.refTarget.block, label: reference.refTarget.label })
+    return
+  }
   const anchor = (event.target as HTMLElement)?.closest('a')
   const href = anchor?.getAttribute('href')
   // 指向本地文件的链接在这里打不开：点了要有回应，不能什么都不发生。
@@ -782,11 +807,155 @@ function linkClick(event: MouseEvent) {
   if (local) { event.preventDefault(); emit('error', `「${local}」是本地文件，无法在这里打开。可先把它加入文档库。`); return }
   if (href?.startsWith('#')) {
     event.preventDefault()
-    const id = decodeURIComponent(href.slice(1))
-    const heading = headings.value.find(item => item.title === id || item.id === id || item.title.toLowerCase().replace(/\s+/g, '-') === id.toLowerCase())
-    if (heading) goToHeading(heading.id)
+    const heading = headingFor(href)
+    if (heading) { clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek(); goToHeading(heading.id) }
   }
 }
+// ---- 书内链接：点「识别」后，「定理 3.2」「式 (2.4)」这类编号引用带一道下划线，点了跳到被引的那一处 ----
+// 识别规则和 PDF 是同一套（markdown-refs.ts）。识别过的文档在设置里记一笔，以后每次画好（打开、内容变了、从源码切回来）都自动识别：
+// 很快，同步做完，不存结果。作者自己写的文内链接（#标题）不用识别，指上去就有预览。
+const refState = ref<RefState>(refIdle)
+const refKey = 'md.references.' + props.documentId
+let refWanted = false
+/** 上一次识别时按顺序取的叶子块：引用上记的是第几块，跳转、预览都从这里找。 */
+let refBlocks: HTMLElement[] = []
+void library.getSetting(refKey).then(value => { if (value === '1' && !refWanted) { refWanted = true; if (rendered && !raw.value) layReferences() } }).catch(() => {})
+function layReferences() {
+  const article = body.value
+  if (!article || raw.value) return
+  clearReferenceLinks(article)
+  const collected = collectBlocks(article)
+  refBlocks = collected.elements
+  refState.value = { ...refIdle, phase: 'done', count: layReferenceLinks(article, collected) }
+  // 文字节点拆开了：搜索按新的节点重建。
+  searchIndex = undefined
+  if (rendered && searchQuery.value.trim()) runSearch(true, false)
+}
+function startReferences() {
+  if (!rendered || raw.value) return
+  refWanted = true
+  clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek()
+  layReferences()
+  void library.setSetting(refKey, '1').catch(() => {})
+}
+function refKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.isComposing) return
+  const reference = (event.target as HTMLElement)?.closest?.<MdRefElement>(`.${REF_CLASS}`)
+  if (!reference?.refTarget) return
+  // 不让外面的滚动区把它当成读者自己在按键滚动、停掉刚开始的跳转。
+  event.preventDefault(); event.stopPropagation()
+  goToSpot({ block: reference.refTarget.block, label: reference.refTarget.label })
+}
+/** 卡片和跳转的目标：识别出来的引用记第几块，文内链接记标题的 id。 */
+type MdSpot = { block?: number; heading?: string; label: string }
+function spotElement(spot: MdSpot) {
+  const element = spot.heading ? body.value?.querySelector<HTMLElement>(`[id="${CSS.escape(spot.heading)}"]`) : spot.block !== undefined ? refBlocks[spot.block] : undefined
+  return element?.isConnected ? element : undefined
+}
+function goToSpot(spot: MdSpot) {
+  if (!active || raw.value) return
+  if (spot.heading) { goToHeading(spot.heading); return }
+  const element = spotElement(spot)
+  if (element) land(element)
+}
+// 落点离视口上沿留一段（和 PDF 一样）：目标那一行上面还看得到一点上文。
+const LAND = 56
+/** 跳到被引的那一块：远跳先留「跳转前」，那一块的第一行停在视口上方，亮一下。 */
+function land(element: HTMLElement) {
+  if (!scroll.value) return
+  leaveFor(element.getBoundingClientRect().top)
+  glideTo(() => topAt(element.getBoundingClientRect().top, LAND))
+  markLanding(element)
+}
+/** 落点亮一下（样子和 PDF 的一样）：这一块的第一行，公式整块。亮框挂在它所在的顶层块里，跟着它走，一会儿就淡掉。 */
+function markLanding(element: HTMLElement) {
+  const holder = element.closest<HTMLElement>('.markdown-paper > div > *') || element
+  const marker = document.createElement('div')
+  marker.className = 'citation-highlight landing'
+  holder.append(marker)
+  const base = (marker.offsetParent || holder).getBoundingClientRect(), box = element.getBoundingClientRect(), scale = zoom.value || 1
+  let top = box.top, bottom = box.bottom
+  if (!element.matches('.markdown-math')) {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const rects = [...range.getClientRects()].filter(rect => rect.width > .5 && rect.height > .5), first = rects[0]
+    if (first) {
+      const row = rects.filter(rect => Math.abs(rect.top + rect.height / 2 - first.top - first.height / 2) < first.height / 2)
+      top = Math.min(...row.map(rect => rect.top)); bottom = Math.max(...row.map(rect => rect.bottom))
+    }
+  }
+  Object.assign(marker.style, { left: `${(box.left - base.left) / scale - 3}px`, top: `${(top - base.top) / scale - 2}px`, width: `${box.width / scale + 6}px`, height: `${(bottom - top) / scale + 4}px` })
+  const timer = setTimeout(() => clear(), 2400)
+  const clear = () => { clearTimeout(timer); marker.remove(); transientMarkers.delete(clear) }
+  transientMarkers.add(clear)
+}
+// ---- 预览小卡片：指着引用或文内链接 0.3 秒弹出，可以钉住成小窗、拖动、同时钉好几张（和 PDF 的一样） ----
+type MdPeekItem = { id: number; spot: MdSpot; left: number; top: number; width: number; height: number; pinned: boolean }
+const peeks = ref<MdPeekItem[]>([])
+// 阅读器切走（缓存起来）时把小窗一起卸掉，切回来重新挂上。
+const awake = ref(true)
+// 正文每画一遍加一：小窗按新的正文重新抄一份（旧的图片地址已经作废），滚到的位置照旧。
+const peekEpoch = ref(0)
+// 每个小窗里滚到的位置（按小窗 id）：重新挂上时原样回去。不做成响应式，滚动时不让整个阅读器跟着重排模板。
+const peekScroll = new Map<number, number>()
+watch(peeks, list => { for (const id of peekScroll.keys()) if (!list.some(item => item.id === id)) peekScroll.delete(id) })
+// 小窗挂在工作区（.app-main）里专门的 .peek-layer 上，和 PDF 的一样（层级见 PdfReader 里的说明）。
+const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
+// 卡片里的字比正文小一点。
+const peekFont = computed(() => Math.round(Math.max(12, Math.min(16, displayFontSize.value * .85)) * 10) / 10)
+let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
+const PEEK_LINKS = `.${REF_CLASS}, a[href^="#"]:not([data-local-link])`
+function spotOf(link: HTMLElement): MdSpot | undefined {
+  const target = (link as MdRefElement).refTarget
+  if (target) return { block: target.block, label: target.label }
+  const heading = headingFor(link.getAttribute('href') || '')
+  return heading ? { heading: heading.id, label: heading.title } : undefined
+}
+function linkOver(event: PointerEvent) {
+  if (raw.value) return
+  const link = (event.target as HTMLElement).closest?.<HTMLElement>(PEEK_LINKS)
+  if (!link || !body.value?.contains(link)) return
+  clearTimeout(hideTimer)
+  if (link === hoverLink) return
+  hoverLink = link
+  clearTimeout(hoverTimer)
+  const { clientX: x, clientY: y } = event
+  hoverTimer = setTimeout(() => openPeek(link, x, y), 300)
+}
+function linkOut(event: PointerEvent) {
+  const link = (event.target as HTMLElement).closest?.(PEEK_LINKS)
+  if (!link || link.contains(event.relatedTarget as Node)) return
+  clearTimeout(hoverTimer); hoverLink = null
+  hidePeekSoon()
+}
+function hidePeekSoon() { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!inPeek) dropHoverPeek() }, 220) }
+function dropHoverPeek() { if (peeks.value.some(item => !item.pinned)) peeks.value = peeks.value.filter(item => item.pinned) }
+function openPeek(link: HTMLElement, x: number, y: number) {
+  const spot = spotOf(link)
+  if (!spot || !spotElement(spot) || hoverLink !== link || !active || raw.value || !link.isConnected) return
+  // 维基百科那样的小卡片，挂在链接上：左沿对着链接的左端，窗口太窄就收窄，不出窗口；下面放得下就放在链接下面，不然放上面。
+  // 引用折成两行时按指着的那一行摆。head：标题栏 30 加上下两条边线。
+  const rects = [...link.getClientRects()]
+  const at = rects.find(rect => y >= rect.top - 1 && y <= rect.bottom + 1 && x >= rect.left - 1 && x <= rect.right + 1) || rects[0] || link.getBoundingClientRect()
+  const head = 32, width = Math.min(420, window.innerWidth - 16), height = 240
+  const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
+  const below = at.bottom + 6, above = at.top - 6 - height - head
+  const top = below + height + head <= window.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, window.innerHeight - height - head - 8)) : above
+  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, spot, left, top, width, height, pinned: false }]
+}
+function peekGo(item: MdPeekItem) {
+  if (!item.pinned) { inPeek = false; dropHoverPeek() }
+  goToSpot(item.spot)
+}
+function peekPin(item: MdPeekItem) { item.pinned = true; inPeek = false }
+function peekClose(item: MdPeekItem) { peeks.value = peeks.value.filter(other => other !== item) }
+function peekEnter() { inPeek = true; clearTimeout(hideTimer) }
+function peekLeave(item: MdPeekItem) { inPeek = false; if (!item.pinned) hidePeekSoon() }
+function forgetHover() { clearTimeout(hoverTimer); clearTimeout(hideTimer); hoverLink = null; inPeek = false; dropHoverPeek() }
+// 换了内容：引用的块号、标题都对不上了，小窗全收掉（和 PDF 换书时一样）。查看源码时悬停的收掉，钉住的藏起来，切回来原样回来。
+watch(() => props.data, () => { forgetHover(); peeks.value = [] })
+watch(raw, forgetHover)
+onBeforeUnmount(() => { clearTimeout(hoverTimer); clearTimeout(hideTimer) })
 watch([() => props.data, raw], render)
 watch(searchQuery, () => scheduleSearch())
 watch(() => props.fontSize, value => { displayFontSize.value = clampMarkdownFontSize(value); void nextTick(progress) })
@@ -838,10 +1007,13 @@ function suspend() {
   searchHighlighter.clear()
   for (const clear of transientMarkers) clear()
   cancelCapture()
+  // 预览：悬停的收掉，钉住的随阅读器一起收起来，切回来原样挂回去。
+  awake.value = false; forgetHover()
 }
 async function resume() {
   if (active) return
   active = true
+  awake.value = true
   const visible = ++activation
   await nextTick()
   if (!active || visible !== activation) return
@@ -873,20 +1045,29 @@ defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title:
       <button class="quiet-button crop-toggle" :class="{ active: capture }" @click="toggleCapture" data-tip="框选公式、图表或段落，发给阅读助手" :data-tip-key="shortcuts?.capture"><AppIcon name="crop" :size="17" />{{ capture ? '拖动框选' : '框选' }}</button>
       <InkButton :active="ink.state.enabled" :tip-key="shortcuts?.inkPen" @click="toggleInk" />
       <button class="quiet-button" :class="{ active: raw }" :aria-pressed="raw" :aria-label="raw ? '阅读视图' : '查看源码'" :data-tip="raw ? '阅读视图' : '查看源码'" @click="raw = !raw"><AppIcon name="code" :size="17" /></button>
+      <ReferenceButton :state="refState" :disabled="raw || !!error" @start="startReferences" />
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCurrent" :total="searchTotal" :status="searchStatus" :shortcut="props.findShortcut" @next="moveSearch(1)" @previous="moveSearch(-1)" @clear="clearSearch" />
     </div>
     <div class="reader-engine-body">
       <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in headings" :key="item.id" :class="[`depth-${Math.min(3, Math.max(0, item.level - 1))}`, { current: index === currentHeading }]" :style="{ '--depth': Math.max(0, item.level - 1) }" :aria-current="index === currentHeading ? 'location' : undefined" @click="goToHeading(item.id)"><span class="outline-title">{{ item.title }}</span></button><p v-if="!headings.length" class="subtle">此文档没有目录。</p></aside>
       <div class="markdown-viewport">
-        <div ref="scroll" class="markdown-scroll" @scroll="scrolled" @wheel.passive="stopGlide" @pointerdown="stopGlide" @keydown="glideKey"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': raw, heavy }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @click="linkClick"><pre v-if="raw" style="font-size: inherit">{{ sections[0] }}</pre><template v-else><div v-for="(html, index) in sections" :key="index" v-html="html"></div></template></article></div></div>
+        <div ref="scroll" class="markdown-scroll" @scroll="scrolled" @wheel.passive="stopGlide" @pointerdown="stopGlide" @keydown="glideKey" @pointerover="linkOver" @pointerout="linkOut"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': raw, heavy }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @keydown="refKeydown" @click="linkClick"><pre v-if="raw" style="font-size: inherit">{{ sections[0] }}</pre><template v-else><div v-for="(html, index) in sections" :key="index" v-html="html"></div></template></article></div></div>
         <InkPalette v-if="ink.state.enabled" :mode="ink.state.mode" :colors="ink.state.colors" :last-tool="ink.state.lastTool" :can-undo="ink.state.canUndo" :page-has-ink="ink.state.pageHasInk" :selected="ink.state.selected" :status="ink.state.status" clear-label="清除全部标记（可撤销）" @mode="ink.setMode" @color="ink.setColor" @delete-selected="ink.deleteSelection" @undo="ink.undo" @clear="ink.clearPage" @close="ink.exit" />
       </div>
       <div v-if="error" class="reader-overlay error-state"><AppIcon name="file" :size="34" /><p>{{ error }}</p><button @click="render">重试</button></div>
     </div>
+    <Teleport :to="peekLayer">
+      <template v-if="awake">
+        <MarkdownPeek v-for="item in peeks" :key="`${item.id}-${peekEpoch}`" :source="raw ? undefined : spotElement(item.spot)" :label="item.spot.label" :font-size="peekFont" :left="item.left" :top="item.top" :width="item.width" :height="item.height" :pinned="item.pinned" :hidden="raw" :scroll="peekScroll.get(item.id)" @scroll="top => peekScroll.set(item.id, top)" @go="peekGo(item)" @pin="peekPin(item)" @close="peekClose(item)" @enter="peekEnter" @leave="peekLeave(item)" @move="(left, top) => { item.left = left; item.top = top }" />
+      </template>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
 /* 指向本地文件的链接：灰一些、虚线下划线，一看就知道和能点开的链接不一样。 */
 .markdown-paper :deep(a[data-local-link]) { color: var(--muted); text-decoration: underline dashed; cursor: help; }
+/* 书内链接按钮紧挨搜索框左边（和 PDF 一样）。 */
+.reader-tools > .ref-button-host { margin-left: auto; }
+.reader-tools > .ref-button-host + .reader-search { margin-left: 0; }
 </style>
