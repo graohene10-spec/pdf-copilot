@@ -84,6 +84,9 @@ ${filler(10)}
 ${filler(8)}
 `
 const PLAIN = '# 没有编号的文档\n\n这里只有普通的段落，没有定理，也没有编号。\n'
+// 长文：块多到分组排版（屏外的组跳过排版），每节一条定理、引上一节的定理。用来看分组时的卡片、跳转和识别要多久。
+const SECTIONS = 120
+const LONG = `# 长文\n\n${Array.from({ length: SECTIONS }, (_, i) => `## ${i + 1} 第 ${i + 1} 节\n\n**定理 ${i + 1}.1** 这是第 ${i + 1} 节的定理。\n\n${filler(24)}\n\n${i ? `回到定理 ${i}.1 再看一遍。` : '第一节没有可回看的定理。'}`).join('\n\n')}\n`
 
 const report = { passed: false, checks: [], links: [], choices: {} }
 const errors = []
@@ -391,6 +394,30 @@ try {
   await shot('按钮和菜单-没有认出')
   await closeMenu()
   check('没有编号的文档识别后：「没有认出书内链接」')
+
+  // ---- 长文（分组排版）：识别要多久，卡片跨组带上后面的块，跳转落点照样准 ----
+  await addMarkdown('长文.md', LONG)
+  assert.ok(await page.locator('.markdown-paper.heavy').count(), '长文应该是分组排版')
+  state = await menu()
+  const began = Date.now()
+  await state.panel.getByRole('button', { name: '识别' }).click()
+  await page.waitForFunction(count => document.querySelectorAll('.markdown-paper .md-ref-link').length >= count, SECTIONS - 1)
+  const took = Date.now() - began
+  const longCount = await page.locator('.markdown-paper .md-ref-link').count()
+  assert.equal(longCount, SECTIONS - 1)
+  const lastCite = page.locator('.markdown-paper p', { hasText: `回到定理 ${SECTIONS - 1}.1` })
+  await lastCite.evaluate(element => element.scrollIntoView({ block: 'center' }))
+  await settle()
+  card = await hover(lastCite.locator('.md-ref-link'))
+  const following = await page.locator('.page-peek .md-peek-paper').evaluate(paper => paper.querySelectorAll('p').length)
+  assert.ok(card.first.startsWith(`定理 ${SECTIONS - 1}.1`), card.first)
+  assert.ok(following > 8, `卡片里应该跨组带上后面的块：${following}`)
+  await lastCite.locator('.md-ref-link').click()
+  await settle()
+  const longLanded = await page.evaluate(label => { const view = document.querySelector('.reader-pane:not([hidden]) .markdown-scroll'), target = [...document.querySelectorAll('.markdown-paper p')].find(p => p.textContent.startsWith(label)); return Math.round(target.getBoundingClientRect().top - view.getBoundingClientRect().top) }, `定理 ${SECTIONS - 1}.1`)
+  assert.ok(Math.abs(longLanded - 56) < 6, String(longLanded))
+  report.longDocument = { sections: SECTIONS, characters: LONG.length, links: longCount, recognizeMs: took, cardBlocks: following, landed: longLanded }
+  check('长文（分组排版）：识别、卡片跨组、跳转落点', report.longDocument)
 
   // ---- 深色 ----
   await page.getByRole('tab', { name: NAME, exact: true }).click()
