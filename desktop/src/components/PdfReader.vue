@@ -529,11 +529,14 @@ async function land(spot: Spot) {
 /** 点目录里的一条：跳过去，这一条马上亮起来并一直亮着，直到读者滚开。 */
 async function openOutlineEntry(item: OutlineEntry, index: number) {
   const pin = pinned.value = { index }, before = viewer?.explicitPosition
+  // 跳转出错（书签指向的页解析不出）也走 finally：没跳成，这一条就放开，错误照旧报出去。
   try { await (item.spot ? land(item.spot) : destination(item.dest)) }
-  catch { /* 书签指向的页解析不出：没跳，下面照常把这一条放开。 */ }
-  if (pinned.value !== pin) return
-  const mark = viewer?.explicitPosition
-  pinned.value = mark && mark !== before && container.value && Math.abs(mark.top - container.value.scrollTop) <= 1 ? { index, mark } : undefined
+  finally {
+    if (pinned.value === pin) {
+      const mark = viewer?.explicitPosition
+      pinned.value = mark && mark !== before && container.value && Math.abs(mark.top - container.value.scrollTop) <= 1 ? { index, mark } : undefined
+    }
+  }
 }
 let readingFrame = 0
 /** 滚动后（每帧最多一次）重新算读到哪儿；读者滚开了，刚点的那一条就不再一直亮。 */

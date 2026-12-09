@@ -91,8 +91,8 @@ function tocBook(pages = 40) {
 const plainBook = (pages = 4) => writePdf(Array.from({ length: pages }, (_, i) => [...bodyLines(28, 640, i), { text: String(i + 1), size: 10, x: 245, y: 40 }]))
 const scanBook = (pages = 3) => writePdf(Array.from({ length: pages }, () => Array.from({ length: 24 }, (_, i) => ({ raw: `0.35 g 60 ${620 - i * 22} ${300 + (i * 37) % 80} 9 re f` }))))
 // 封面比正文页矮（很多扫描书这样）：没画过的页先按第 1 页的尺寸估着排。自带书签，落点是各节标题上面一点（XYZ 的高度）。
-// 最后一页上下两条：文末那一屏滚不到落点，点了也要亮它。
-const COVER_HEADS = [[6, '冷跳甲节', 430], [14, '冷跳乙节', 300], [22, '冷跳丙节', 520], [30, '冷跳丁节', 380], [38, '冷跳戊节', 260], [40, '文末上一节', 480], [40, '文末下一节', 200]]
+// 最后一页上下两条，都在文末那一屏、都滚不到落点：点了也要亮它。
+const COVER_HEADS = [[6, '冷跳甲节', 430], [14, '冷跳乙节', 300], [22, '冷跳丙节', 520], [30, '冷跳丁节', 380], [38, '冷跳戊节', 260], [40, '文末上一节', 330], [40, '文末下一节', 200]]
 const coverTop = y => y + 22
 function coverBook(pages = 40) {
   const list = Array.from({ length: pages }, (_, i) => {
@@ -537,9 +537,15 @@ try {
     for (const title of ['文末下一节', '文末上一节']) {
       await entries().filter({ hasText: title }).click(); await sleep(900)
       check(`文末那一屏（滚不到落点）：点自带书签「${title}」，亮的是它`, await currentTitle() === title, await currentTitle())
-      // 给主人看：点「文末下一节」，它停在屏幕中间（滚不到落点），亮的还是它。
-      if (title === '文末下一节') await shot('选择-文末一屏点了亮它')
     }
+    // 给主人看两条规则不一致的地方：点「文末上一节」（滚不到落点），刚点完亮它；
+    // 自己往上滚 2px，最后一页下沿还露着，按「滚到底亮露出来的最后一条」就换成「文末下一节」。
+    const upper = await landing(40, '文末上一节')
+    await shot('选择-文末一屏点上一节')
+    await nudge(-2)
+    const flipped = await currentTitle()
+    console.log(`INFO  文末一屏点「文末上一节」：标题停在 ${upper.headTop}px，亮 ${upper.current}；往上滚 2px 后亮 ${flipped}`)
+    await shot('选择-文末一屏点上一节-滚一下')
     // 自己滚到底（不是点目录）：最后一页的下沿露出来，露出来的最后一条亮。
     await page.locator(`${reader} .pdf-scroll`).evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight })
     await sleep(600)
