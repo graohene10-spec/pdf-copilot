@@ -584,7 +584,7 @@ const capture: Play = async (stage, scene, say) => {
   await stage.wait(1300)
 
   // 没开的书里右键拖了一段：松手时底下提示一键开启，点提示里的「开启」。
-  say({ text: '在文档里右键，开启「右键拖动截图」', mouse: 'right' })
+  say({ text: '在文档里按住右键拖，提示里点「开启」', mouse: 'right' })
   stage.look({ x: 600, y: 520 }, 1.4)
   await stage.move('.tw-page', { at: [.5, .5] })
   await stage.tween(620, k => { scene.scroll = k * 120 })
