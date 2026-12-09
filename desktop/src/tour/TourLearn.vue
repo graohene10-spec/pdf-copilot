@@ -2,7 +2,7 @@
 /* 学习一课的示意：助手栏里的设定表、一来一回的对话和题目，以及助手栏左边那一栏大纲。 */
 import { computed, onMounted, shallowRef, watch } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
-import { LEARN, QUIZZES, TURNS } from './lesson-learn'
+import { LEARN, PLAN_TURN, QUIZZES, TURNS } from './lesson-learn'
 import type { Scene } from './lessons'
 
 const props = defineProps<{ scene: Scene; place: 'chat' | 'plan' }>()
@@ -69,6 +69,11 @@ const settled = props.scene.learn.shown
             </section>
             <div v-if="turn.quiz.length > 1" class="tl-fold" :class="{ shut: learn.sent[0] }"><div><p class="tl-all"><span>{{ filled }} / {{ turn.quiz.length }}</span><b :class="{ ready: filled === turn.quiz.length }">一起提交</b></p></div></div>
           </template>
+          <!-- 给出大纲的那条回答底下：和真的一样列出编号大纲，下面「想调整就直接说」和「就这样开始」；开始以后收起。 -->
+          <div v-if="index === PLAN_TURN" class="tl-fold" :class="{ shut: learn.stage !== 'plan' }"><div><div class="tl-inline">
+            <ol><li v-for="(node, at) in LEARN.nodes" :key="node[0]"><i>{{ at + 1 }}</i><span>{{ node[0] }}</span><small>{{ node[1] }}</small></li></ol>
+            <p class="tl-inline-foot"><span>想调整就直接说</span><b class="tl-begin">就这样开始</b></p>
+          </div></div></div>
         </div></div>
       </div>
     </Transition>
@@ -133,6 +138,18 @@ i{font-style:normal}
 .tl-turn.old{animation:none}
 .tl-me{align-self:flex-end;max-width:86%;padding:8px 12px;border-radius:14px 14px 4px 14px;background:color-mix(in srgb,var(--ink) 7%,transparent);font-size:13px;white-space:pre-line}
 .tl-say{font-size:13px;line-height:1.7}
+/* 对话里的大纲：照应用里的 .plan-inline，编号、标题、页码，底下一句话和实心的「就这样开始」。 */
+.tl-inline{margin:10px 0 4px;padding:11px 13px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:11px;background:var(--surface);font-size:12.5px}
+.tl-inline ol{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+.tl-inline li{display:flex;align-items:baseline;gap:9px;line-height:1.45}
+.tl-inline li i{flex:none;width:1.4em;color:var(--muted);font-size:11px;font-style:normal;font-variant-numeric:tabular-nums;text-align:right}
+.tl-inline li span{flex:1;min-width:0}
+.tl-inline li small{flex:none;color:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums}
+.tl-inline-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px}
+.tl-inline-foot span{color:var(--muted);font-size:11.5px}
+.tl-begin{height:30px;padding:0 16px;border-radius:8px;background:var(--accent);color:var(--accent-on,#fff);font-size:12.5px;font-weight:600;line-height:30px}
+.tw-world[data-look='sketch'] .tl-inline{border-width:1.5px;border-radius:14px 10px 13px 11px / 11px 14px 10px 13px}
+.tw-world[data-look='sketch'] .tl-begin{border-radius:12px 9px 11px 8px / 9px 12px 8px 11px}
 .tl-ghost,.tl-cite.ghost{visibility:hidden}
 .tl-cite{display:inline-flex;align-items:center;height:19px;margin:0 2px;padding:0 6px;border:1px solid var(--line-soft);border-radius:5px;background:color-mix(in srgb,var(--ink) 4%,transparent);color:var(--secondary);font-size:10.5px;font-weight:600;line-height:1;vertical-align:1px}
 /* 收起、展开：高度跟着走，不让下面的东西跳。 */

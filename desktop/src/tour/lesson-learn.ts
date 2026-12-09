@@ -54,6 +54,8 @@ export const TURNS: Turn[] = [
   { me: `调整大纲：${WISH}` },
   { say: ['在最后加了一节「习题 5.1–5.8」。'] },
 ]
+/* 给出大纲的那条回答：对话里在它底下列出大纲。 */
+export const PLAN_TURN = 4
 const spoken = (turn: number) => { const item = TURNS[turn]!; return 'say' in item ? item.say.join('').length : 0 }
 
 async function click(stage: Stage, target: string, at?: [number, number]) {
@@ -123,13 +125,13 @@ export const learn: Play = async (stage, scene, say) => {
   await stage.wait(600)
   await write(stage, scene, 4, 700)
 
-  say('看过大纲，点「就这样开始」')
+  // 大纲同时出现在对话里和左边那一栏；点对话里的那颗。
+  say('大纲列在对话里，点「就这样开始」')
   state.stage = 'plan'
-  stage.look('.tl-plan', 1.45, [.55, .3])
+  await stage.wait(400)
+  stage.look('.tl-inline', 1.45, [.5, .45])
   await stage.wait(1400)
-  stage.look('.tl-accept', 1.45)
-  await stage.wait(300)
-  await click(stage, '.tl-accept')
+  await click(stage, '.tl-begin')
   state.stage = 'teach'; state.current = 0; state.shown = 6
   await stage.wait(250)
   stage.look('.tl-plan', 1.45, [.55, .3])
