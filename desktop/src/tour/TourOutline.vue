@@ -160,6 +160,10 @@ li.fresh .to-node{animation:to-flash 2.4s ease-out both}
 .to-menu{position:absolute;z-index:8;display:grid;gap:1px;min-width:150px;padding:5px;border:1px solid var(--glass-outline);border-radius:12px;background:var(--popup-glass,var(--surface));box-shadow:0 22px 50px -20px rgb(0 0 0 / .5),0 2px 6px rgb(0 0 0 / .08);color:var(--ink);font:12.5px/1.3 var(--font-ui,system-ui);text-align:left;white-space:nowrap}
 .tw-world.forced .to-menu{font-family:inherit}
 .tw-world[data-look='sketch'] .to-menu{border-width:1.5px}
+/* 构成主义：直角（TourWorld 里那条规则管到整个小世界）、墨线框；大纲节点和删除钮照旧是圆。 */
+.tw-world[data-look='constructivist'] .to-node>i,.tw-world[data-look='constructivist'] li.current .to-node>i::after,.tw-world[data-look='constructivist'] .to-minus{border-radius:50%!important}
+.tw-world[data-look='constructivist'] .to-col,.tw-world[data-look='constructivist'] .to-board{border-color:var(--cx-rule)}
+.tw-world[data-look='constructivist'] .to-menu{border:1.5px solid var(--cx-rule);box-shadow:0 18px 36px -22px rgb(22 20 18 / .45)}
 .to-menu span{display:flex;align-items:center;gap:8px;height:28px;padding:0 9px;border-radius:7px;transition:background-color .15s}
 .to-menu span.hot{background:color-mix(in srgb,var(--ink) 9%,transparent)}
 .to-menu span.line{margin-top:3px;border-top:1px solid var(--line-soft);border-radius:0 0 7px 7px}

@@ -139,7 +139,12 @@ const COLUMN: Record<RefId, { head: string; hit: string; rest: string[]; next: s
 .tk-dialog-leave-active{transition:opacity .2s}
 .tk-dialog-leave-to{opacity:0}
 
-/* 各风格：铅笔草稿的线粗一点、角不规整；构成主义直角。 */
-.tw-world[data-look='sketch'] :is(.tk-peek,.tk-menu,.tk-confirm){border-width:1.5px;border-color:var(--ink)}
+/* 各风格：铅笔草稿的线粗一点、角不规整；构成主义直角（TourWorld 里那条规则管到整个小世界）、墨线框。
+   这里别用 :is()：Vue 会把作用域属性挂到前面的 .tw-world 上，规则就落空了。 */
+.tw-world[data-look='sketch'] .tk-peek,.tw-world[data-look='sketch'] .tk-menu,.tw-world[data-look='sketch'] .tk-confirm{border-width:1.5px;border-color:var(--ink)}
 .tw-world[data-look='sketch'] .tk-peek{border-radius:14px 10px 13px 11px / 11px 14px 10px 13px}
+.tw-world[data-look='constructivist'] .tk-badge{border-radius:50%!important}
+.tw-world[data-look='constructivist'] .tk-peek,.tw-world[data-look='constructivist'] .tk-menu{border:1.5px solid var(--cx-rule)}
+.tw-world[data-look='constructivist'] .tk-confirm{border:2px solid var(--cx-rule);background:var(--surface)}
+.tw-world[data-look='constructivist'] .tk-btn.on{background:var(--cx-block);color:var(--cx-block-ink)}
 </style>

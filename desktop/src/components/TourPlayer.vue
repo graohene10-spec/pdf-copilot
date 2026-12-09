@@ -307,6 +307,9 @@ onBeforeUnmount(() => { alive = false; ++session; document.removeEventListener('
 
 :root[data-style='sketch'] .tour.full .tour-view{border-width:1.5px;border-radius:14px 18px 15px 19px / 18px 14px 19px 15px}
 :root[data-style='sketch'] .tour-caption{border-width:1.4px;border-radius:14px 18px 15px 17px;box-shadow:2px 3px 0 color-mix(in srgb,var(--pencil,#2e2d2a) 22%,transparent)}
+/* 构成主义：教程窗口、字幕、小节标签、按钮都是直角（应用里全部直角）；点击的涟漪照旧是圆的。
+   scoped 样式里这里不能用 :is()：Vue 会把作用域属性挂到 :root 上，规则就落空了。 */
+:root[data-cx='constructivist'] .tour-dialog,:root[data-cx='constructivist'] .tour-view,:root[data-cx='constructivist'] .tour-tag,:root[data-cx='constructivist'] .tour-dismiss,:root[data-cx='constructivist'] .tour-close,:root[data-cx='constructivist'] .tour-list button,:root[data-cx='constructivist'] .tour-beats,:root[data-cx='constructivist'] .tour-beats i,:root[data-cx='constructivist'] .tour-part,:root[data-cx='constructivist'] .tour-caption,:root[data-cx='constructivist'] .tour-caption kbd,:root[data-cx='constructivist'] .tour-all button,:root[data-cx='constructivist'] .tour-paused,:root[data-cx='constructivist'] .tour-quiet i,:root[data-cx='constructivist'] .tour-confirm{border-radius:0}
 @media(max-width:860px){.tour-list{display:none}}
 /* 深色：主按钮不反成白块。 */
 :root[data-theme='dark'] .tour-all button.primary,:root[data-theme='dark'] .tour-confirm,:root[data-theme='dark'] .tour-confirm:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 16%,var(--surface));color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent),0 10px 26px -14px rgb(0 0 0 / .6)}

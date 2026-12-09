@@ -62,7 +62,7 @@ const PAGES = [
 .tp-page .math{margin:18px 0;font-size:16px;font-style:italic;letter-spacing:.04em;text-align:center}
 .tp-no{position:absolute;left:0;right:0;bottom:30px;color:#8a8d96;font-size:12px;font-style:normal;text-align:center}
 .tw-world.dark .tp-page,:root[data-theme='dark'] .tw-world:not(.forced) .tp-page{background:#1f2023;color:#dcdde1;box-shadow:0 0 0 1px rgb(255 255 255 / .05)}
-.tw-world.dark :is(.tp-page small,.tp-no),:root[data-theme='dark'] .tw-world:not(.forced) :is(.tp-page small,.tp-no){color:#8f929a}
+.tw-world.dark .tp-page small,.tw-world.dark .tp-no,:root[data-theme='dark'] .tw-world:not(.forced) .tp-page small,:root[data-theme='dark'] .tw-world:not(.forced) .tp-no{color:#8f929a}
 
 /* 工具条：和平时那一条一样，贴着顶边，收起时整条藏到上面。 */
 .tp-bar{position:absolute;left:8px;right:8px;top:8px;display:flex;align-items:center;gap:2px;height:42px;padding:0 6px;border:1px solid var(--glass-outline);border-radius:calc(var(--tw-radius) - 6px);background:var(--surface);box-shadow:0 10px 30px -18px rgb(0 0 0 / .4);color:var(--secondary);font-size:12px;opacity:0;translate:0 calc(-100% - 12px);transition:translate .3s var(--ease-soft),opacity .3s var(--ease-soft)}
@@ -82,4 +82,7 @@ const PAGES = [
 .tp-search{display:flex;flex:0 1 200px;align-items:center;gap:6px;min-width:96px;height:28px;padding:0 10px;color:var(--muted)}
 .tp-search svg{opacity:.6}
 .tw-world[data-look='sketch'] .tp-bar{border-width:1.5px}
+.tw-world[data-look='constructivist'] .tp-bar{border-color:var(--cx-hair);background:var(--cx-paper);box-shadow:none}
+.tw-world[data-look='constructivist'] .tp-tb.on{background:var(--cx-block);color:var(--cx-block-ink)}
+.tw-world[data-look='constructivist'] .tp-page{box-shadow:0 0 0 1px rgb(22 20 18 / .1)}
 </style>

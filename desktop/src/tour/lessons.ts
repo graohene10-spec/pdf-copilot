@@ -6,7 +6,7 @@ import { present, type PresentScene } from './lesson-present'
 import { CHAPTER_PLAN, loadProgress, saveProgress, type ChapterPlan, type TourProgress } from './progress'
 
 /* 示意界面的状态：脚本只改这里，画面跟着变。 */
-export type Look = 'glass' | 'crystal' | 'warm' | 'sketch'
+export type Look = 'glass' | 'crystal' | 'warm' | 'sketch' | 'constructivist'
 export type SlotId = 'assistant' | 'translation' | 'explain'
 export type SlotPick = { provider: string; model: string }
 export type Scene = {
@@ -1107,7 +1107,7 @@ const look: Play = async (stage, scene, say) => {
   await click(stage, '.tw-set')
   scene.settings = 'look'
   await stage.wait(300)
-  for (const style of ['crystal', 'warm', 'sketch', 'glass'] as Look[]) {
+  for (const style of ['crystal', 'warm', 'sketch', 'constructivist', 'glass'] as Look[]) {
     await click(stage, `.tw-style-${style}`)
     scene.look = style
     await stage.wait(480)

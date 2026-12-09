@@ -126,6 +126,10 @@ i{font-style:normal}
 .tl-setup footer{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px}
 .tl-start{display:grid;place-items:center;height:28px;padding:0 18px;border-radius:8px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:600}
 .tw-world[data-look='sketch'] .tl-setup{border-width:1.5px}
+/* 构成主义：直角（TourWorld 里那条规则管到整个小世界）、墨线框；单选圈、等待点、大纲节点照旧是圆。
+   子组件的 scoped 样式里别用 :is()：Vue 会把作用域属性挂到前面的 .tw-world 上，规则就落空了。 */
+.tw-world[data-look='constructivist'] .tl-opt i,.tw-world[data-look='constructivist'] .tl-wait li i,.tw-world[data-look='constructivist'] .tl-nodes li>i,.tw-world[data-look='constructivist'] .tl-nodes li.current>i::after{border-radius:50%!important}
+.tw-world[data-look='constructivist'] .tl-setup,.tw-world[data-look='constructivist'] .tl-inline,.tw-world[data-look='constructivist'] .tl-quiz,.tw-world[data-look='constructivist'] .tl-accept{border-color:var(--cx-rule)}
 
 /* 对话：每一条都从零高度长出来，前面的跟着平滑地让位。 */
 .tl-log{flex:none;margin-bottom:auto;display:flex;flex-direction:column}

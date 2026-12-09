@@ -18,8 +18,9 @@ const MEMORY = [{ id: 'book', label: '本书' }, { id: 'all', label: '全局' },
 // 总结草稿：按已经写了多少字，一块一块露出来。
 const sumBlocks = computed(() => { let left = props.scene.sumWords; return SUM.blocks.map(([kind, text]) => { const part = text.slice(0, Math.max(0, left)); left -= text.length; return { kind, text: part } }).filter(block => block.text) })
 const sumWriting = computed(() => props.scene.sumWords < sumLength || (props.scene.sumSent && !props.scene.sumFixed))
-// 新液态玻璃在根上记作 style=glass、material=crystal。
-const own = (document.documentElement.dataset.material === 'crystal' ? 'crystal' : document.documentElement.dataset.style || 'glass') as Look
+// 新液态玻璃在根上记作 style=glass、material=crystal；构成主义记作 style=warm、cx=constructivist，先认 cx。
+const rootData = document.documentElement.dataset
+const own = (rootData.cx === 'constructivist' ? 'constructivist' : rootData.material === 'crystal' ? 'crystal' : rootData.style || 'glass') as Look
 const look = computed(() => props.scene.look || own)
 const source = computed(() => props.scene.doc === 'paper' ? TEXT.english : TEXT.sentence)
 const picked = computed(() => source.value.slice(0, props.scene.selected))
@@ -74,7 +75,7 @@ const refClass = (id: 'thm' | 'eq') => ({ on: props.scene.links?.phase === 'done
 /* 阅读区工具条上的页码。 */
 const pageNo = computed(() => props.scene.links?.away ? 64 : props.scene.doc === 'paper' && !props.scene.split ? 1 : 87)
 const pageTotal = computed(() => props.scene.doc === 'paper' && !props.scene.split ? 15 : 312)
-const STYLES: { id: Look; label: string }[] = [{ id: 'glass', label: '液态玻璃' }, { id: 'crystal', label: '新液态玻璃' }, { id: 'warm', label: '暖色极简' }, { id: 'sketch', label: '铅笔草稿' }]
+const STYLES: { id: Look; label: string }[] = [{ id: 'glass', label: '液态玻璃' }, { id: 'crystal', label: '新液态玻璃' }, { id: 'warm', label: '暖色极简' }, { id: 'sketch', label: '铅笔草稿' }, { id: 'constructivist', label: '构成主义' }]
 /* 书签用应用里真的那套画：这几枚分别是至上主义、风格派、浮世绘、包豪斯、立体主义。 */
 const ARTS = ['suprematism', 'destijl', 'ukiyoe', 'bauhaus', 'cubism'].map(id => BOOKMARK_ARTS.find(item => item.id === id)!)
 /* 截图一课：三张截图各截了什么（输入框里的小图就是把这段字缩小了画）、快捷提问的气泡。发出去以后最后再截的是定理 5.2 那一段。 */
@@ -564,7 +565,9 @@ const files = computed(() => {
 .tw-world.forced[data-look='crystal']{--tw-bg:linear-gradient(135deg,#d6e6f2,#e6eef6 50%,#d9e2f3);--surface:rgb(255 255 255 / .5);--sidebar:rgb(255 255 255 / .44);--popup-glass:#f7fbfe;--ink:#17202a;--secondary:#435061;--muted:#64748a;--line-soft:rgb(60 90 120 / .12);--glass-outline:rgb(255 255 255 / .95);--accent:#1f8fd6;--selection-solid:#c8e4f8;--tw-radius:22px;font-family:'Segoe UI Variable Text','Segoe UI','Microsoft YaHei UI',system-ui,sans-serif}
 .tw-world.forced[data-look='warm']{--tw-bg:#f3efe6;--surface:#faf9f5;--sidebar:#f7f4ec;--popup-glass:#faf9f5;--ink:#3d2e1e;--secondary:#5e5040;--muted:#857660;--line-soft:rgb(61 46 30 / .1);--glass-outline:rgb(61 46 30 / .18);--accent:#c96442;--selection-solid:#f1d9b8;--tw-radius:8px;font-family:Georgia,'Source Han Serif SC','Songti SC',SimSun,serif}
 .tw-world.forced[data-look='sketch']{--tw-bg:#efe9db;--surface:#fbf8f0;--sidebar:#fbf8f0;--popup-glass:#fbf8f0;--ink:#2e2d2a;--secondary:#4a4741;--muted:#6b675e;--line-soft:rgb(46 45 42 / .18);--glass-outline:rgb(46 45 42 / .72);--accent:#c8553d;--selection-solid:#fbe691;font-family:'Caveat','Ma Shan Zheng','Long Cang',KaiTi,STKaiti,cursive}
+.tw-world.forced[data-look='constructivist']{--tw-bg:#efebe3;--surface:#f8f6f1;--sidebar:#efebe3;--popup-glass:#f8f6f1;--ink:#161412;--secondary:#3b3833;--muted:#625d55;--line-soft:rgb(22 20 18 / .09);--glass-outline:rgb(22 20 18 / .16);--accent:#c3301b;--selection-solid:#f1d3ca;--tw-radius:0px;--cx-paper:#efebe3;--cx-red:#c3301b;--cx-block:#161412;--cx-block-ink:#f8f6f1;--cx-rule:#161412;--cx-hair:rgb(22 20 18 / .16);--font-display:'Bahnschrift','Microsoft YaHei UI','Microsoft YaHei','Segoe UI',sans-serif;font-family:'Bahnschrift','Segoe UI','Microsoft YaHei UI',system-ui,sans-serif}
 .tw-world.forced.dark{--tw-bg:#17181b;--surface:#26272b;--sidebar:#222327;--popup-glass:#2c2d31;--ink:#ececee;--secondary:#c5c6cb;--muted:#9a9ca3;--line-soft:rgb(255 255 255 / .09);--glass-outline:rgb(255 255 255 / .16);--selection-solid:#3a4a6b}
+.tw-world.forced.dark[data-look='constructivist']{--tw-bg:#171614;--surface:#201e1b;--sidebar:#171614;--popup-glass:#201e1b;--ink:#eee9df;--secondary:#c9c2b5;--muted:#a09a8f;--line-soft:rgb(238 233 223 / .07);--glass-outline:rgb(238 233 223 / .14);--accent:#e8553d;--selection-solid:#3d221b;--cx-paper:#171614;--cx-red:#e8553d;--cx-block:#eee9df;--cx-block-ink:#171614;--cx-rule:#eee9df;--cx-hair:rgb(238 233 223 / .14)}
 /* 自己的图片做底板：图铺满窗口，侧栏、顶栏、工具条、助手栏变薄，透出并模糊身后的图；书页保持实色。 */
 .tw-wall{position:absolute;inset:0;width:100%;height:100%}
 .tw-wall-enter-active{transition:opacity .9s var(--ease-soft)}
@@ -577,6 +580,38 @@ const files = computed(() => {
 .tw-world[data-look='sketch'] .tw-card{border-radius:13px 17px 14px 18px / 17px 13px 18px 14px;box-shadow:3px 4px 0 color-mix(in srgb,var(--ink) 20%,transparent)}
 .tw-world[data-look='sketch'] .tw-card.pinned{box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 26%,transparent)}
 .tw-world[data-look='sketch'] .tw-dialog{rotate:-.4deg;box-shadow:4px 6px 0 color-mix(in srgb,var(--ink) 16%,transparent)}
+/* 构成主义：新闻纸底、墨黑结构线、唯一的朱红；全部直角；选中是一块墨黑（左边一道朱红），主操作是朱红块（照应用里的 constructivist.css）。
+   颜色变量平时来自根上（应用就是构成主义时），外观一课换过来时来自上面的强制色板。 */
+.tw-world[data-look='constructivist']{--tw-radius:0px}
+.tw-world[data-look='constructivist'] *,.tw-world[data-look='constructivist'] *::before,.tw-world[data-look='constructivist'] *::after{border-radius:0!important}
+/* 应用里本来就是正圆的照旧是圆：墨水色块、书签刻度的点、滑块、对话树的根、设置里的步骤号和连接状态点。 */
+.tw-world[data-look='constructivist'] .tw-swatch i,.tw-world[data-look='constructivist'] .tw-line::before,.tw-world[data-look='constructivist'] .tw-knob,.tw-world[data-look='constructivist'] .tw-cm-root>i.round,.tw-world[data-look='constructivist'] .tw-pane h5 i,.tw-world[data-look='constructivist'] .tw-link-head>i{border-radius:50%!important}
+.tw-world[data-look='constructivist'] :is(.tw-side,.tw-top,.tw-ai,.tw-lib,.tw-outline){border-color:var(--cx-rule)}
+.tw-world[data-look='constructivist'] :is(.tw-side,.tw-top){background:var(--cx-paper)}
+.tw-world[data-look='constructivist'] .tw-top{border-bottom-width:2px}
+.tw-world[data-look='constructivist'] .tw-row.on{background:var(--cx-block);box-shadow:inset 4px 0 0 var(--cx-red);color:var(--cx-block-ink)}
+.tw-world[data-look='constructivist'] .tw-import{border:0;background:var(--cx-red);color:#fff;font-family:var(--font-display);font-weight:600;letter-spacing:.06em}
+.tw-world[data-look='constructivist'] .tw-side h6{color:var(--ink);font-family:var(--font-display);font-weight:700;letter-spacing:.2em}
+.tw-world[data-look='constructivist'] .tw-tab.on{background:var(--surface);box-shadow:inset 0 3px 0 var(--cx-red),inset 0 0 0 1px var(--cx-rule)}
+.tw-world[data-look='constructivist'] .tw-aibtn{box-shadow:inset 0 0 0 1px var(--cx-rule);font-family:var(--font-display);letter-spacing:.04em}
+.tw-world[data-look='constructivist'] .tw-aibtn.on{background:var(--cx-block);color:var(--cx-block-ink)}
+.tw-world[data-look='constructivist'] .tw-bar{border-color:var(--cx-hair);background:var(--cx-paper);box-shadow:none}
+.tw-world[data-look='constructivist'] .tw-tb em{font-family:var(--font-display);letter-spacing:.03em}
+.tw-world[data-look='constructivist'] .tw-tb.on,.tw-world[data-look='constructivist'] .tw-tb.on em{background:var(--cx-block);color:var(--cx-block-ink)}
+.tw-world[data-look='constructivist'] .tw-page{box-shadow:0 0 0 1px rgb(22 20 18 / .1)}
+.tw-world[data-look='constructivist'] .tw-outline p.on{box-shadow:inset 4px 0 0 var(--cx-red)}
+.tw-world[data-look='constructivist'] :is(.tw-menu,.tw-card,.tw-trans,.tw-toast,.tw-clock-panel,.tw-palette){border:1.5px solid var(--cx-rule);background:var(--surface);box-shadow:0 18px 36px -22px rgb(22 20 18 / .45)}
+.tw-world[data-look='constructivist'] .tw-menu span.hot{background:var(--cx-block);box-shadow:inset 4px 0 0 var(--cx-red);color:var(--cx-block-ink)}
+.tw-world[data-look='constructivist'] .tw-dialog{border:2px solid var(--cx-rule);background:var(--surface)}
+.tw-world[data-look='constructivist'] .tw-dialog nav span.on{background:var(--cx-block);box-shadow:inset 4px 0 0 var(--cx-red);color:var(--cx-block-ink)}
+.tw-world[data-look='constructivist'] :is(.tw-dialog h3,.tw-lib h2){font-weight:700;letter-spacing:.02em}
+.tw-world[data-look='constructivist'] .tw-lib h2 small{padding:2px 8px;background:var(--cx-red);color:#fff;font-weight:700}
+.tw-world[data-look='constructivist'] .tw-file{border-color:var(--cx-hair);background:var(--surface)}
+.tw-world[data-look='constructivist'] .tw-me{background:var(--cx-block);color:var(--cx-block-ink)}
+.tw-world[data-look='constructivist'] .tw-ask{border-color:var(--cx-rule)}
+.tw-world[data-look='constructivist'] .tw-ask.typed{border-color:var(--cx-rule);box-shadow:inset 0 -3px 0 var(--cx-red)}
+.tw-world[data-look='constructivist'] .tw-send{background:var(--cx-red);color:#fff}
+.tw-world[data-look='constructivist'] .tw-shots{--tw-red:var(--accent)}
 
 /* ---- 侧栏 ---- */
 .tw-side{position:absolute;left:14px;top:14px;bottom:14px;width:196px;display:flex;flex-direction:column;gap:3px;padding:14px 12px;border:1px solid var(--glass-outline);border-radius:var(--tw-radius);background:var(--sidebar,var(--surface))}
@@ -1157,7 +1192,7 @@ const files = computed(() => {
 .tw-models span{height:auto;flex-direction:column;align-items:flex-start;gap:0;padding:5px 9px}
 .tw-models b{color:var(--ink);font-weight:600}
 .tw-models small{margin-left:0;padding-left:0}
-.tw-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tw-styles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .tw-style{display:grid;gap:8px;padding:8px 8px 10px;border:1px solid var(--line-soft);border-radius:12px;font-size:12px;text-align:center;transition:border-color .25s,box-shadow .25s}
 .tw-style.on{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
 .tw-style i{display:grid;align-content:center;gap:6px;height:66px;padding:0 14px;border-radius:8px}
@@ -1166,6 +1201,10 @@ const files = computed(() => {
 .tw-style i.crystal{background:linear-gradient(135deg,#cfe3f2,#dfe6f6)}.tw-style i.crystal b{background:rgb(255 255 255 / .55);box-shadow:inset 0 0 0 1px #fff}
 .tw-style i.warm{background:#f1ece1}.tw-style i.warm b{border-radius:2px;background:#faf9f5;box-shadow:inset 0 0 0 1px rgb(61 46 30 / .2)}
 .tw-style i.sketch{background:#efe9db}.tw-style i.sketch b{border-radius:5px 7px 4px 8px;background:#fbf8f0;box-shadow:inset 0 0 0 1.4px #2e2d2a}
+/* 构成主义的缩略图照设置里的：新闻纸、墨线方块、一道墨黑斜杠、一个朱红圆（圆用渐变画，不受直角规则影响）。 */
+.tw-style i.constructivist{position:relative;overflow:hidden;background:#efebe3}.tw-style i.constructivist b{position:relative;z-index:1;border-radius:0;background:#f8f6f1;box-shadow:inset 0 0 0 1px #161412}
+.tw-style i.constructivist::before{content:'';position:absolute;left:-10%;right:-10%;top:66%;height:3px;background:#161412;rotate:-18deg}
+.tw-style i.constructivist::after{content:'';position:absolute;right:16%;bottom:8%;width:16px;height:16px;background:radial-gradient(circle closest-side,#c3301b 96%,transparent)}
 .tw-pane h5+.tw-styles+h5{margin-top:20px}
 .tw-bgs,.tw-gallery{display:flex;gap:12px}
 .tw-bgs p,.tw-gallery p{display:grid;justify-items:center;gap:5px;width:66px;color:var(--secondary);font-size:11px;white-space:nowrap}
