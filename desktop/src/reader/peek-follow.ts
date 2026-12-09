@@ -97,5 +97,7 @@ export function usePeekFollow(props: Source) {
   const style = computed(() => docked.value
     ? { left: `${at.value.left}px`, top: `${at.value.top}px`, ...(Math.abs(scale.value - 1) > .002 ? { transform: `scale(${scale.value.toFixed(4)})` } : {}) }
     : { left: `${props.left}px`, top: `${props.top}px` })
-  return { docked, style, toggle, grab, dragTo, drop }
+  /** 小窗眼下被放大到几倍（没在滚动层里就是 1）：里面按像素画的内容（PDF 的书页）按它重画才清楚。 */
+  const shown = computed(() => docked.value ? scale.value : 1)
+  return { docked, style, scale: shown, toggle, grab, dragTo, drop }
 }

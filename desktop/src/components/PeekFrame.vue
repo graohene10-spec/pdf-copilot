@@ -16,7 +16,7 @@ import { usePeekFollow, type PeekDock } from '../reader/peek-follow'
 const props = defineProps<{ title: string; goLabel: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; restored?: boolean; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number }>()
 const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
 const scroller = ref<HTMLElement>(), followButton = ref<HTMLElement>()
-const { docked, style: place, toggle, grab, dragTo, drop } = usePeekFollow(props)
+const { docked, style: place, scale, toggle, grab, dragTo, drop } = usePeekFollow(props)
 
 function pin() {
   emit('pin')
@@ -54,7 +54,7 @@ function refit() {
 onMounted(() => { refit(); window.addEventListener('resize', refit) })
 onBeforeUnmount(() => window.removeEventListener('resize', refit))
 watch(() => props.hidden, hidden => { if (!hidden) refit() })
-defineExpose({ scroller })
+defineExpose({ scroller, scale })
 </script>
 
 <template>
