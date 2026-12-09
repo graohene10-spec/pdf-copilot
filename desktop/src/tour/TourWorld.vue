@@ -9,6 +9,7 @@ import { BOOKMARK_ARTS } from '../library/bookmark-art'
 import { PROVIDERS, DS_MODELS, TEXT, SUM, FIND, PICTURE, SUM_NAME, sumLength, replyLength, type Look, type Scene, type SlotId } from './lessons'
 import { BOARD } from './lesson-outline'
 import TourOutline from './TourOutline.vue'
+import TourLinks from './TourLinks.vue'
 import TourLearn from './TourLearn.vue'
 
 const props = defineProps<{ scene: Scene }>()
@@ -67,8 +68,10 @@ const ctxEl = ref<HTMLElement>()
 const ctxHeight = ref(0)
 watch(() => props.scene.ctx, () => { ctxHeight.value = ctxEl.value?.offsetHeight || 0 }, { flush: 'post' })
 const ctxTop = computed(() => props.scene.ctx ? Math.max(8, Math.min(props.scene.ctx.y + 4, 800 - 8 - ctxHeight.value)) : 0)
+/* 书内链接：识别完的引用带下划线，鼠标停着的那一处实色。 */
+const refClass = (id: 'thm' | 'eq') => ({ on: props.scene.links?.phase === 'done', hot: props.scene.links?.hover === id })
 /* 阅读区工具条上的页码。 */
-const pageNo = computed(() => props.scene.doc === 'paper' && !props.scene.split ? 1 : 87)
+const pageNo = computed(() => props.scene.links?.away ? 64 : props.scene.doc === 'paper' && !props.scene.split ? 1 : 87)
 const pageTotal = computed(() => props.scene.doc === 'paper' && !props.scene.split ? 15 : 312)
 const STYLES: { id: Look; label: string }[] = [{ id: 'glass', label: '液态玻璃' }, { id: 'crystal', label: '新液态玻璃' }, { id: 'warm', label: '暖色极简' }, { id: 'sketch', label: '铅笔草稿' }]
 /* 书签用应用里真的那套画：这几枚分别是至上主义、风格派、浮世绘、包豪斯、立体主义。 */
@@ -211,7 +214,7 @@ const files = computed(() => {
         <span class="tw-tb tw-inkbtn" :class="{ on: scene.ink }"><InkIcon name="markup" :size="15" /><em>标记</em></span>
         <span class="tw-tb tw-present"><AppIcon name="present" :size="15" /></span>
         <span class="tw-tb tw-pageview"><AppIcon name="doc" :size="15" /></span>
-        <span class="tw-tb tw-refbtn"><svg width="15" height="15" viewBox="0 0 24 24"><rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.2" /><rect x="5.6" y="10.6" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 10.4 13.3)" /><rect x="8.8" y="8" width="9.6" height="5.4" rx="2.7" transform="rotate(-45 13.6 10.7)" /></svg></span>
+        <TourLinks place="button" :links="scene.links" />
         <span class="tw-search" :class="{ typed: scene.find, focus: scene.finding }"><AppIcon name="search" :size="13" /><span class="tw-search-in">{{ scene.find || (scene.finding ? '' : '搜索本文…') }}<i v-if="scene.finding" class="tw-caret"></i></span><template v-if="scene.find.length > 2"><small>1 / 9</small><AppIcon class="up" name="down" :size="12" /><AppIcon name="down" :size="12" /><AppIcon name="close" :size="12" /></template></span>
       </div>
       <!-- 标记时工具条不变，工具板浮在页面上方正中。 -->
@@ -234,15 +237,18 @@ const files = computed(() => {
         <i class="tw-line" :style="{ top: '12%', background: ARTS[4].tint }"></i>
         <Transition name="tw-railmark"><i v-if="scene.mark" class="tw-line tw-rail-new" :style="{ top: '27%', background: ARTS[scene.art].tint }"></i></Transition>
         <i class="tw-line" :style="{ top: '36%', background: ARTS[3].tint }"></i>
+        <!-- 远跳以后原处的「跳转前」书签：空心、强调色刻度。 -->
+        <Transition name="tw-railmark"><i v-if="scene.links?.back" class="tw-line tw-rail-back" style="top: 28%"></i></Transition>
       </div>
       <div class="tw-pages" :style="{ transform: `translateY(${-scene.scroll}px) scale(${scene.zoom})` }">
-        <article v-if="scene.split || scene.doc === 'algebra'" class="tw-page algebra">
+        <TourLinks v-if="scene.links?.away" place="page" :links="scene.links" />
+        <article v-else-if="scene.split || scene.doc === 'algebra'" class="tw-page algebra">
           <small>第 5 章 · 特征值</small>
           <h1>5.1 <em>特征值</em>与特征向量</h1>
           <p>设 A 是一个 n 阶方阵。上一章我们把 A 看作一次线性变换：它把空间里的每个向量送到另一个向量，方向和长度一般都会改变。</p>
           <p><i class="tw-a"></i><span class="tw-target"><mark>{{ scene.doc === 'algebra' ? picked : '' }}</mark>{{ scene.doc === 'algebra' ? rest : TEXT.sentence }}</span><i class="tw-b"></i>换句话说，A 作用在 v 上的效果只是一次伸缩。</p>
           <p class="tw-math"><span class="tw-ring">det(A − λI) = 0<svg viewBox="0 0 200 60" preserveAspectRatio="none"><path pathLength="1" d="M34 9C84 -3 172 1 190 25C202 49 122 58 62 54C10 50 -6 28 18 13C38 2 92 0 124 5" :style="{ strokeDashoffset: 1 - scene.pen }" /></svg></span></p>
-          <p>上式称为 A 的特征方程。它是关于 λ 的 n 次多项式方程，在复数范围内恰有 n 个根（重根按重数计）。求出每个 λ 之后，再解齐次方程组 (A − λI)v = 0，就得到对应的特征向量。</p>
+          <p>上式称为 A 的特征方程。由<span class="tw-ref tw-ref-thm" :class="refClass('thm')">定理 4.6</span>，它是关于 λ 的 n 次多项式方程，在复数范围内恰有 n 个根（重根按重数计）。求出每个 λ 之后，再解齐次方程组 (A − λI)v = 0（通解见<span class="tw-ref tw-ref-eq" :class="refClass('eq')">式 (2.9)</span>），就得到对应的特征向量。</p>
           <p><span class="tw-hl" :style="{ backgroundSize: `${scene.hl * 100}% 100%` }">属于不同<em>特征值</em>的特征向量线性无关。</span>这一点在后面讨论对角化时会反复用到：若 n 阶方阵有 n 个线性无关的特征向量，它就相似于一个对角矩阵。</p>
           <p><span class="tw-ul">定理 5.2　实对称矩阵的<em>特征值</em>都是实数<svg viewBox="0 0 200 8" preserveAspectRatio="none"><path pathLength="1" d="M1 5C30 2 62 7 100 4S170 6 199 3" :style="{ strokeDashoffset: 1 - scene.ul }" /></svg></span>，属于不同特征值的特征向量相互正交。</p>
           <p>例 1　求矩阵 A 的<em>特征值</em>与特征向量。先写出特征多项式并因式分解，得到 λ₁ = 2，λ₂ = 5；再分别代回齐次方程组，各取一个基础解。</p>
@@ -402,6 +408,7 @@ const files = computed(() => {
       </aside>
     </Transition>
     <TourOutline v-if="scene.plan" :plan="scene.plan" :view="scene.view" />
+    <TourLinks v-if="scene.links" place="float" :links="scene.links" />
 
     <Transition name="tw-dialog">
       <section v-if="scene.settings" class="tw-dialog" :class="{ peek: scene.preview }">
@@ -719,6 +726,12 @@ const files = computed(() => {
 .tw-ribbon-leave-to{opacity:0}
 .tw-rail{position:absolute;right:6px;top:58px;bottom:20px;z-index:2;width:16px;border-right:1px solid color-mix(in srgb,var(--ink) 20%,transparent)}
 .tw-line{position:absolute;right:0;width:11px;height:1.5px;border-radius:1px}
+.tw-rail-back{background:var(--accent)}
+.tw-line.tw-rail-back::before{background:var(--surface);box-shadow:0 0 0 1.5px var(--accent)}
+/* 书内链接的下划线：2 像素、强调色七成浓；指着时实色底。 */
+.tw-ref{border-radius:2px;transition:box-shadow .3s,background-color .2s}
+.tw-ref.on{box-shadow:inset 0 -2px color-mix(in srgb,var(--accent) 70%,transparent)}
+.tw-ref.on.hot{background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:inset 0 -2px var(--accent)}
 .tw-line::before{content:'';position:absolute;left:-2px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:inherit}
 .tw-railmark-enter-active{transition:translate .4s var(--ease-spring),opacity .2s}
 .tw-railmark-leave-active{transition:opacity .15s,translate .2s}

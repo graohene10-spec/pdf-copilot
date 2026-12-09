@@ -1,6 +1,7 @@
 import type { Director, Point } from './director'
 import { outline, type PlanScene } from './lesson-outline'
 import { learn, freshLearn, type LearnScene } from './lesson-learn'
+import { links, type LinksScene } from './lesson-links'
 import { CHAPTER_PLAN, loadProgress, saveProgress, type ChapterPlan, type TourProgress } from './progress'
 
 /* 示意界面的状态：脚本只改这里，画面跟着变。 */
@@ -150,6 +151,8 @@ export type Scene = {
   hover: string
   /** 大纲与进度一课：大纲栏、学习进度页、文库书卡上的进度条；别的课里是 null。 */
   plan: PlanScene | null
+  /** 书内链接一小节（lesson-links.ts）；别的小节里是 null，工具条上的按钮画成「未识别」。 */
+  links: LinksScene | null
   /** 学习一课：设定表、摸底和带读的对话、助手栏左边的大纲。 */
   learn: LearnScene
 }
@@ -168,6 +171,7 @@ export const freshScene = (): Scene => ({
   memDrag: null, memShift: 0, memSwap: false, memStill: false, memAsk: '', memBusy: false, memNote: '', memMerged: false, talk: '', histOpen: false, histQuery: '',
   mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', renaming: null, fileName: '', toast: '', hover: '',
   plan: null,
+  links: null,
   learn: freshLearn(),
 })
 
@@ -1125,6 +1129,7 @@ export const LESSONS: Lesson[] = [
   { id: 'manage', title: '管理对话', note: '移动、撤销、改记忆、搜索对话', steps: 8, play: manage },
   { id: 'translate', title: '翻译', note: '划词翻译与翻译栏', steps: 3, play: translate },
   { id: 'ink', title: '标记', note: 'Alt + 1 / 2 / 3 直接拿起工具', steps: 4, play: ink },
+  { id: 'links', title: '书内链接', note: '识别、预览、钉成小窗、跳过去再跳回来', steps: 7, play: links },
   { id: 'bookmark', title: '书签', note: '夹在页边，可以拖，Ctrl + ↑ ↓ 跳转', steps: 6, play: bookmark },
   { id: 'library', title: '文档库', note: '导入、搜索、分组、收藏、重命名、撤销', steps: 6, play: library },
   { id: 'tabs', title: '多文档', note: '标签页与并排阅读', steps: 2, play: tabs },

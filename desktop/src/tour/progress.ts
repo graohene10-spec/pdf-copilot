@@ -11,7 +11,7 @@ export const CHAPTER_PLAN: ChapterPlan[] = [
   { id: 'ask', title: '选中就问', note: '解释、图解、翻译、截图提问', parts: ['explain', 'visual', 'translate', 'capture'], rev: 1 },
   { id: 'assistant', title: '阅读助手', note: '提问、追问、指令，管理对话和记忆', parts: ['assistant', 'manage'], rev: 1 },
   { id: 'study', title: '学习', note: '摸底、出大纲、带读，看学习进度', parts: ['learn', 'outline'], rev: 1 },
-  { id: 'links', title: '书内链接与书签', note: '预览、跳转、跳回去，夹书签', parts: ['bookmark'], rev: 1 },
+  { id: 'links', title: '书内链接与书签', note: '预览、跳转、跳回去，夹书签', parts: ['links', 'bookmark'], rev: 1 },
   { id: 'tools', title: '阅读工具', note: '标记、目录、搜索、并排、计时', parts: ['ink', 'view', 'tabs', 'focus'], rev: 1 },
   { id: 'shelf', title: '文档库与总结', note: '导入、搜索、分组、改名，写总结', parts: ['library', 'summary'], rev: 1 },
   { id: 'look', title: '外观', note: '界面风格、深浅色，自己的图片做底板', parts: ['look'], rev: 1 },
