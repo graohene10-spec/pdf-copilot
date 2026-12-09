@@ -24,7 +24,8 @@ import PagePeek from './PagePeek.vue'
 import GeoLoader from './GeoLoader.vue'
 import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
 import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
-import { finishedState, indexingState, progressState, refIdle, restoredState, type RefState } from '../reader/reference-status'
+import { finishedState, indexingState, progressState, refIdle, refStatusText, restoredState, type RefState } from '../reader/reference-status'
+import type { DetectedHeading } from '../reader/outline-detect'
 import ReferenceButton from './ReferenceButton.vue'
 import { createRefScan, type RefScan } from '../reader/ai-refscan-run'
 import RefScanDialog from './RefScanDialog.vue'
@@ -86,9 +87,20 @@ const toolsShown = ref(false)
 const readerRoot = ref<HTMLElement>()
 const toolsBar = ref<HTMLElement>()
 const outlineOpen = ref(props.initialView?.outlineOpen || false)
+// 书自带的目录（PDF 书签）。识别书内链接时传进去的只能是它：认出来的目录不算自带的，重新识别时照样再认一遍。
 const outline = ref<{ title: string; dest: any; depth: number; page?: number }[]>([])
+// 没有自带目录的书，识别书内链接时同一遍认出来的目录（见 ref-links.ts），存在本地。undefined：还没认过；items 空着：认过没认出；textless：扫描版。
+// 只在识别成功时换上：中途停止，目录栏就还是识别前的样子。
+const detected = shallowRef<{ items: DetectedHeading[]; textless: boolean }>()
+// 自带目录取到了、本地存的识别结果也读过了：这之前目录栏不放「识别目录」，有目录的书不会先闪一下按钮。
+const outlineKnown = ref(false)
+type OutlineEntry = { title: string; depth: number; page?: number; dest?: any; spot?: Spot }
+// 目录栏显示的：自带的不空就用自带的，否则用认出来的（跳到那一页标题那一行）。
+const shownOutline = computed<OutlineEntry[]>(() => outline.value.length || !detected.value ? outline.value
+  : detected.value.items.map(({ title, page, y, depth }) => ({ title, depth, page, spot: { page, y } })))
+const outlineEmpty = computed(() => detected.value?.textless ? '扫描版没有文字，认不出目录。' : detected.value ? '没认出目录。' : '此文档没有目录。')
 // The section being read: the last outline entry that starts on or before the current page.
-const currentOutline = computed(() => { let found = -1; outline.value.forEach((item, index) => { if (item.page && item.page <= page.value) found = index }); return found })
+const currentOutline = computed(() => { let found = -1; shownOutline.value.forEach((item, index) => { if (item.page && item.page <= page.value) found = index }); return found })
 let viewer: any
 let pdf: any
 let task: any
@@ -547,7 +559,10 @@ async function restoreReferences(current: number, key: string) {
   ])
   if (current === epoch && refState.value.phase === 'none') {
     const stored = deserializeReferences(raw, identity, pdfjs.version, pdf.numPages)
-    if (stored) { showReferences(stored.links); refState.value = restoredState(stored) }
+    if (stored) {
+      showReferences(stored.links); refState.value = restoredState(stored)
+      if (stored.outline) void showDetected({ items: stored.outline, textless: stored.textless })
+    }
   }
   if (current === epoch) {
     refScan.value = createRefScan({ pdf, documentId: props.documentId!, identity, pdfjs: pdfjs.version, changed: () => { if (current === epoch) refreshReferences() }, error: message => emit('error', message) })
@@ -571,14 +586,22 @@ async function startReferences() {
   if (!result) { refState.value = refBefore; return }
   showReferences(result.links)
   refState.value = finishedState(result.links, result.textless)
+  if (result.outline) void showDetected({ items: result.outline, textless: result.textless })
   if (key && identity) {
     try {
-      const value = await packReferences(serializeReferences(result.links, identity, pdfjs.version, result.textless))
+      const value = await packReferences(serializeReferences(result.links, identity, pdfjs.version, result.textless, result.outline))
       if (value && current === epoch) await library.setSetting(key, value)
     } catch { /* 本次阅读继续使用刚建好的索引。 */ }
   }
 }
 function stopReferences() { ++refRun; refState.value = refBefore }
+/** 换上认出来的目录。目录栏开着、还没滚过：像打开目录时那样把当前章节摆到正中。 */
+async function showDetected(value: { items: DetectedHeading[]; textless: boolean }) {
+  detected.value = value
+  if (!outlineOpen.value) return
+  centerPending = true
+  await nextTick(); centerOutline()
+}
 /** 下划线等空下来再铺：页面刚提交的那一帧里量文字位置会逼浏览器把整页重排一遍，晚一点出现不要紧。
  *  到时这一页又重画了（换了链接层）或索引重建了，就不铺这一回。 */
 function underlineSoon(view: any, index: Map<number, RefLink[]>) {
@@ -873,6 +896,7 @@ async function load() {
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
   loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []; outlineResolved = false; centerPending = outlineOpen.value
+  detected.value = undefined; outlineKnown.value = false
   references = null; refState.value = refIdle; ++refRun; peeks.value = []; searchLeft = false
   refScan.value?.dispose(); refScan.value = undefined; ruleLinks = null; linkCount.value = 0
   let outlineDone = () => {}
@@ -926,6 +950,9 @@ async function load() {
     const tidy = (title: string) => String(title || '').replace(/\s+/g, ' ').trim().replace(/(?<=[\u3400-\u9fff\u3000-\u303f\uff00-\uffef])\s+(?=[\u3400-\u9fff\u3000-\u303f\uff00-\uffef])/g, '')
     function flatten(items: any[], depth = 0) { for (const item of items || []) { if (flat.length >= 1000 || depth > 20) break; flat.push({ title: tidy(item.title), dest: item.dest, depth }); flatten(item.items, depth + 1) } }
     flatten(entries); if (epoch === current) outline.value = flat
+    // 本地存的识别结果（含认出来的目录）先读回来，目录栏再决定放不放「识别目录」。
+    await identityReady
+    if (epoch === current) outlineKnown.value = true
     // Resolve page numbers in the background so the outline can show them and follow the reading position.
     const pause = pacer()
     for (const [index, item] of outline.value.slice(0, 800).entries()) {
@@ -1329,7 +1356,16 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
     </div>
     <div class="reader-engine-body">
       <Transition name="pane" @before-enter="outlineResizeStart($event, true)" @before-leave="outlineResizeStart($event, false)" @after-enter="outlineResizeEnd" @after-leave="outlineResizeEnd" @enter-cancelled="outlineResizeEnd" @leave-cancelled="outlineResizeEnd">
-        <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in outline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="destination(item.dest)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button><p v-if="!outline.length" class="subtle">此文档没有目录。</p></aside>
+        <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in shownOutline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="item.spot ? land(item.spot) : destination(item.dest)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button>
+          <template v-if="!shownOutline.length">
+            <p class="subtle">{{ outlineEmpty }}</p>
+            <!-- 没有自带目录、还没认过：识别目录就是工具条上书内链接的「识别」，同一遍；识别中这里写进度（和那个菜单的第一行同一句话）。 -->
+            <template v-if="outlineKnown">
+              <p v-if="refState.phase === 'indexing'" class="subtle outline-progress">{{ refStatusText({ ...refState, count: linkCount }, aiScanState) }}</p>
+              <button v-else-if="!detected" type="button" class="outline-detect" :disabled="loading || aiScanState?.status === 'scanning'" @click="startReferences"><AppIcon name="search" :size="15" />识别目录</button>
+            </template>
+          </template>
+        </aside>
       </Transition>
       <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" :class="{ presenting }" tabindex="0" aria-label="PDF 阅读区域" @mouseup="selectedText" @keyup="selectedText"></div>
         <div v-show="hscroll.bar.visible && !presenting" class="pdf-hscroll" :class="{ dragging: hscroll.bar.dragging }" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-label="左右滚动页面" :aria-valuenow="Math.round(hscroll.bar.left / Math.max(1, 100 - hscroll.bar.width) * 100)" aria-valuemin="0" aria-valuemax="100" @pointerdown="hscroll.down" @pointermove="hscroll.move" @pointerup="hscroll.up" @pointercancel="hscroll.up" @keydown="hscrollKey"><span class="pdf-hscroll-thumb" :style="{ left: `${hscroll.bar.left}%`, width: `${hscroll.bar.width}%` }" /></div>
@@ -1368,6 +1404,10 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
 .page-view-cover input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 放映：工具条浮在页面上方、平时收起，鼠标靠近顶边就滑下来；页面一屏一页，翻页时停在整页上。 */
 .pdf-reader.presenting { position: relative; }
+/* 目录栏空着时的「识别目录」：和目录项一样的一行，前面一个放大镜（同书内链接菜单里的「识别」）；识别中换成一行进度。 */
+.document-outline .outline-detect { justify-content: flex-start; align-items: center; color: var(--surface-ink); }
+.document-outline .outline-detect svg { flex: none; color: var(--surface-muted); }
+.document-outline .outline-progress { font-variant-numeric: tabular-nums; }
 /* 书内链接按钮紧挨搜索框左边。 */
 .reader-tools > .ref-button-host { margin-left: auto; }
 .reader-tools > .ref-button-host + .reader-search { margin-left: 0; }
