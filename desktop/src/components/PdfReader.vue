@@ -21,6 +21,7 @@ import { useHorizontalScroll } from '../reader/hscroll'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
+import PresentRail from './PresentRail.vue'
 import GeoLoader from './GeoLoader.vue'
 import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
 import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
@@ -1171,6 +1172,14 @@ async function stopPresenting() {
 }
 /** F5：开始或退出放映（由 App 发给当前那个阅读器）。 */
 function togglePresenting() { return presenting.value ? stopPresenting() : startPresenting() }
+// 放映时目录的位置换成页面缩略图栏（PresentRail），目录面板卸下：退出放映、面板重新挂上时回到原来滚到的地方；放映中才打开的，照打开目录的规矩定位到当前章节。
+let outlineBefore = 0
+watch(presenting, async on => {
+  if (on) { outlineBefore = outlinePanel.value?.scrollTop || 0; return }
+  await nextTick()
+  if (outlinePanel.value && !centerPending) outlinePanel.value.scrollTop = outlineBefore
+  centerOutline()
+})
 // 方向键、空格、Page Up / Down 翻一页，Home / End 到头尾。输入框里打字、按钮上按空格不算。
 function presentKey(event: KeyboardEvent) {
   if (!presenting.value || !active || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
@@ -1329,7 +1338,8 @@ defineExpose({ togglePresenting, getOutline: () => outline.value.map(item => ({ 
     </div>
     <div class="reader-engine-body">
       <Transition name="pane" @before-enter="outlineResizeStart($event, true)" @before-leave="outlineResizeStart($event, false)" @after-enter="outlineResizeEnd" @after-leave="outlineResizeEnd" @enter-cancelled="outlineResizeEnd" @leave-cancelled="outlineResizeEnd">
-        <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in outline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="destination(item.dest)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button><p v-if="!outline.length" class="subtle">此文档没有目录。</p></aside>
+        <PresentRail v-if="outlineOpen && presenting" :viewer="viewer" :page="page" @go="number => goToPage(number, undefined, true)" @keydown="outlineKeydown" />
+        <aside v-else-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in outline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="destination(item.dest)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button><p v-if="!outline.length" class="subtle">此文档没有目录。</p></aside>
       </Transition>
       <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" :class="{ presenting }" tabindex="0" aria-label="PDF 阅读区域" @mouseup="selectedText" @keyup="selectedText"></div>
         <div v-show="hscroll.bar.visible && !presenting" class="pdf-hscroll" :class="{ dragging: hscroll.bar.dragging }" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-label="左右滚动页面" :aria-valuenow="Math.round(hscroll.bar.left / Math.max(1, 100 - hscroll.bar.width) * 100)" aria-valuemin="0" aria-valuemax="100" @pointerdown="hscroll.down" @pointermove="hscroll.move" @pointerup="hscroll.up" @pointercancel="hscroll.up" @keydown="hscrollKey"><span class="pdf-hscroll-thumb" :style="{ left: `${hscroll.bar.left}%`, width: `${hscroll.bar.width}%` }" /></div>
