@@ -284,9 +284,10 @@ try {
 
   // ---------------------------------------------------------------- 截图
   if (SECTIONS.includes('shots')) {
-    for (const [width, height] of [[2576, 1378], [1280, 800]]) {
+    // 1000×700：窗口不到 1100 宽，目录面板（和栏）收窄到 172px。
+    for (const [width, height] of [[2576, 1378], [1280, 800], [1000, 700]]) {
       const s = await session({ width, height }), { page } = s
-      const looks = [['warm', 'light'], ['warm', 'dark'], ['constructivist', 'light'], ['constructivist', 'dark']]
+      const looks = width === 1000 ? [['warm', 'light']] : [['warm', 'light'], ['warm', 'dark'], ['constructivist', 'light'], ['constructivist', 'dark']]
       if (width === 2576) looks.push(['glass', 'light'], ['crystal', 'light'], ['sketch', 'light'])
       for (const [style, theme] of looks) {
         await setAppearance(page, { style, theme })
@@ -304,9 +305,10 @@ try {
           await shot(page, `rail-scrolled-${tag}`)
           await page.keyboard.press('F5'); await sleep(1500); await settled(page)
           await openWithOutline(page, MIXED_NAME)
+          // 这本书上次读到哪页会记着：先回第 1 页再进放映（放映的缩放按进放映那一刻的当前页算，从横页进会整本按横页放）。
+          await typePage(page, 1)
           await present(page, width, height); await railSettled(page)
-          // 翻到第 2 页（横页）再拍：放映的是横页，栏里高亮的也是横页的小图。这本书上次读到哪页会记着，先 Home 回第 1 页。
-          await page.keyboard.press('Home'); await sleep(600)
+          // 翻到第 2 页（横页）再拍：放映的是横页，栏里高亮的也是横页的小图。
           await page.keyboard.press('ArrowRight'); await sleep(800); await railSettled(page)
           const landscape = await railState(page)
           check(`截图 ${tag}：混排书翻到横页，高亮跟着`, landscape.page === 2 && landscape.selected === 2, { page: landscape.page, selected: landscape.selected })
