@@ -388,7 +388,7 @@ const files = computed(() => {
               <Transition name="tw-pop"><div v-if="scene.quotePop" class="tw-menu tw-quote"><span><AppIcon name="append" :size="13" />引用到输入框</span><span class="tw-quote-side"><AppIcon name="branch" :size="13" />在附属对话提问</span></div></Transition>
             </template>
             <template v-else-if="scene.shotSent">
-              <div class="tw-me tw-me-shots"><span><b v-for="(text, index) in SHOTS" :key="index" class="tw-shot flat"><i>{{ text }}</i></b></span>{{ TEXT.shotAsk }}</div>
+              <div class="tw-me tw-me-shots"><span><b v-for="(text, index) in SHOTS" :key="index" class="tw-shot flat"><i>{{ text }}</i><svg v-if="scene.noted && index === 0" class="tw-shot-note" viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="30" y="20" width="42" height="60" /></svg></b></span>{{ TEXT.shotAsk }}</div>
               <p class="tw-say">{{ TEXT.shotReply.slice(0, scene.shotAnswer) }}</p>
             </template>
             <TourLearn v-else-if="scene.learn.stage" place="chat" :scene="scene" />
@@ -397,7 +397,7 @@ const files = computed(() => {
           <Transition name="tw-pop"><div v-if="scene.btw" class="tw-btw"><p><b>/btw</b>{{ TEXT.btwAsk }}</p><p>{{ TEXT.btwReply.slice(0, scene.btwAnswer) }}</p></div></Transition>
           <Transition name="tw-pop"><div v-if="scene.commands" class="tw-menu tw-cmds"><span class="tw-cmd-btw"><b>/btw</b>顺便问一句</span><span><b>/compress</b>压缩对话</span><span><b>/usage</b>查看用量</span><span><b>/summary</b>总结文档</span><span><b>/learn</b>学习</span><span><b>/outline</b>调整大纲</span></div></Transition>
           <Transition name="tw-pop"><p v-if="scene.compacting" class="tw-compacting"><i>✻</i><span>正在压缩对话…</span></p></Transition>
-          <TransitionGroup v-if="scene.shots" tag="div" name="tw-shot" class="tw-shots"><b v-for="index in scene.shots" :key="index" class="tw-shot" :class="[`tw-shot-${index - 1}`, { kept: index <= scene.kept }]"><i>{{ SHOTS[scene.shotSent ? index : index - 1] }}</i></b></TransitionGroup>
+          <TransitionGroup v-if="scene.shots" tag="div" name="tw-shot" class="tw-shots"><b v-for="index in scene.shots" :key="index" class="tw-shot" :class="[`tw-shot-${index - 1}`, { kept: index <= scene.kept }]"><i>{{ SHOTS[scene.shotSent ? index : index - 1] }}</i><svg v-if="scene.noted && index === 1 && !scene.shotSent" class="tw-shot-note" viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="30" y="20" width="42" height="60" /></svg></b></TransitionGroup>
           <div class="tw-ask" :class="{ typed: scene.draft }"><span>{{ scene.draft || '问问这一页' }}<i v-if="scene.draft" class="tw-caret"></i></span><svg class="tw-context" :class="{ busy: scene.compacting }" viewBox="0 0 20 20" :style="{ '--ratio': scene.ctxFill ?? (scene.asked ? .18 : .06) }"><circle cx="10" cy="10" r="7.5" /><circle cx="10" cy="10" r="7.5" pathLength="100" /></svg><b class="tw-send"><AppIcon name="arrow-up" :size="14" /></b></div>
         </div>
         <div v-if="scene.side" class="tw-sidechat">
@@ -533,7 +533,12 @@ const files = computed(() => {
         </div>
       </aside>
     </section></Transition>
-    <Transition name="tw-pop"><div v-if="scene.toast" :key="scene.toast" class="tw-toast"><span>{{ scene.toast }}</span><AppIcon name="close" :size="13" /></div></Transition>
+    <Transition name="tw-pop"><div v-if="scene.toast" :key="scene.toast" class="tw-toast"><span>{{ scene.toast }}</span><b v-if="scene.toastAct" class="tw-toast-act">{{ scene.toastAct }}</b><AppIcon name="close" :size="13" /></div></Transition>
+    <!-- 看大图：压暗、模糊的底，图居中；底下一条工具：缩放、复制、画笔、方框、箭头、撤回。 -->
+    <Transition name="tw-veil"><div v-if="scene.viewer" class="tw-viewer">
+      <div class="tw-viewer-pic"><i>{{ SHOTS[0] }}</i><svg viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="30" y="20" :width="42 * scene.viewRect" :height="60 * scene.viewRect" /></svg></div>
+      <p class="tw-viewer-bar"><span>−</span><span>280%</span><span>＋</span><span>1:1</span><i></i><span><AppIcon name="copy" :size="15" /></span><i></i><span><AppIcon name="edit" :size="15" /></span><span class="tw-vtool-rect" :class="{ on: scene.viewTool === 'rect' }"><AppIcon name="stop" :size="15" /></span><span><AppIcon name="arrow-up" :size="15" /></span><span :class="{ off: !scene.noted }"><AppIcon name="reset" :size="15" /></span></p>
+    </div></Transition>
     <div v-if="scene.ghost" class="tw-ghost" :style="{ left: `${scene.ghost.x}px`, top: `${scene.ghost.y}px` }"><AppIcon name="file" :size="14" />特征值专题讲义.pdf</div>
   </div>
 </template>
@@ -911,6 +916,23 @@ const files = computed(() => {
 .tw-toast{position:absolute;left:50%;bottom:92px;z-index:20;display:flex;align-items:center;gap:14px;height:36px;padding:0 12px 0 18px;border:1px solid var(--glass-outline);border-radius:999px;background:var(--popup-glass,var(--surface));box-shadow:0 18px 40px -16px rgb(0 0 0 / .45);color:var(--ink);font:500 12.5px/1 var(--font-ui,system-ui);white-space:nowrap;translate:-50% 0}
 .tw-world.forced .tw-toast{font-family:inherit}
 .tw-toast svg{color:var(--muted)}
+.tw-toast-act{height:26px;padding:0 12px;border-radius:999px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);font-size:12.5px;font-weight:600;line-height:26px}
+/* 看大图：照应用里的 ImageViewer。 */
+.tw-viewer{position:absolute;inset:0;z-index:12;background:rgb(12 16 26 / .5);-webkit-backdrop-filter:blur(9px) saturate(120%);backdrop-filter:blur(9px) saturate(120%)}
+.tw-viewer-pic{position:absolute;left:340px;top:270px;display:grid;place-items:center;width:600px;height:170px;border-radius:4px;background:#fffefb;color:#23252b;box-shadow:0 0 0 2px #fff,0 0 0 6px color-mix(in srgb,var(--accent) 35%,transparent),0 30px 70px -20px rgb(0 0 0 / .6);animation:tw-viewer .3s var(--ease-out)}
+.tw-viewer-pic i{font:italic 40px/1 Georgia,'Source Han Serif SC','Noto Serif CJK SC',SimSun,serif;letter-spacing:.04em}
+.tw-viewer-pic svg,.tw-shot-note{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--accent);stroke-width:3px;vector-effect:non-scaling-stroke}
+.tw-viewer-pic svg rect,.tw-shot-note rect{vector-effect:non-scaling-stroke}
+.tw-shot{position:relative}
+.tw-shot-note{stroke-width:1.2px}
+@keyframes tw-viewer{from{opacity:0;scale:.3}}
+.tw-veil-enter-active,.tw-veil-leave-active{transition:opacity .26s var(--ease-soft)}
+.tw-veil-enter-from,.tw-veil-leave-to{opacity:0}
+.tw-viewer-bar{position:absolute;left:50%;bottom:96px;display:flex;align-items:center;gap:2px;padding:4px;border:1px solid var(--glass-outline);border-radius:14px;background:var(--popup-glass,var(--surface));color:var(--ink);translate:-50% 0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.tw-viewer-bar span{display:grid;place-items:center;min-width:32px;height:32px;padding:0 8px;border-radius:10px}
+.tw-viewer-bar span.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.tw-viewer-bar span.off{opacity:.38}
+.tw-viewer-bar i{width:1px;height:18px;margin:0 3px;background:var(--line-soft)}
 .tw-menu span.hot{background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--ink)}
 /* 总结：助手栏里的表、发出去的表、盖在书页上的草稿。 */
 .tw-sum{display:flex;flex-direction:column;padding:12px 13px 12px;border:1px solid var(--glass-outline);border-radius:12px;background:var(--surface);font-size:12.5px;animation:tw-page .3s var(--ease-out)}

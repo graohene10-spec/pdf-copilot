@@ -146,8 +146,14 @@ export type Scene = {
   /** 文库一课：第二张卡片的名字正在改（输入框里的字，null 是没在改）、改好的名字。 */
   renaming: string | null
   fileName: string
-  /** 窗口底部的提示。 */
+  /** 窗口底部的提示；提示里的按钮（比如「开启」，没有就是空）。 */
   toast: string
+  toastAct: string
+  /** 看大图：开着没有、拿着哪个工具、方框画到几成；输入框里第一张图标过了。 */
+  viewer: boolean
+  viewTool: '' | 'rect'
+  viewRect: number
+  noted: boolean
   /** 鼠标指着、要显出悬停样子的那一处（比如收起后左缘的把手）。 */
   hover: string
   /** 大纲与进度一课：大纲栏、学习进度页、文库书卡上的进度条；别的课里是 null。 */
@@ -172,7 +178,7 @@ export const freshScene = (): Scene => ({
   crop: false, frame: null, quick: false, ctx: null, rightOn: false, quickOff: false, shots: 0, kept: 0, shotSent: false, shotAnswer: 0, asking: false, cardDraft: '', cardAsk: false, cardAnswer: 0,
   ribbonAt: null, ribbonLift: false, manager: false, cmPeek: false, cmDrag: null, cmSlot: false, cmMoved: false, cmFlash: '', cmQuery: '',
   memDrag: null, memShift: 0, memSwap: false, memStill: false, memAsk: '', memBusy: false, memNote: '', memMerged: false, talk: '', histOpen: false, histQuery: '',
-  mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', renaming: null, fileName: '', toast: '', hover: '',
+  mem: 'book', sum: '', sumFold: false, sumPicked: 0, sumFull: false, sumWords: 0, sumSel: 0, sumAsk: false, sumNote: '', sumSent: false, sumFixed: false, sumSaved: false, fileHover: '', renaming: null, fileName: '', toast: '', toastAct: '', viewer: false, viewTool: '', viewRect: 0, noted: false, hover: '',
   plan: null,
   links: null,
   present: null,
@@ -551,16 +557,52 @@ const capture: Play = async (stage, scene, say) => {
   scene.quick = false; scene.frame = null
   stage.look('.tw-ask', 1.6, [.5, -1.1])
   await stage.wait(1500)
-  // TODO 第 8 步：这里加「双击输入框里的图，放大、标注」，标注过的图自动留住；在那之前先悄悄留住，后面几张图的数目才对。
-  scene.kept = 1
+  // 双击输入框里的图：放大来看，用方框圈一下；标过的图自动留住。点图外面关上。
+  say('双击输入框里的图，放大、标注')
+  await stage.move('.tw-shot-0', { ms: 700 })
+  await stage.wait(200)
+  await stage.click()
+  await stage.wait(110)
+  await stage.click()
+  scene.viewer = true
+  stage.look(null, 1)
+  await stage.wait(800)
+  await click(stage, '.tw-vtool-rect')
+  scene.viewTool = 'rect'
+  await stage.wait(300)
+  const pic = stage.box('.tw-viewer-pic')
+  await stage.move({ x: pic.x + pic.width * .3, y: pic.y + pic.height * .2 }, { ms: 600 })
+  stage.press()
+  await stage.move({ x: pic.x + pic.width * .72, y: pic.y + pic.height * .8 }, { ms: 800, step: k => { scene.viewRect = k } })
+  stage.release()
+  scene.noted = true; scene.kept = 1
+  await stage.wait(900)
+  await stage.move({ x: 1080, y: 190 }, { ms: 600 })
+  await stage.click()
+  scene.viewer = false; scene.viewTool = ''
+  stage.look('.tw-ask', 1.6, [.5, -1.1])
+  await stage.wait(1300)
 
-  say('在文档里右键，开启「右键拖动截图」')
+  // 没开的书里右键拖了一段：松手时底下提示一键开启，点提示里的「开启」。
+  say({ text: '在文档里右键，开启「右键拖动截图」', mouse: 'right' })
   stage.look({ x: 600, y: 520 }, 1.4)
   await stage.move('.tw-page', { at: [.5, .5] })
   await stage.tween(620, k => { scene.scroll = k * 120 })
-  await menu(stage, scene, '.tw-ctx-right')
-  scene.rightOn = true
-  await stage.wait(700)
+  const drag = stage.box('.tw-ul')
+  await stage.move({ x: drag.x + 20, y: drag.y - 6 }, { ms: 700 })
+  stage.press()
+  await stage.move({ x: drag.x + drag.width * .6, y: drag.y + drag.height + 8 }, { ms: 700 })
+  stage.release()
+  scene.toast = '这本书还没开启右键拖动截图。'; scene.toastAct = '开启'
+  await stage.wait(60)
+  stage.look('.tw-toast', 1.4, [.5, -2])
+  await stage.wait(900)
+  await click(stage, '.tw-toast-act')
+  scene.rightOn = true; scene.toast = '已开启：在这份文档里按住右键拖动即可截图给阅读助手。'; scene.toastAct = ''
+  await stage.wait(1400)
+  scene.toast = ''
+  stage.look({ x: 600, y: 520 }, 1.4)
+  await stage.wait(300)
 
   say({ text: '之后按住右键拖动就是截图', mouse: 'right' })
   await frame(stage, scene, '.tw-ul', [10, 7])
@@ -1129,7 +1171,7 @@ export const LESSONS: Lesson[] = [
   { id: 'summary', title: '总结', note: '勾章节、边写边改、存进文档库', steps: 6, play: summary },
   { id: 'learn', title: '学习', note: '摸底、出大纲、一步步带读', steps: 8, play: learn },
   { id: 'outline', title: '大纲与进度', note: '右键安排、调整次序、让助手改、学习进度', steps: 6, play: outline },
-  { id: 'capture', title: '截图提问', note: '框选、右键拖动、留住多张', steps: 7, play: capture },
+  { id: 'capture', title: '截图提问', note: '框选、放大标注、右键拖动、留住多张', steps: 8, play: capture },
   { id: 'manage', title: '管理对话', note: '移动、撤销、改记忆、搜索对话', steps: 8, play: manage },
   { id: 'translate', title: '翻译', note: '划词翻译与翻译栏', steps: 3, play: translate },
   { id: 'ink', title: '标记', note: 'Alt + 1 / 2 / 3 直接拿起工具', steps: 4, play: ink },
