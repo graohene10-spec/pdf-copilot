@@ -1615,7 +1615,7 @@ kbd {
 :root:not([data-cx]) .list .document-cover { position: static; }
 :root:not([data-cx]) .list .document-cover.has-image { display: grid; grid-template: 100% / 100%; }
 :root:not([data-cx]) .list .cover-image,
-:root:not([data-cx]) .list .document-cover.has-image::after { grid-area: 1 / 1; position: static; }
+:root:not([data-cx]) .list .document-cover.has-image::after { grid-area: 1 / 1; place-self: stretch; position: static; }
 
 .list .document-type-icon {
   width: auto;
