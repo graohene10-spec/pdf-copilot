@@ -264,8 +264,8 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
   return entries
 }
 
-function scanPage(page: PageText) {
-  const marks: Mark[] = [], { columns, h } = layout(page)
+function scanPage(page: PageText, { columns, h } = layout(page)) {
+  const marks: Mark[] = []
   for (const col of columns) {
     for (let i = 0; i < col.lines.length; i++) {
       let line = col.lines[i]
@@ -422,7 +422,7 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
   }
   const boundaries = [...starts.keys()].sort((a, b) => a - b)
   return {
-    addPage(page: PageText) { pages.set(page.page, scanPage(page)) },
+    addPage(page: PageText, arranged?: ReturnType<typeof layout>) { pages.set(page.page, scanPage(page, arranged)) },
     finish(): { links: Map<number, RefLink[]>; definitions: RefDefinition[] } {
       const repeated = new Set<string>(), seen = new Set<string>()
       for (const marks of pages.values()) {
