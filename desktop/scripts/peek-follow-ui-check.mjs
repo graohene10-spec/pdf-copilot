@@ -720,8 +720,10 @@ try {
     const cardLayout = {}
     const cardOff = async what => { await wait(1600); const state = await cardState(); cardLayout[what] = round(offBy(state.card, state.slot, draggedRel)) }
     await page.locator('.reader-pane:visible .reader-zoom .zoom-fit').first().click(); await cardOff('改成适合宽度')
+    await shot('记录-快速解释的卡片-打开目录栏之前')
     const cardOutline = page.locator('.reader-pane:visible .reader-tools button', { hasText: '目录' }).first()
     await cardOutline.click(); await cardOff('适合宽度下打开目录栏')
+    await shot('记录-快速解释的卡片-打开目录栏之后')
     await cardOutline.click(); await cardOff('适合宽度下收起目录栏')
     await setZoom(90); await cardOff('回到 90%')
     report.numbers.explainLayout = cardLayout
