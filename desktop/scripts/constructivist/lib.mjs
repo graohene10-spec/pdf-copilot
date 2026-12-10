@@ -24,7 +24,8 @@ const vendor = { name: 'pdfjs-vendor', configureServer(s) {
 } }
 
 export async function startVite(port) {
-  const server = await createServer({ root: ROOT, cacheDir: join(ARTIFACTS, `vite-${port}`), logLevel: 'error', plugins: [vendor],
+  // configLoader: 'native'：默认的加载方式会往 node_modules/.vite-temp 写临时文件，工作区里那是指向主检出的链接。
+  const server = await createServer({ root: ROOT, configLoader: 'native', cacheDir: join(ARTIFACTS, `vite-${port}`), logLevel: 'error', plugins: [vendor],
     optimizeDeps: { entries: ['index.html'] },
     server: { host: '127.0.0.1', port, strictPort: true, watch: null, fs: { strict: false } } })
   await server.listen()
@@ -64,8 +65,10 @@ export function book(name) {
 
 export const settled = page => page.waitForFunction(() => !document.documentElement.dataset.themeTransition && !document.documentElement.dataset.viewSwitch && !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.sidebar-enter-active,.sidebar-leave-active,.settings-pop-enter-active,.settings-pop-leave-active,.dialog-enter-active'), null, { timeout: 8000 }).catch(() => {})
 
-/** 样例数据：和现场版 seed() 一样的三本 PDF、三份笔记、一段对话、三张卡片的进度。 */
-export async function seed(page, { style = 'warm', theme = 'light', manifold = true, reader = false, extra = [], greeting = null, orderByName = false, order = null } = {}) {
+/** 样例数据：和现场版 seed() 一样的三本 PDF、三份笔记、一段对话、三张卡片的进度。
+ *  loops：构成主义的背景在哪几个画面之间轮换。默认只放「机器造机器」，画面是定的，老的检查（量机器的画布、显存、对比度）才量得准；
+ *  要看轮换本身的检查（cx-loops-ui-check.mjs）自己另设。 */
+export async function seed(page, { style = 'warm', theme = 'light', manifold = true, reader = false, extra = [], greeting = null, orderByName = false, order = null, loops = ['machine'] } = {}) {
   await page.locator('.app-shell').waitFor()
   const files = [
     { name: 'refbook.pdf', type: 'application/pdf', b64: readFileSync(book('refbook.pdf')).toString('base64'), lastModified: 1 },
@@ -76,12 +79,12 @@ export async function seed(page, { style = 'warm', theme = 'light', manifold = t
   ]
   // order：要的卡片顺序（最近加入的排前面）。按它倒着一份一份加，卡片就排成这个顺序。
   if (order) { const rank = name => { const i = order.indexOf(name); return i < 0 ? -1 : i }; files.sort((a, b) => rank(b.name) - rank(a.name)) }
-  await page.evaluate(async ({ files, conversation, style, theme, manifold, reader, greeting, orderByName }) => {
+  await page.evaluate(async ({ files, conversation, style, theme, manifold, reader, greeting, orderByName, loops }) => {
     const { library, importDroppedDocuments } = await import('/src/sdk/index.ts')
     const { useSettings } = await import('/src/settings/index.ts')
     const s = useSettings(); await s.load()
     const value = JSON.parse(JSON.stringify(s.preferences.value))
-    Object.assign(value.appearance, { style, theme, libraryView: 'grid' }); value.appearance.manifold.show = manifold; value.appearance.manifold.reader = reader
+    Object.assign(value.appearance, { style, theme, libraryView: 'grid' }); value.appearance.manifold.show = manifold; value.appearance.manifold.reader = reader; if (loops) value.appearance.manifold.loops = loops
     if (greeting) value.assistant.greeting = { style: 'custom', custom: greeting } // 对照用：问候语固定，不随机
     await s.save(value)
     const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0))
@@ -93,7 +96,7 @@ export async function seed(page, { style = 'warm', theme = 'light', manifold = t
     for (const [name, progress] of [['概率论讲义 · 第二版.pdf', .62], ['线性代数复习提纲.md', .25], ['论文精读：Attention Is All You Need.pdf', 1]]) { const doc = byName(name); if (doc) await library.update(doc.id, { progress }) }
     // 对照用：卡片按文件名排定（时钟停住时加入时间都一样，按最近排的顺序就不定了）
     if (orderByName) await library.setSetting('library.order.v1', JSON.stringify([...docs].sort((a, b) => a.name.localeCompare(b.name, 'zh')).map(d => d.id)))
-  }, { files, conversation: CONVERSATION.toString(), style, theme, manifold, reader, greeting, orderByName })
+  }, { files, conversation: CONVERSATION.toString(), style, theme, manifold, reader, greeting, orderByName, loops })
   await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(1200); await settled(page)
 }
 
