@@ -1,6 +1,6 @@
 // 构成主义的背景画面轮换：浏览器预览里的检查。一次性的浏览器配置，非本机请求一律 abort，不调用任何 AI 模型。
 //   node scripts/cx-loops-ui-check.mjs [outDir=artifacts/constructivist/loops] [section…]
-// section：each contrast return timer settings reduced covered（不写就全跑）
+// section：each contrast canvas return timer settings reduced covered（不写就全跑）
 // 「主人的真实用法」：2576×1378 的窗口、列表视图、分了组的二十多份文档；每个画面浅色、深色各拍一张，自己看图。
 // 结果写在 <outDir>/report.json，截图在 <outDir>/*.png。
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { CX_LOOPS, CX_LOOP_IDS } from '../src/background/loops.ts'
 
 const [outArg, ...only] = process.argv.slice(2)
 const OUT = resolve(outArg || 'artifacts/constructivist/loops'); mkdirSync(OUT, { recursive: true })
-const SECTIONS = only.length ? only : ['each', 'contrast', 'return', 'timer', 'settings', 'reduced', 'covered']
+const SECTIONS = only.length ? only : ['each', 'contrast', 'canvas', 'return', 'timer', 'settings', 'reduced', 'covered']
 const WIDE = { width: 2576, height: 1378 }
 const ROOTS = { orbit: 'orb-root', diagonal: 'dl-root', subdivide: 'sd-root', machine: 'mch-root' }
 const NAME = Object.fromEntries(CX_LOOPS.map(item => [item.id, item.name]))
@@ -45,7 +45,29 @@ async function textContrast(page) {
     for (let n; (n = walker.nextNode());) { if (!n.textContent.trim() || n.parentElement.closest('.heading-count')) continue; const range = document.createRange(); range.selectNodeContents(n); for (const r of range.getClientRects()) if (r.width > 2 && r.height > 2) out.push({ key: `${sel}#${i}「${n.textContent.trim().slice(0, 8)}」`, color: getComputedStyle(n.parentElement).color, box: [r.left, r.top, r.width, r.height] }) }
     return out
   })), TEXT)
-  await page.addStyleTag({ content: `${TEXT.join(',')}, ${TEXT.map(x => x + ' *').join(',')} { color: transparent !important; } .library-summary svg { visibility: hidden }` }).then(tag => tag.evaluate(t => t.id = 'cx-hide'))
+  return contrastOf(page, boxes, `${TEXT.join(',')}, ${TEXT.map(x => x + ' *').join(',')} { color: transparent !important; } .library-summary svg { visibility: hidden }`)
+}
+/** 文档库里没垫底色、直接压在背景上的字：从字往上找到 .library-view，一路都没有不透明的底。给这些字的父元素打上 data-cx-probe。 */
+const canvasTexts = page => page.evaluate(() => {
+  const view = document.querySelector('.library-view'); if (!view) return []
+  document.querySelectorAll('[data-cx-probe]').forEach(e => e.removeAttribute('data-cx-probe'))
+  const alpha = text => { if (!text || text === 'transparent') return 0; const n = text.match(/[\d.]+/g)?.map(Number) ?? []; return text.includes('/') ? n[n.length - 1] : text.startsWith('rgba') ? n[3] : 1 }
+  const backed = el => { for (let e = el; e && e !== view; e = e.parentElement) { const cs = getComputedStyle(e); if (alpha(cs.backgroundColor) > .5 || cs.backgroundImage !== 'none') return true } return false }
+  const out = [], walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT)
+  for (let n; (n = walker.nextNode());) {
+    const el = n.parentElement, text = n.textContent.trim()
+    if (!text || el.closest('.summary-note') || backed(el)) continue // .summary-note 只在浏览器预览里有
+    const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || !el.checkVisibility?.({ checkOpacity: true })) continue
+    const range = document.createRange(); range.selectNodeContents(n)
+    for (const r of range.getClientRects()) if (r.width > 2 && r.height > 2 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth) {
+      el.setAttribute('data-cx-probe', ''); out.push({ key: `${el.closest('[class]')?.classList[0] ?? el.tagName.toLowerCase()}「${text.slice(0, 10)}」`, color: cs.color, box: [r.left, r.top, r.width, r.height] })
+    }
+  }
+  return out
+})
+const canvasContrast = async page => contrastOf(page, await canvasTexts(page), '[data-cx-probe] { color: transparent !important; -webkit-text-fill-color: transparent !important; }')
+async function contrastOf(page, boxes, hide) {
+  await page.addStyleTag({ content: hide }).then(tag => tag.evaluate(t => t.id = 'cx-hide'))
   await sleep(120)
   const png = await page.screenshot()
   await page.evaluate(() => document.getElementById('cx-hide')?.remove())
@@ -90,7 +112,7 @@ async function done(s) { errorsAll.push(...s.errors); blockedAll += s.blocked.le
 
 try {
   // ---------------------------------------------------------------- 每个画面：大窗口、主人的文档库
-  if (SECTIONS.includes('each') || SECTIONS.includes('contrast') || SECTIONS.includes('return')) {
+  if (['each', 'contrast', 'canvas', 'frames', 'return'].some(name => SECTIONS.includes(name))) {
     const s = await session({ owner: true, ...WIDE }), { page } = s
     if (SECTIONS.includes('each')) {
       for (const id of CX_LOOP_IDS) {
@@ -129,6 +151,42 @@ try {
         save()
       }
       await page.setViewportSize(WIDE); await setAppearance(page, { theme: 'light' })
+    }
+    // ------------------------------------------------------------ 别的直接压在背景上的字
+    if (SECTIONS.includes('canvas')) {
+      // 列表、卡片有自己的底；搜不到东西时的那几行字、「按最近阅读排列」那一行没有，画面会从它们后面过。
+      const sizes = process.env.CX_SIZES ? process.env.CX_SIZES.split(',').map(text => { const [width, height] = text.split('x').map(Number); return { width, height } }) : [WIDE, { width: 1440, height: 900 }, { width: 1100, height: 760 }, { width: 1000, height: 680 }]
+      const ids = process.env.CX_ONLY ? CX_LOOP_IDS.filter(id => process.env.CX_ONLY.split(',').includes(id)) : CX_LOOP_IDS
+      const themes = process.env.CX_THEMES ? process.env.CX_THEMES.split(',') : ['light', 'dark']
+      const STATES = {
+        搜不到: async () => { await page.locator('.library-search input').fill('zzqqxx 找不到'); await page.locator('.library-empty h2').waitFor() },
+        最近阅读: async () => { await page.locator('.library-search input').fill(''); await page.locator('.app-sidebar button', { hasText: '最近阅读' }).first().click(); await page.locator('.library-list-heading').waitFor() },
+      }
+      for (const size of sizes) for (const id of ids) for (const theme of themes) for (const [state, enter] of Object.entries(STATES)) {
+        await page.setViewportSize(WIDE); await enter() // 侧栏在大窗口里一定在，先进到那个状态再缩窗口
+        await page.setViewportSize(size); await sleep(300)
+        await only1(page, id); await setAppearance(page, { theme, libraryView: 'list' }); await sleep(1200); await page.mouse.move(size.width - 10, size.height - 10)
+        const worst = {}; let samples = 0
+        const take = async at => { for (const r of await canvasContrast(page)) if (r.ratio != null && (!worst[r.key] || r.ratio < worst[r.key].ratio)) worst[r.key] = { ...r, at }; samples++ }
+        if (id === 'machine') for (let i = 0; i < 3; i++) { await take(i); await sleep(4000) }
+        else { for (let ms = 0; ms <= PERIOD[id] * 1000; ms += PERIOD[id] * 1000 / 18) { await scrub(page, ms); await take(Math.round(ms)) } await scrub(page, null) }
+        const lowest = Math.min(...Object.values(worst).map(w => w.ratio))
+        const low = Object.fromEntries(Object.entries(worst).filter(([, w]) => w.ratio < 4.5).map(([k, w]) => [k, [w.ratio, w.at]]))
+        check(`压在背景上的字（${state}，${NAME[id]}，${tone(theme)}，${size.width}×${size.height}）：最深的一帧也 ≥ 4.5`, lowest >= 4.5, { samples, lowest, texts: Object.keys(worst), low })
+        if (theme === 'light' || Object.keys(low).length) await shot(page, `字-${state}-${id}-${tone(theme)}-${size.width}x${size.height}`)
+        save()
+      }
+      await page.setViewportSize(WIDE); await page.locator('.library-search input').fill(''); await page.locator('.app-sidebar button', { hasText: '全部文档' }).first().click()
+      await setAppearance(page, { theme: 'light' })
+    }
+    // ------------------------------------------------------------ 一轮里均匀取 12 帧，拼图用（只在点名时跑：frames）
+    if (SECTIONS.includes('frames')) {
+      for (const id of CX_LOOP_IDS.filter(id => PERIOD[id])) for (const theme of process.env.CX_THEMES ? process.env.CX_THEMES.split(',') : ['light']) {
+        await only1(page, id); await setAppearance(page, { theme, libraryView: 'list' }); await sleep(1200); await page.mouse.move(WIDE.width - 10, WIDE.height - 10)
+        for (let i = 0; i < 12; i++) { await scrub(page, PERIOD[id] * 1000 * i / 12); await sleep(150); await page.screenshot({ path: join(OUT, `帧-${id}-${tone(theme)}-${String(i).padStart(2, '0')}.png`) }) }
+        await scrub(page, null)
+      }
+      await setAppearance(page, { theme: 'light' })
     }
     // ------------------------------------------------------------ 回到文档库就换一个
     if (SECTIONS.includes('return')) {

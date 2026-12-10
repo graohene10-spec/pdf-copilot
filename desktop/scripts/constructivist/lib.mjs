@@ -24,7 +24,8 @@ const vendor = { name: 'pdfjs-vendor', configureServer(s) {
 } }
 
 export async function startVite(port) {
-  const server = await createServer({ root: ROOT, cacheDir: join(ARTIFACTS, `vite-${port}`), logLevel: 'error', plugins: [vendor],
+  // configLoader: 'native'：默认的加载方式会往 node_modules/.vite-temp 写临时文件，工作区里那是指向主检出的链接。
+  const server = await createServer({ root: ROOT, configLoader: 'native', cacheDir: join(ARTIFACTS, `vite-${port}`), logLevel: 'error', plugins: [vendor],
     optimizeDeps: { entries: ['index.html'] },
     server: { host: '127.0.0.1', port, strictPort: true, watch: null, fs: { strict: false } } })
   await server.listen()

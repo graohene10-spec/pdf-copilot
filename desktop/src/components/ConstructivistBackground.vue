@@ -46,7 +46,7 @@ async function show(id: LoopId | undefined) {
   if (!props.preview) remember(id)
   if (old) {
     leaving.add(old)
-    if (reducedMotion.value) drop(old)
+    if (reducedMotion.value || old.id === id) drop(old) // 同一个画面重挂（「减少动态效果」变了）：直接换，不让静止的一帧和走着的叠在一起
     else {
       box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE, easing: 'ease-in-out' })
       setTimeout(() => { if (leaving.has(old)) drop(old) }, FADE + 60)

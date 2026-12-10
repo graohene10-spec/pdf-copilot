@@ -2001,7 +2001,7 @@ async function removeDocument(quiet = false, target = removeTarget.value) {
 }
 let appliedBackground: string | undefined
 let glassContrast: ReturnType<typeof installGlassContrast> | undefined
-// 铅笔草稿与暖色极简的底板上那个自转的流形 / 训练中的神经网络；构成主义是「机器造机器」，两者互斥。
+// 铅笔草稿与暖色极简的底板上那个自转的流形 / 训练中的神经网络；构成主义是几个轮换的循环动画（ConstructivistBackground），两者互斥。
 // 文档库默认显示，阅读时默认不显示，都听设置里「背景动画」「阅读时也显示」（background/visibility.ts）。液态玻璃不画。
 const manifoldVisible = computed(() => backdropScene(effectiveAppearance.value, Boolean(active.value)) === 'manifold')
 const machineVisible = computed(() => backdropScene(effectiveAppearance.value, Boolean(active.value)) === 'machine')
