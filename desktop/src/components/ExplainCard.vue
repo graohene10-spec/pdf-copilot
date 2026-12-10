@@ -10,6 +10,7 @@ import ThoughtChip from './ThoughtChip.vue'
 import ExplainBody from './ExplainBody.vue'
 import ExplainTitle from './ExplainTitle.vue'
 import { askExplain, rerunExplain, type ExplainCardState } from '../ai/explain'
+import { pointAt, relOf, toLayer, toScreen, type Layer } from '../reader/follow-geometry'
 
 const props = defineProps<{ card: ExplainCardState }>()
 const emit = defineEmits<{ close: [] }>()
@@ -39,21 +40,23 @@ const scale = ref(1)
 function remember() {
   const rect = props.card.anchor?.getBoundingClientRect()
   if (rect?.width) props.card.base = rect.width
-  if (rect?.width) props.card.rel = { x: (place.value.left - rect.left) / rect.width, y: (place.value.top - rect.top) / rect.height }
+  if (rect?.width) props.card.rel = relOf(place.value, rect, { x: rect.width, y: rect.height })
 }
 // 跟着书页走时，卡片就放进书页的滚动层里（和页面同一层）：滚动、缩放由浏览器带着走，完全跟手，
 // 也会被工具栏、别的栏目正常遮住。位置按那一页的比例换算，页面尺寸变了（缩放、重排）再算一次。
 const host = computed(() => following.value ? props.card.anchor!.closest<HTMLElement>('.pdf-scroll') : null)
 const inPage = ref({ left: 0, top: 0 })
+/** 滚动层眼下在屏幕上的位置、滚到哪了（换算在 follow-geometry 里，和书内链接的预览小窗共用）。 */
+const layerNow = (layer: HTMLElement): Layer => { const base = layer.getBoundingClientRect(); return { left: base.left, top: base.top, clientLeft: layer.clientLeft, clientTop: layer.clientTop, scrollLeft: layer.scrollLeft, scrollTop: layer.scrollTop } }
 function locate() {
   const anchor = props.card.anchor, layer = host.value
   if (!anchor?.isConnected || !layer) return
-  const slot = anchor.getBoundingClientRect(), base = layer.getBoundingClientRect()
+  const slot = anchor.getBoundingClientRect()
   if (!slot.width) return
   // 以前钉下的卡片没记过宽度：按现在的大小算起。
   if (!props.card.base) props.card.base = slot.width
   scale.value = slot.width / props.card.base
-  inPage.value = { left: slot.left - base.left - layer.clientLeft + layer.scrollLeft + relative().x * slot.width, top: slot.top - base.top - layer.clientTop + layer.scrollTop + relative().y * slot.height }
+  inPage.value = toLayer(pointAt(relative(), slot, { x: slot.width, y: slot.height }), layerNow(layer))
 }
 let observer: ResizeObserver | undefined, first = true
 watch(host, (layer, previous) => {
@@ -68,7 +71,7 @@ watch(host, (layer, previous) => {
     observer.observe(props.card.anchor!); if (props.card.anchor!.parentElement) observer.observe(props.card.anchor!.parentElement)
   } else if (previous && box.value) {
     // 回到屏幕上：停在眼下看到的位置。
-    const base = previous.getBoundingClientRect(); place.value = { left: inPage.value.left + base.left + previous.clientLeft - previous.scrollLeft, top: inPage.value.top + base.top + previous.clientTop - previous.scrollTop }
+    place.value = toScreen(inPage.value, layerNow(previous))
   }
 }, { flush: 'sync', immediate: true })
 // 钉住的便签记下它在屏幕上的位置（停在屏幕上的那种靠它放回原处）。
@@ -114,8 +117,8 @@ function startDrag(event: PointerEvent) {
     // 跟着书页时，记下它现在相对那一页的位置。
     const anchor = props.card.anchor, layer = host.value
     if (anchor?.isConnected && layer) {
-      const slot = anchor.getBoundingClientRect(), base = layer.getBoundingClientRect()
-      if (slot.width) props.card.rel = { x: (inPage.value.left - (slot.left - base.left - layer.clientLeft + layer.scrollLeft)) / slot.width, y: (inPage.value.top - (slot.top - base.top - layer.clientTop + layer.scrollTop)) / slot.height }
+      const slot = anchor.getBoundingClientRect()
+      if (slot.width) props.card.rel = relOf(toScreen(inPage.value, layerNow(layer)), slot, { x: slot.width, y: slot.height })
     }
   }
   handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end)

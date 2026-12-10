@@ -2,17 +2,19 @@
 // 书内链接的预览：维基百科那样的小卡片，挂在链接旁边。只截目标所在那一栏（原书链接截这一页字的范围），不带页边距，
 // 目标那一行在上沿附近，可以往下滚到下一页。钉住以后成为一个可拖动的小窗，点里面的内容跳过去。页面单独用 pdf.js 画，不动阅读器里已经画好的页。
 // 外框（标题栏、钉住、拖动、收回）在 PeekFrame 里，和 Markdown 的预览共用。
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { OPS } from 'pdfjs-dist'
 import PeekFrame from './PeekFrame.vue'
 import { imageUnits, classifyImages, photoLayer } from '../reader/dark-pages.mjs'
 import { layout } from '../reader/references'
+import type { PeekDock } from '../reader/peek-follow'
 
 /** fraction：目标那一处在页面里的高度比例（0 是页顶）；原书链接只给了页码时没有，从这页第一行字开始。
  *  column：书内链接的目标所在那一栏的横向范围（页面坐标）；原书链接没有，按这一页字的范围截。
  *  hidden：暂时藏起来（放映时），画好的页、滚到的位置、窗口位置都留着，露出来时原样回来。
- *  scroll：切走再切回来时小窗重新挂上，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。 */
-const props = defineProps<{ pdf: any; page: number; fraction?: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number }>()
+ *  scroll：切走再切回来时小窗重新挂上，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。
+ *  dock / anchor / layer：钉住后跟着书页走用的（锚是链接所在的那一页），原样交给 PeekFrame。 */
+const props = defineProps<{ pdf: any; page: number; fraction?: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null }>()
 const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
 const restored = props.scroll !== undefined
 const frame = ref<InstanceType<typeof PeekFrame>>()
@@ -21,6 +23,36 @@ const tasks: any[] = []
 let gone = false
 // 栏两侧在卡片里各留的白（CSS 像素）。
 const PAD = 10
+/** 铺好的纸：哪一页、怎么画（视口）、现在的画布、画布是按几倍画的（1 是刚出现时的大小）。 */
+const sheets: { page: any; viewport: any; canvas: HTMLCanvasElement; drawn: number }[] = []
+
+// ---- 放大后重画清楚 ----
+// 跟着书页放大时整张小窗是被 transform 放大的，画布还是刚出现时的像素，字会糊。停下来一会儿后按放大后的大小重画一遍：
+// 画在新的画布上，画好了才换上去，换之前一直显示旧的（糊一点，但不闪、不空）。缩回去也照样重画，把多占的像素还回去。
+/** 一张画布最多这么多像素（约 32MB）：放得再大也不超过它。 */
+const SHARP_PIXELS = 8_000_000
+/** painted：头一遍画完了没有（没画完不重画，免得和它抢同一张纸）；sharpRun：第几次重画，新的一次开始后旧的那次就此停下；
+ *  sharpTask：正在重画的那一张（只留这一个：画完的任务还抓着它的画布，攒着不放会把换下来的画布都留在内存里）。 */
+let painted = false, sharpTimer = 0, sharpRun = 0, sharpTask: any
+async function sharpen() {
+  if (gone || !painted) return
+  const run = ++sharpRun, dpr = window.devicePixelRatio || 1
+  const largest = Math.max(...sheets.map(sheet => sheet.viewport.width * sheet.viewport.height))
+  const want = Math.max(1, Math.min(frame.value?.scale ?? 1, Math.sqrt(SHARP_PIXELS / (largest * dpr * dpr))))
+  for (const sheet of sheets) {
+    if (Math.abs(want - sheet.drawn) < .05) continue
+    const canvas = document.createElement('canvas'), density = dpr * want
+    canvas.width = Math.floor(sheet.viewport.width * density); canvas.height = Math.floor(sheet.viewport.height * density)
+    const task = sharpTask = sheet.page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport: sheet.viewport, transform: density === 1 ? null : [density, 0, 0, density, 0, 0], background: 'white' })
+    try { await task.promise } catch { return }
+    if (gone || run !== sharpRun) return
+    // 换下来的画布马上把像素还回去，不等回收。
+    const old = sheet.canvas
+    old.replaceWith(canvas); old.width = old.height = 0
+    sheet.canvas = canvas; sheet.drawn = want
+  }
+}
+watch(() => frame.value?.scale, () => { clearTimeout(sharpTimer); sharpTimer = window.setTimeout(() => void sharpen(), 400) })
 
 /** 一页正文的范围（页面坐标）：span 是最左、最右的字，top 是最上面一行字的顶。没有字的页是 null。 */
 async function textExtent(page: any): Promise<{ span: [number, number]; top: number } | null> {
@@ -48,7 +80,6 @@ onMounted(async () => {
   // 这一栏放满卡片，两侧各留 PAD。宽度量滚动区里面：滚动条的槽一直留着，有没有滚动条都一样宽；画布和它一样宽，不被拉伸。
   const width = scroller.value.clientWidth, scale = (width - PAD * 2) / (to - from)
   // 两页的纸先都铺上、定好高度，再定滚动位置，然后一页页画：重新挂上时滚动位置一次就对，不会先被第一页的高度截住、过一会儿再跳。
-  const sheets: { page: any; viewport: any; canvas: HTMLCanvasElement }[] = []
   for (const [index, page] of pages.entries()) {
     // 下一页按两页正文的中线之差挪一下：左右页边距不同的书，下一页的字整体偏左或偏右。
     // 不按左沿：整页缩进的表格、图示页左沿会往里跳一大截，中线不动。
@@ -59,7 +90,7 @@ onMounted(async () => {
     sheet.className = 'peek-page'; sheet.style.height = `${viewport.height}px`
     canvas.width = Math.floor(width * dpr); canvas.height = Math.floor(viewport.height * dpr)
     sheet.append(canvas); scroller.value.append(sheet)
-    sheets.push({ page, viewport, canvas })
+    sheets.push({ page, viewport, canvas, drawn: 1 })
   }
   // 目标那一行贴着窗口上沿，上面只留一点点上文；只给了页码的，第一行字贴着上沿，不露页顶的空白。切回来重新挂上时回到原来滚到的地方。
   const first = sheets[0]!.viewport, start = props.fraction !== undefined ? props.fraction * first.height : extents[0] ? first.convertToViewportPoint(0, extents[0].top)[1] : 0
@@ -78,12 +109,15 @@ onMounted(async () => {
     const layer = photoLayer(canvas, viewport, units.map((unit: any, index: number) => ({ unit, photo: flags[index] })))
     if (layer) canvas.after(layer)
   }
+  // 画的这会儿书页已经放大了的：现在补上。
+  painted = true
+  void sharpen()
 })
-onBeforeUnmount(() => { gone = true; for (const task of tasks) task.cancel() })
+onBeforeUnmount(() => { gone = true; clearTimeout(sharpTimer); sharpTask?.cancel(); for (const task of tasks) task.cancel() })
 </script>
 
 <template>
-  <PeekFrame ref="frame" :title="label ? `${label} · 第 ${page} 页` : `第 ${page} 页`" :go-label="`跳到第 ${page} 页`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
+  <PeekFrame ref="frame" :title="label ? `${label} · 第 ${page} 页` : `第 ${page} 页`" :go-label="`跳到第 ${page} 页`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" :dock="dock" :anchor="anchor" :layer="layer" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
 </template>
 
 <style scoped>

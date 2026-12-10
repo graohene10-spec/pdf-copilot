@@ -18,6 +18,7 @@ import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import ReferenceButton from './ReferenceButton.vue'
 import MarkdownPeek from './MarkdownPeek.vue'
+import type { PeekDock } from '../reader/peek-follow'
 import { refIdle, type RefState } from '../reader/reference-status'
 import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement, type MdRefTarget } from '../reader/markdown-links'
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
@@ -890,7 +891,9 @@ function markLanding(element: HTMLElement) {
   transientMarkers.add(clear)
 }
 // ---- 预览小卡片：指着引用或文内链接 0.3 秒弹出，可以钉住成小窗、拖动、同时钉好几张（和 PDF 的一样） ----
-type MdPeekItem = { id: number; spot: MdSpot; left: number; top: number; width: number; height: number; pinned: boolean }
+/** from：链接所在的那一块（带行号的最里面一层：段落、列表项……），记成「这一行开头的第几个块」，正文重画后按它找回来；anchor 是眼下找到的那个元素。
+ *  dock：钉住后跟着这一块走还是停在屏幕上、离这一块多远（见 peek-follow）。font：卡片里的字号，出现时定下，之后正文改字号时卡片整张跟着缩放，不再另算。 */
+type MdPeekItem = { id: number; spot: MdSpot; left: number; top: number; width: number; height: number; pinned: boolean; from?: { line: string; nth: number }; anchor?: HTMLElement; dock: PeekDock; font: number }
 const peeks = ref<MdPeekItem[]>([])
 // 阅读器切走（缓存起来）时把小窗一起卸掉，切回来重新挂上。
 const awake = ref(true)
@@ -903,6 +906,13 @@ watch(peeks, list => { for (const id of peekScroll.keys()) if (!list.some(item =
 const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
 // 卡片里的字比正文小一点。
 const peekFont = computed(() => Math.round(Math.max(12, Math.min(16, displayFontSize.value * .85)) * 10) / 10)
+// 钉住、跟着正文走的小窗改送进正文的滚动层（和 PDF 的一样），和正文一起滚、被工具栏和别的栏目正常遮住。查看源码时那一块不在，藏着的不留在里面。
+const peekHost = (item: MdPeekItem) => item.pinned && item.dock.follow === 'page' && item.anchor && !raw.value ? scroll.value : undefined
+const blocksAt = (line: string) => body.value?.querySelectorAll<HTMLElement>(`[data-source-line="${line}"]`)
+// 正文重画后原来的元素都换了：按记下的行号把每张小窗的那一块找回来（查看源码时找不到，就没有）。
+// 从源码切回来、正文还没画好的那一小会儿，跟着正文走的小窗还没有锚：先藏着，画好了再露出来。
+const peekHidden = (item: MdPeekItem) => raw.value || (item.pinned && item.dock.follow === 'page' && !item.anchor)
+watch(peekEpoch, () => { for (const item of peeks.value) item.anchor = item.from && blocksAt(item.from.line)?.[item.from.nth] }, { flush: 'sync' })
 let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
 const PEEK_LINKS = `.${REF_CLASS}, a[href^="#"]:not([data-local-link])`
 function spotOf(link: HTMLElement): MdSpot | undefined {
@@ -941,7 +951,8 @@ function openPeek(link: HTMLElement, x: number, y: number) {
   const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
   const below = at.bottom + 6, above = at.top - 6 - height - head
   const top = below + height + head <= window.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, window.innerHeight - height - head - 8)) : above
-  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, spot, left, top, width, height, pinned: false }]
+  const anchor = link.closest<HTMLElement>('[data-source-line]') || undefined, line = anchor?.dataset.sourceLine
+  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, spot, left, top, width, height, pinned: false, anchor, from: line ? { line, nth: [...blocksAt(line)!].indexOf(anchor!) } : undefined, dock: { follow: line ? 'page' : 'screen' }, font: peekFont.value }]
 }
 function peekGo(item: MdPeekItem) {
   if (!item.pinned) { inPeek = false; dropHoverPeek() }
@@ -1056,11 +1067,11 @@ defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title:
       </div>
       <div v-if="error" class="reader-overlay error-state"><AppIcon name="file" :size="34" /><p>{{ error }}</p><button @click="render">重试</button></div>
     </div>
-    <Teleport :to="peekLayer">
-      <template v-if="awake">
-        <MarkdownPeek v-for="item in peeks" :key="`${item.id}-${peekEpoch}`" :source="raw ? undefined : spotElement(item.spot)" :label="item.spot.label" :font-size="peekFont" :left="item.left" :top="item.top" :width="item.width" :height="item.height" :pinned="item.pinned" :hidden="raw" :scroll="peekScroll.get(item.id)" @scroll="top => peekScroll.set(item.id, top)" @go="peekGo(item)" @pin="peekPin(item)" @close="peekClose(item)" @enter="peekEnter" @leave="peekLeave(item)" @move="(left, top) => { item.left = left; item.top = top }" />
-      </template>
-    </Teleport>
+    <template v-if="awake">
+      <Teleport v-for="item in peeks" :key="`${item.id}-${peekEpoch}`" :to="peekHost(item) || peekLayer">
+        <MarkdownPeek :source="raw ? undefined : spotElement(item.spot)" :label="item.spot.label" :font-size="item.font" :left="item.left" :top="item.top" :width="item.width" :height="item.height" :pinned="item.pinned" :hidden="peekHidden(item)" :scroll="peekScroll.get(item.id)" :dock="item.dock" :anchor="item.anchor" :layer="peekHost(item)" :em="displayFontSize * zoom" @scroll="top => peekScroll.set(item.id, top)" @go="peekGo(item)" @pin="peekPin(item)" @close="peekClose(item)" @enter="peekEnter" @leave="peekLeave(item)" @move="(left, top) => { item.left = left; item.top = top }" />
+      </Teleport>
+    </template>
   </div>
 </template>
 
@@ -1070,4 +1081,6 @@ defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title:
 /* 书内链接按钮紧挨搜索框左边（和 PDF 一样）。 */
 .reader-tools > .ref-button-host { margin-left: auto; }
 .reader-tools > .ref-button-host + .reader-search { margin-left: 0; }
+/* 钉住、跟着正文走的预览小窗放在滚动层里（position: absolute），以它为准定位。 */
+.markdown-scroll { position: relative; }
 </style>

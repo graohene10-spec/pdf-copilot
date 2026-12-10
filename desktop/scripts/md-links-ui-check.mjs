@@ -5,7 +5,7 @@
 //
 // 用法（在 desktop 目录下）：
 //   node scripts/md-links-ui-check.mjs [port=1563] [shots=<截图目录>] [cache=<Vite 依赖缓存目录>]
-//   port   只用 1560–1579。
+//   port   只用 1560–1579，或 1680–1699。
 //   shots  截图放哪，默认 artifacts/md-links-ui-check。
 //   cache  Vite 的依赖缓存，默认系统临时目录下 kaizhi-md-links-vite-<port>；不放进 node_modules。
 //   size   窗口大小，默认 1280x820；按主人平时的大窗口看就给 2576x1378。
@@ -21,7 +21,7 @@ import assert from 'node:assert/strict'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
 const port = Number(args.port || 1563)
-if (!(port >= 1560 && port <= 1579)) { console.error('需要 port=1560…1579'); process.exit(2) }
+if (!(port >= 1560 && port <= 1579) && !(port >= 1680 && port <= 1699)) { console.error('需要 port=1560…1579 或 1680…1699'); process.exit(2) }
 const shots = resolve(root, args.shots || 'artifacts/md-links-ui-check')
 const cacheDir = resolve(args.cache || resolve(tmpdir(), `kaizhi-md-links-vite-${port}`))
 const [width, height] = (args.size || '1280x820').split('x').map(Number)
@@ -429,7 +429,9 @@ try {
   await hover(summary.locator('.md-ref-link', { hasText: '定理 2.3' }))
   await page.locator('.page-peek:not(.pinned) .peek-button').click()
   await page.mouse.move(5, 5)
-  const pinnedAt = await page.locator('.page-peek.pinned').boundingBox()
+  // 钉住的卡片现在默认跟着正文走（锚在链接所在的那一段上）：切回来时正文不一定滚在原处，位置按它离那一段多远来比。
+  const beside = async () => { const peek = await page.locator('.page-peek.pinned').boundingBox(), block = await summary.boundingBox(); return { x: peek.x - block.x, y: peek.y - block.y } }
+  const pinnedAt = await beside()
   await reader().getByRole('button', { name: '查看源码', exact: true }).click()
   await page.locator('.markdown-paper pre').waitFor()
   assert.equal(await refButton().isDisabled(), true)
@@ -445,9 +447,10 @@ try {
   await page.locator('.markdown-paper .md-ref-link').first().waitFor()
   assert.equal(await refButton().isDisabled(), false)
   await page.locator('.page-peek.pinned:not(.away) .md-peek-paper').waitFor()
-  const restoredCard = await page.locator('.page-peek.pinned').evaluate(peek => ({ first: peek.querySelector('.md-peek-paper').firstElementChild?.textContent.trim().slice(0, 6), box: peek.getBoundingClientRect().toJSON() }))
+  const restoredCard = await page.locator('.page-peek.pinned').evaluate(peek => ({ first: peek.querySelector('.md-peek-paper').firstElementChild?.textContent.trim().slice(0, 6) }))
   assert.equal(restoredCard.first, '定理 2.3')
-  assert.ok(Math.abs(restoredCard.box.left - pinnedAt.x) < 2 && Math.abs(restoredCard.box.top - pinnedAt.y) < 2)
+  const restoredAt = await beside()
+  assert.ok(Math.abs(restoredAt.x - pinnedAt.x) < 2 && Math.abs(restoredAt.y - pinnedAt.y) < 2, JSON.stringify({ pinnedAt, restoredAt }))
   check('查看源码时按钮置灰、没有链接、钉住的卡片藏起来；切回阅读视图链接自动铺回来，卡片原样回来')
 
   // ---- 切到文档库（阅读器收起来）：钉住的卡片一起收起；切回来原样挂回去 ----
@@ -456,8 +459,8 @@ try {
   assert.equal(await page.locator('.page-peek').count(), 0, '阅读器收起时卡片也收起')
   await page.getByRole('tab', { name: NAME, exact: true }).click()
   await page.locator('.page-peek.pinned .md-peek-paper').waitFor()
-  const again = await page.locator('.page-peek.pinned').boundingBox()
-  assert.ok(Math.abs(again.x - pinnedAt.x) < 2 && Math.abs(again.y - pinnedAt.y) < 2)
+  const again = await beside()
+  assert.ok(Math.abs(again.x - pinnedAt.x) < 2 && Math.abs(again.y - pinnedAt.y) < 2, JSON.stringify({ pinnedAt, again }))
   await page.locator('.page-peek.pinned .peek-button').click()
   check('切到文档库时钉住的卡片收起，切回来原样回来')
 
