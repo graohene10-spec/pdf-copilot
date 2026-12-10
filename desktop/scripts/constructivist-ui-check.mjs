@@ -18,7 +18,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
 const save = () => writeFileSync(join(OUT, 'report.json'), JSON.stringify({ passed: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, blocked: blockedAll, errors: errorsAll, results }, null, 1))
 const shot = (page, name, options = {}) => page.screenshot({ path: join(OUT, `${name}.png`), caret: 'hide', ...options })
 const root = page => page.evaluate(() => ({ style: document.documentElement.dataset.style, cx: document.documentElement.dataset.cx ?? null, theme: document.documentElement.dataset.theme }))
-/** 机器背景的状态：挂没挂、在不在外壳里、画布、在跑 / 停着的动画 */
+/** 背景的状态：挂没挂、在不在外壳里、画布、在跑 / 停着的动画。seed() 默认只勾「机器造机器」，所以除了「全新设置」那一条，下面量的都是机器。 */
 const machine = page => page.evaluate(() => {
   const host = document.querySelector('.app-shell > .machine-background')
   const anims = host ? host.getAnimations({ subtree: true }) : []
@@ -51,8 +51,8 @@ try {
     const glassThumb = await thumb()
     check('设置：当前是液态玻璃时，构成主义的缩略图也照样画（新闻纸、朱红圆、墨黑斜杠）', glassThumb.bg === 'rgb(239, 235, 227)' && glassThumb.circle === 'rgb(195, 48, 27)' && glassThumb.bar === 'rgb(22, 20, 18)', glassThumb)
     await group.getByRole('radio', { name: '构成主义风格', exact: true }).click(); await sleep(900)
-    const rows = { show: await dialog.getByLabel('背景动画', { exact: true }).count(), reader: await dialog.getByLabel('阅读时也显示背景动画', { exact: true }).count(), scenes: await dialog.locator('.scene-list').count() }
-    check('设置：构成主义下有「背景动画」「阅读时也显示」，没有流形的画面列表', rows.show === 1 && rows.reader === 1 && rows.scenes === 0, rows)
+    const rows = { show: await dialog.getByLabel('背景动画', { exact: true }).count(), reader: await dialog.getByLabel('阅读时也显示背景动画', { exact: true }).count(), scenes: await dialog.locator('.scene-list:not(.loops)').count(), loops: await dialog.locator('.scene-list.loops').count() }
+    check('设置：构成主义下有「背景动画」「阅读时也显示」和自己的「轮换的画面」，没有流形的画面列表', rows.show === 1 && rows.reader === 1 && rows.scenes === 0 && rows.loops === 1, rows)
     await shot(page, 'settings-light')
     await closeSettings(page, true)
     check('设置：选中保存后根上 data-style=warm、data-cx=constructivist', JSON.stringify(await root(page)).includes('"style":"warm","cx":"constructivist"'), await root(page))
@@ -77,7 +77,8 @@ try {
     for (const label of ['铅笔草稿', '构成主义']) { const d = await openSettings(page, '外观'); await d.getByRole('radiogroup', { name: '界面风格' }).getByRole('radio', { name: `${label}风格`, exact: true }).click(); await sleep(700); await closeSettings(page, true) }
     await sleep(2500)
     let m = await machine(page)
-    check('背景（全新设置）：文档库挂上机器，旧背景不挂', m.mounted && m.canvases > 0 && m.running > 0 && !m.old, m)
+    // 全新设置下几个画面全勾着，放哪个是随机的（轮换本身在 cx-loops-ui-check.mjs 里查）；这里只看挂上了、在动
+    check('背景（全新设置）：文档库挂上背景画面，旧背景不挂', m.mounted && m.running > 0 && !m.old, m)
     await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(2500)
     const collapsed = await page.locator('.document-card').count()
     m = await machine(page)

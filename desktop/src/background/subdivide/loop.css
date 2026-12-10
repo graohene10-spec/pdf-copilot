@@ -1,0 +1,105 @@
+/* 「分割」背景循环（loop.js）的样式。由 scripts/constructivist/subdivide-css.mjs 生成，勿手改：几何取自 loop.js 的 G，@keyframes 取自 timeline.js。 */
+.sd-root {
+  --sd-paper: var(--canvas, #f2efe8);
+  --sd-ink: var(--ink, #161412);
+  --sd-red: var(--accent, #c3301b);
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none;
+  background: var(--sd-paper);
+}
+/* 静态 SVG：画布 1600×1000，右对齐、垂直居中、铺满裁切（窗口里的 SVG 由 loop.js 摆到与底图完全重合） */
+.sd-root svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: hidden; }
+.sd-field-plane { fill: var(--sd-ink); fill-opacity: .045; }
+.sd-field-line { fill: none; stroke: var(--sd-ink); stroke-opacity: .5; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.sd-track { fill: none; stroke: var(--sd-red); stroke-opacity: .8; stroke-width: 1.2px; vector-effect: non-scaling-stroke; }
+.sd-ring { fill: none; stroke: var(--sd-ink); stroke-opacity: .62; stroke-width: 1.4px; }
+.sd-bit { fill: var(--sd-ink); }
+.sd-hatch { fill: none; stroke: var(--sd-ink); stroke-opacity: .24; stroke-width: 1px; }
+/* 与屏幕对齐的窗口（底图、plane-b、窗口 H）：位置由 loop.js 按 4 CSS px 对齐。
+   will-change 让它们各自成一个紧凑的合成层（否则后面的空白绘制块会并进窗口 H 的层，把它撑成整窗大小，已实测）。 */
+.sd-win { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; will-change: transform; }
+/* 动的图层常驻合成层：暂停（被整页界面盖住）时不重新分层、不重绘 */
+.sd-bar, .sd-square { will-change: transform; }
+.sd-plane-c { will-change: opacity; }
+/* 设计空间（静态缩放，尺寸变化时由 loop.js 写 --sd-stage）与倾斜 -14° 的场地（局部坐标）。
+   舞台里 1 设计单位 = 4 CSS px（舞台缩放 s/4），使 div 的边在常见设备缩放下落在整像素上；下面的 px 与关键帧里的位移都已乘 4。 */
+.sd-stage { position: absolute; left: 0; top: 0; width: 6400px; height: 4000px; transform-origin: 0 0; transform: var(--sd-stage, none); }
+.sd-field { position: absolute; left: 2360px; top: 888px; width: 3600px; height: 2224px; transform-origin: 50% 50%; transform: rotate(-14deg); }
+.sd-bars { position: absolute; inset: 0; }
+/* 淡杠变体：三道杠整体 16% 墨（整组一个透明度，接头处不会叠深） */
+.sd-root[data-variant='light'] .sd-bars { opacity: .16; }
+.sd-plane-c, .sd-bar, .sd-square { position: absolute; }
+.sd-plane-c { left: 2768px; top: 1408px; width: 832px; height: 816px; background: color-mix(in srgb, var(--sd-ink) 10%, transparent); opacity: 0; }
+.sd-plane-b { opacity: 0; }
+.sd-bar { background: var(--sd-ink); }
+.sd-bar1 { left: 2176px; top: -280px; width: 104px; height: 2784px; transform-origin: 50% 0; transform: translateY(0px) scaleY(0); }
+.sd-bar2 { left: 2228px; top: 1344px; width: 1596px; height: 64px; transform-origin: 100% 50%; transform: translateX(0px) scaleX(0); }
+.sd-bar3 { left: 2736px; top: 1376px; width: 32px; height: 1024px; transform-origin: 50% 100%; transform: translateY(0px) scaleY(0); }
+.sd-square { left: 3004px; top: 492px; width: 360px; height: 360px; background: var(--sd-red); }
+/* 6 个动的图层：同一时长、同一起点、delay 0；各段缓动写在关键帧里 */
+.sd-anim { animation-duration: 72s; animation-delay: 0s; animation-iteration-count: infinite; animation-timing-function: linear; animation-direction: normal; animation-fill-mode: none; }
+.sd-bar1 { animation-name: sd-bar1; }
+.sd-bar2 { animation-name: sd-bar2; }
+.sd-bar3 { animation-name: sd-bar3; }
+.sd-square { animation-name: sd-square; }
+.sd-plane-b { animation-name: sd-plane-b; }
+.sd-plane-c { animation-name: sd-plane-c; }
+/* 被整页界面盖住时暂停（只写 play-state，不用 animation 简写） */
+.sd-root.sd-paused .sd-anim { animation-play-state: paused; }
+@keyframes sd-bar1 {
+  0% { transform: translateY(0px) scaleY(0); animation-timing-function: step-end; }
+  0.833333% { transform: translateY(0px) scaleY(0); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  23.611111% { transform: translateY(0px) scaleY(1); animation-timing-function: step-end; }
+  76.388889% { transform: translateY(0px) scaleY(1); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  98.611111% { transform: translateY(2784px) scaleY(0); animation-timing-function: step-end; }
+  100% { transform: translateY(0px) scaleY(0); }
+}
+@keyframes sd-bar2 {
+  0% { transform: translateX(0px) scaleX(0); animation-timing-function: step-end; }
+  28.611111% { transform: translateX(0px) scaleX(0); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  43.888889% { transform: translateX(0px) scaleX(1); animation-timing-function: step-end; }
+  71.527778% { transform: translateX(0px) scaleX(1); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  86.805556% { transform: translateX(-1596px) scaleX(0); animation-timing-function: step-end; }
+  100% { transform: translateX(0px) scaleX(0); }
+}
+@keyframes sd-bar3 {
+  0% { transform: translateY(0px) scaleY(0); animation-timing-function: step-end; }
+  48.611111% { transform: translateY(0px) scaleY(0); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  62.5% { transform: translateY(0px) scaleY(1); animation-timing-function: step-end; }
+  66.666667% { transform: translateY(0px) scaleY(1); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  80.555556% { transform: translateY(-1024px) scaleY(0); animation-timing-function: step-end; }
+  100% { transform: translateY(0px) scaleY(0); }
+}
+@keyframes sd-square {
+  0% { transform: translate(0px, 0px); animation-timing-function: step-end; }
+  17.5% { transform: translate(0px, 0px); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  34.166667% { transform: translate(0px, 964px); animation-timing-function: step-end; }
+  38.888889% { transform: translate(0px, 964px); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  53.472222% { transform: translate(-676px, 964px); animation-timing-function: step-end; }
+  85.555556% { transform: translate(-676px, 964px); animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  99.444444% { transform: translate(0px, 0px); animation-timing-function: step-end; }
+  100% { transform: translate(0px, 0px); }
+}
+@keyframes sd-plane-b {
+  0% { opacity: 0; animation-timing-function: step-end; }
+  37.5% { opacity: 0; animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  46.527778% { opacity: 1; animation-timing-function: step-end; }
+  71.527778% { opacity: 1; animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  80.555556% { opacity: 0; animation-timing-function: step-end; }
+  100% { opacity: 0; }
+}
+@keyframes sd-plane-c {
+  0% { opacity: 0; animation-timing-function: step-end; }
+  56.944444% { opacity: 0; animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  65.277778% { opacity: 1; animation-timing-function: step-end; }
+  66.666667% { opacity: 1; animation-timing-function: cubic-bezier(.42,0,.58,1); }
+  75% { opacity: 0; animation-timing-function: step-end; }
+  100% { opacity: 0; }
+}
+/* 减少动态效果：不播放，显示建成帧（t = 47.5 s）：三道杠全长、红方块在小格里、两块平面显出 */
+@media (prefers-reduced-motion: reduce) {
+  .sd-root .sd-anim { animation-name: none; }
+  /* will-change 保留：去掉后所有东西画进根层，整屏铺瓦片，显存反而多（实测 2560×1300：13.8 MiB 对 12.1 MiB） */
+  .sd-root .sd-bar { transform: none; }
+  .sd-root .sd-square { transform: translate(-676px, 964px); }
+  .sd-root .sd-plane-b, .sd-root .sd-plane-c { opacity: 1; }
+}

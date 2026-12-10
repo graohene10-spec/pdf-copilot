@@ -4,6 +4,7 @@ import AppIcon from './AppIcon.vue'
 import AssistantMark from './AssistantMark.vue'
 import ManifoldDoodle from './ManifoldDoodle.vue'
 import { SCENES } from '../sketch/manifolds'
+import { CX_LOOPS } from '../background/loops'
 import { renderGuard, type RenderFailure } from '../sdk'
 import { greetingFor } from '../ai/greeting'
 import { importFontFiles, forgetFontFile, registerCustomFonts } from '../ui/custom-fonts'
@@ -17,6 +18,7 @@ const MemorySettings = defineAsyncComponent(() => import('./MemorySettings.vue')
 import HelpTip from './HelpTip.vue'
 const AiSettings = defineAsyncComponent(() => import('./AiSettings.vue'))
 const UpdateSettings = defineAsyncComponent(() => import('./UpdateSettings.vue'))
+const ConstructivistBackground = defineAsyncComponent(() => import('./ConstructivistBackground.vue'))
 const shared = useSettings()
 const draft = ref<AppPreferences>(normalizePreferences(shared.preferences.value))
 let baseline = JSON.stringify(draft.value)
@@ -205,6 +207,13 @@ function toggleManifold(id: string) {
   const shapes = draft.value.appearance.manifold.shapes
   if (shapes.includes(id)) { if (shapes.length > 1) draft.value.appearance.manifold.shapes = shapes.filter(item => item !== id) }
   else draft.value.appearance.manifold.shapes = SCENES.map(item => item.id).filter(item => item === id || shapes.includes(item))
+}
+// 构成主义的背景：同样的名单，同样至少留一个。
+function setAllLoops(on: boolean) { draft.value.appearance.manifold.loops = on ? CX_LOOPS.map(item => item.id) : [CX_LOOPS[0].id] }
+function toggleLoop(id: string) {
+  const loops = draft.value.appearance.manifold.loops
+  if (loops.includes(id)) { if (loops.length > 1) draft.value.appearance.manifold.loops = loops.filter(item => item !== id) }
+  else draft.value.appearance.manifold.loops = CX_LOOPS.map(item => item.id as string).filter(item => item === id || loops.includes(item))
 }
 const sketchAnswerStack = computed(() => SKETCH_ANSWER_FONTS.find(item => item.id === draft.value.appearance.sketchAnswerFont)?.stack || readingFontStack.value)
 const readingFontStack = computed(() => readingFontChoices.value.find(item => item.id === draft.value.appearance.readingFont)?.stack || uiFontStack.value)
@@ -400,7 +409,7 @@ function failureText(item: RenderFailure) {
               <label class="setting-row"><span>回答字体</span><select v-model="draft.appearance.sketchAnswerFont" :disabled="saving" aria-label="回答字体"><option v-for="item in SKETCH_ANSWER_FONTS" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
               <p class="answer-font-preview" :style="{ fontFamily: sketchAnswerStack }">换别的形状也行，定律照样成立——只是没法算。Gauss 1835</p>
             </template>
-            <!-- 背景动画：铅笔草稿、暖色极简是流形与神经网络（可选轮换的画面）；构成主义是「机器造机器」，同样听这两个开关，没有画面可选。 -->
+            <!-- 背景动画：铅笔草稿、暖色极简是流形与神经网络；构成主义是几个循环动画。都听这两个开关，都能勾选在哪几个画面之间轮换。 -->
             <template v-if="draft.appearance.style === 'sketch' || draft.appearance.style === 'warm' || draft.appearance.style === 'constructivist'">
               <label class="setting-check"><input v-model="draft.appearance.manifold.show" type="checkbox" :disabled="saving" aria-label="背景动画" /><span>背景动画</span></label>
               <label class="setting-check"><input v-model="draft.appearance.manifold.reader" type="checkbox" :disabled="saving || !draft.appearance.manifold.show" aria-label="阅读时也显示背景动画" /><span>阅读时也显示</span></label>
@@ -413,6 +422,13 @@ function failureText(item: RenderFailure) {
                 </div>
               </div>
               <Teleport to="body"><Transition name="scene-peek"><figure v-if="scenePeek" :key="scenePeek.id" class="scene-peek" :style="{ left: `${scenePeek.left}px`, top: `${scenePeek.top}px` }"><ManifoldDoodle preview :shapes="[scenePeek.id]" /><figcaption>{{ scenePeek.name }}</figcaption></figure></Transition></Teleport>
+              </template>
+              <template v-else>
+              <div class="scene-list loops" :class="{ off: !draft.appearance.manifold.show }" role="group" aria-label="轮换的画面" @mouseleave="scenePeek = undefined">
+                <div class="scene-list-head"><span>轮换的画面</span><small>{{ draft.appearance.manifold.loops.length }} / {{ CX_LOOPS.length }}</small><button type="button" :disabled="saving || !draft.appearance.manifold.show" @click="setAllLoops(draft.appearance.manifold.loops.length < CX_LOOPS.length)">{{ draft.appearance.manifold.loops.length < CX_LOOPS.length ? '全选' : '只留一个' }}</button></div>
+                <button v-for="item in CX_LOOPS" :key="item.id" type="button" class="scene-item" :aria-pressed="draft.appearance.manifold.loops.includes(item.id)" :disabled="saving || !draft.appearance.manifold.show" @click="toggleLoop(item.id)" @mouseenter="peekScene(item, $event)" @focus="peekScene(item, $event)" @blur="scenePeek = undefined"><i aria-hidden="true"></i>{{ item.name }}</button>
+              </div>
+              <Teleport to="body"><Transition name="scene-peek"><figure v-if="scenePeek" :key="scenePeek.id" class="scene-peek" :style="{ left: `${scenePeek.left}px`, top: `${scenePeek.top}px` }"><ConstructivistBackground preview :loops="[scenePeek.id]" /><figcaption>{{ scenePeek.name }}</figcaption></figure></Transition></Teleport>
               </template>
             </template>
             </div>
@@ -704,6 +720,8 @@ button{color:var(--control-ink)}
 .style-card:focus-visible .style-art{outline:2px solid var(--accent);outline-offset:3px}
 .scene-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 14px;margin:6px 0 8px;padding:10px 12px 12px;border:1px solid var(--line);border-radius:var(--r-md,12px);transition:opacity var(--dur-2) var(--ease-out)}
 .scene-list.off{opacity:.5}
+/* 构成主义的名单只有几个画面，不分栏目：两个一行 */
+.scene-list.loops{grid-template-columns:repeat(2,minmax(0,1fr))}
 .scene-list-head{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;margin-bottom:4px;font-size:13px;color:var(--surface-ink)}
 .scene-list-head small{font-size:11.5px;color:var(--surface-muted);font-variant-numeric:tabular-nums}
 .scene-list-head button{margin-left:auto;height:24px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-full);background:transparent;box-shadow:none;font-size:11.5px;color:var(--surface-muted)}

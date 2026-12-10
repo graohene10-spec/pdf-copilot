@@ -1,0 +1,72 @@
+/* 斜轴透镜（Diagonal Lens）· 构成主义主题背景动画。规格：bg-design-diagonal/spec.md。
+ * 结构（spec §7）：
+ *   .dl-under  静态全窗 SVG：角板、轨道、角线、透镜底、轨道圆、方块（后两样与透镜、圆环不相交，放在底图里画出的像素一样，省一层）。
+ *   .dl-stage  1600×1000 的设计舞台，JS 只在尺寸变化时写一次 translate(tx,ty) scale(k)。
+ *     .dl-lens 静态圆形裁切（border-radius + overflow:hidden），里面 4 个移动层，只动 transform。
+ *   .dl-over   静态 SVG，只有圆环（#9），压在移动层上面；盒子对齐整像素、只包住圆环，按屏幕像素光栅。
+ * 坐标：舞台里 1 px = 1 设计单位 u。移动层的盒子放在「静止位置」，各自刚好包住自己的形体（不在溢出区里画东西）。
+ */
+.dl-root {
+  --dl-paper: var(--canvas, #f2efe8);
+  --dl-ink: var(--ink, #161412);
+  --dl-red: var(--accent, #c3301b);
+  --dl-field: var(--dl-red);
+  --dl-k: 1;
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  background: var(--dl-paper);
+}
+/* 大面积红：亮色 = 朱红（--accent），暗色 = 深砖红。只在暗色下读 --cx-field（亮色主题里的 --cx-field 是另一个色，不能用）。 */
+:root[data-theme='dark'] .dl-root { --dl-field: var(--cx-field, #a82a17); }
+
+/* ---- 静态底图（#1–4，#10–11）---- */
+.dl-under { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: hidden; }
+.dl-plane { fill: color-mix(in srgb, var(--dl-ink) 5%, transparent); }
+.dl-rail { fill: none; stroke: color-mix(in srgb, var(--dl-ink) 34%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.dl-disc { fill: color-mix(in srgb, var(--dl-ink) 4.5%, transparent); }
+.dl-orbit { fill: none; stroke: color-mix(in srgb, var(--dl-ink) 42%, transparent); stroke-width: 1; stroke-dasharray: 2 9; vector-effect: non-scaling-stroke; }
+.dl-bits { fill: var(--dl-ink); }
+
+/* ---- 舞台、透镜 ---- */
+.dl-stage { position: absolute; left: 0; top: 0; width: 1600px; height: 1000px; transform-origin: 0 0; }
+.dl-lens { position: absolute; left: 750px; top: 160px; width: 680px; height: 680px; border-radius: 50%; overflow: hidden; }
+.dl-m { position: absolute; animation-duration: 45s; animation-timing-function: linear; animation-iteration-count: infinite; }
+.dl-m > svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: hidden; }
+
+/* #5 远层横带：996×680 的盒子（s = −600…396，p = −340…340），绕自身中心静态转 −36.87°，动画是盒内的 translateX(300px) = (240, −180)。 */
+.dl-bands { left: -239.6px; top: 61.2px; width: 996px; height: 680px; rotate: -36.869898deg; animation-name: dl-bands; animation-delay: -13.5s; }
+.dl-bands i { position: absolute; top: 0; width: 96px; height: 680px; background: color-mix(in srgb, var(--dl-ink) 7%, transparent); }
+/* #6 红球：盒子 (662.8, 558.4) 28×28 */
+.dl-ball { left: -87.2px; top: 398.4px; width: 28px; height: 28px; animation-name: dl-ball; animation-delay: -36s; }
+.dl-ball circle { fill: var(--dl-red); }
+/* #7 黑杆：盒子 (667.6, 856.8) 256.8×202.4 */
+.dl-bar { left: -82.4px; top: 696.8px; width: 256.8px; height: 202.4px; animation-name: dl-bar; animation-delay: -9s; }
+.dl-bar path { fill: var(--dl-ink); }
+/* #8 红楔：形体外接框 (356, 716) 446×380，四周各留 8 u 给备选的描边（尖角的斜接）：盒子 (348, 708) 462×396 */
+.dl-wedge { left: -402px; top: 548px; width: 462px; height: 396px; animation-name: dl-wedge; animation-delay: -22.5s; }
+.dl-wedge .dl-solid { fill: var(--dl-field); }
+/* 备选（variant: 'light'）：朱红 1.5 屏幕像素描边 + 朱红 62% 细排线（间距 6 u、线宽 1.1 u、转 28°，照「管理对话」底图的 .g-wedge）。
+ * 舞台被 scale(k) 放缩，non-scaling-stroke 只算到 SVG 根，所以描边宽直接写 1.5 / k。 */
+.dl-wedge .dl-hatched { stroke: var(--dl-red); stroke-width: calc(1.5px / var(--dl-k)); }
+.dl-wedge pattern path { fill: none; stroke: color-mix(in srgb, var(--dl-red) 62%, transparent); stroke-width: 1.1; }
+
+/* #9 圆环：一个只包住圆环的 SVG，位置、大小、viewBox 由 JS 按整像素给出（见 loop.js layout），描边 2.5 u 随画面缩放。 */
+.dl-over { position: absolute; display: block; overflow: hidden; }
+.dl-ring { fill: none; stroke: var(--dl-ink); stroke-width: 2.5; }
+
+/* 时间线：周期 30 s、线性、无限；每层一个动画 translate(0) → translate(L·a)，相位用负 delay（spec §4）。 */
+@keyframes dl-bands { to { transform: translateX(300px); } }
+@keyframes dl-ball { to { transform: translate(600px, -450px); } }
+@keyframes dl-bar { to { transform: translate(840px, -630px); } }
+@keyframes dl-wedge { to { transform: translate(960px, -720px); } }
+
+/* 暂停（被整页盖住时）：只写 play-state，不用 animation 简写，免得把它重置成 running。 */
+.dl-root.dl-paused .dl-m { animation-play-state: paused; }
+
+/* 减少动态：停在 t = 0（frame-01），各层位移 = φ·L·a（spec §8）。 */
+@media (prefers-reduced-motion: reduce) {
+  .dl-m { animation-name: none; }
+  .dl-bands { transform: translateX(90px); }
+  .dl-ball { transform: translate(480px, -360px); }
+  .dl-bar { transform: translate(168px, -126px); }
+  .dl-wedge { transform: translate(480px, -360px); }
+}

@@ -55,7 +55,7 @@ const SplitPicker = defineAsyncComponent(() => import('./components/SplitPicker.
 const UpdateCard = defineAsyncComponent(() => import('./components/UpdateCard.vue'))
 const ContextMenu = defineAsyncComponent(() => import('./components/ContextMenu.vue'))
 const ManifoldDoodle = defineAsyncComponent(() => import('./components/ManifoldDoodle.vue'))
-const MachineBackground = defineAsyncComponent(() => import('./components/MachineBackground.vue'))
+const ConstructivistBackground = defineAsyncComponent(() => import('./components/ConstructivistBackground.vue'))
 const TranslatePane = defineAsyncComponent(() => import('./components/TranslatePane.vue'))
 const LearningBoard = defineAsyncComponent(() => import('./components/LearningBoard.vue'))
 const { preferences, effectiveAppearance, load: loadPreferences, save: savePreferences } = useSettings()
@@ -2001,7 +2001,7 @@ async function removeDocument(quiet = false, target = removeTarget.value) {
 }
 let appliedBackground: string | undefined
 let glassContrast: ReturnType<typeof installGlassContrast> | undefined
-// 铅笔草稿与暖色极简的底板上那个自转的流形 / 训练中的神经网络；构成主义是「机器造机器」，两者互斥。
+// 铅笔草稿与暖色极简的底板上那个自转的流形 / 训练中的神经网络；构成主义是几个轮换的循环动画（ConstructivistBackground），两者互斥。
 // 文档库默认显示，阅读时默认不显示，都听设置里「背景动画」「阅读时也显示」（background/visibility.ts）。液态玻璃不画。
 const manifoldVisible = computed(() => backdropScene(effectiveAppearance.value, Boolean(active.value)) === 'manifold')
 const machineVisible = computed(() => backdropScene(effectiveAppearance.value, Boolean(active.value)) === 'machine')
@@ -2455,7 +2455,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
   <div class="app-shell" :class="{ 'sidebar-collapsed': !sidebarOpen, 'has-reader': active, 'chrome-collapsed': chromeCollapsed }">
     <i v-if="markBand" class="mark-band" :style="{ left: `${markBand.left}px`, top: `${markBand.top}px`, width: `${markBand.width}px`, height: `${markBand.height}px` }"></i>
     <ManifoldDoodle v-if="manifoldVisible" :shapes="effectiveAppearance.manifold.shapes" :covered="sceneCovered" />
-    <MachineBackground v-if="machineVisible" :covered="sceneCovered" />
+    <ConstructivistBackground v-if="machineVisible" :loops="effectiveAppearance.manifold.loops" :covered="sceneCovered" />
     <Transition name="chrome-tag"><button v-if="chromeCollapsed" class="chrome-tag" data-tip="展开顶栏与侧栏" :data-tip-key="tipKey('chrome')" aria-label="展开顶栏与侧栏" @click="expandChrome"><AppIcon name="chevron-right" :size="14" /></button></Transition>
     <Transition name="sidebar" @before-enter="paneResizeStart($event, true)" @before-leave="paneResizeStart($event, false)" @after-enter="paneResizeEnd" @after-leave="paneResizeEnd" @enter-cancelled="paneResizeEnd($event, true)" @leave-cancelled="paneResizeEnd($event, true)">
     <aside ref="sidebarEl" class="app-sidebar" v-if="sidebarOpen" tabindex="-1" data-glass-interactive="panel" @pointerdown="sidePointerDown" @keydown="sideKeydown">

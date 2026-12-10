@@ -88,3 +88,14 @@
 
 /* 标签：两种视图里都是直角、细框，不用圆角粉底。 */
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-tags span { border-radius: 0; background: none; box-shadow: inset 0 0 0 1px var(--cx-hair-strong); color: var(--secondary); font-family: var(--cx-display); letter-spacing: .04em; }
+
+/* 背景画面（两心相转、斜轴透镜、分割）用的是原色的墨黑和朱红。窗口窄的时候，黑杆、圆环会从统计那一行字后面扫过
+   （1100 宽时量到字和背景的对比度掉到 1）。挂着背景时给每一项垫一块纸色，画面从它后面过；没挂背景时不垫。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .app-shell:has(> .machine-background) .library-summary > div { background: var(--canvas); }
+
+/* 设置里「轮换的画面」的名单和悬停出来的缩略图：和这个风格别处一样用直角。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] :is(.scene-list-head button, .scene-item, .scene-item i, .scene-peek) { border-radius: 0; }
+
+/* 文档库是空的、或者搜不到东西时，整个画面都露着，中间那几行字和小图正好压在画面的红楔、黑杆上
+   （量到对比度 3.3，深色下掉到 1）。挂着背景时把这一块收成一张纸色的牌子，画面从它后面过。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .app-shell:has(> .machine-background) .library-empty { flex: 0 0 auto; align-self: center; min-height: 0; margin-block: auto; padding: 34px 56px 38px; background: var(--canvas); box-shadow: inset 0 0 0 1px var(--cx-hair-strong); }
