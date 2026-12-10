@@ -1,0 +1,59 @@
+/* 构成主义背景「两心相转」（loop.js 的样式）。规格：bg-design-orbit/spec.md。
+ *
+ * 颜色全部取主题变量：纸 --canvas、墨 --ink、朱红 --accent；大红面（A 方案的红楔）亮色用 --accent，
+ * 暗色用 --cx-field（没有时 #a82a17）。暗色 = 祖先上有 [data-theme='dark']（应用写在 <html> 上）。
+ * 几何（stroke-width、虚线、不透明度）写在 loop.js 的 SVG 属性里，与分镜 gen.mjs 逐字相同；这里只管颜色和运动。
+ */
+.orb-root {
+  --orb-paper: var(--canvas, #f2efe8);
+  --orb-ink: var(--ink, #161412);
+  --orb-red: var(--accent, #c3301b);
+  --orb-field: var(--orb-red);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+  background: var(--orb-paper); /* S1 纸：铺满整个窗口 */
+}
+[data-theme='dark'] .orb-root { --orb-field: var(--cx-field, #a82a17); }
+
+/* 静止层 S2–S9：一张与窗口同大的 SVG，viewBox 由 loop.js 按 §5 的缩放算好（与 gen.mjs 的公式相同）。 */
+.orb-static { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.orb-root .k { fill: var(--orb-ink); }
+.orb-root .ks { stroke: var(--orb-ink); }
+.orb-root .p { fill: var(--orb-paper); }
+.orb-root .r { fill: var(--orb-red); }
+.orb-root .rs { stroke: var(--orb-red); }
+.orb-root .f { fill: var(--orb-field); }
+
+/* 运动层 M1–M3：各是一个小盒子 + 一张小 SVG（viewBox 用画板坐标），只做 transform: rotate。
+ * .orb-motion 是三者一圈里扫过的范围（§5 安全区），只用来裁一下、缩小重叠判断的范围，画面上什么也不裁。 */
+.orb-motion { position: absolute; overflow: hidden; }
+.orb-part {
+  position: absolute;
+  will-change: transform;
+  /* 只写分开的几项：简写会把 animation-play-state 重置成 running，盖掉下面的暂停 */
+  animation-duration: 45s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.orb-part > svg { display: block; width: 100%; height: 100%; }
+.orb-beam { animation-name: orb-beam; }
+.orb-wedge { animation-name: orb-wedge; }
+.orb-ball { animation-name: orb-ball; }
+/* §6：θ(t) 匀速，三条同一个时间原点 */
+@keyframes orb-beam { from { transform: rotate(-40deg); } to { transform: rotate(140deg); } }
+@keyframes orb-wedge { from { transform: rotate(-40deg); } to { transform: rotate(-400deg); } }
+@keyframes orb-ball { from { transform: rotate(140deg); } to { transform: rotate(-220deg); } }
+
+/* 被整页盖住（pause()）或窗口不可见时停下，露出来时接着走 */
+.orb-root.orb-paused .orb-part { animation-play-state: paused; }
+
+/* §9 减弱动效：停在 t = 3.75 s（frame-02），不建合成层 */
+@media (prefers-reduced-motion: reduce) {
+  .orb-root .orb-part { animation: none; will-change: auto; }
+  .orb-root .orb-beam { transform: rotate(-17.5deg); }
+  .orb-root .orb-wedge { transform: rotate(-85deg); }
+  .orb-root .orb-ball { transform: rotate(95deg); }
+}

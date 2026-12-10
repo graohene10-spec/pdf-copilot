@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MANIFOLDS, MANIFOLD_IDS, THEOREMS, buildMesh, nextManifold } from '../src/sketch/manifolds.ts'
+import { CX_LOOP_IDS } from '../src/background/loops.ts'
 import { defaultPreferences, normalizePreferences, preferenceErrors } from '../src/settings/model.ts'
 
 test('every manifold builds a finite wireframe that fits around the unit sphere', () => {
@@ -33,10 +34,10 @@ test('the next manifold differs from the current one when there is a choice', ()
 })
 
 test('manifold preferences: shown in the library, hidden while reading, all shapes by default; at least one shape kept', () => {
-  assert.deepEqual(defaultPreferences().appearance.manifold, { show: true, reader: false, shapes: MANIFOLD_IDS, known: MANIFOLD_IDS })
+  assert.deepEqual(defaultPreferences().appearance.manifold, { show: true, reader: false, shapes: MANIFOLD_IDS, known: MANIFOLD_IDS, loops: CX_LOOP_IDS, loopsKnown: CX_LOOP_IDS })
   const custom = normalizePreferences({ appearance: { manifold: { show: false, reader: true, shapes: ['klein', 'boy', 'boy', 'sphere'] } } })
   // Settings saved before a scene existed get that scene switched on once; `known` then records it.
-  assert.deepEqual(custom.appearance.manifold, { show: false, reader: true, shapes: ['klein', 'boy', 'rsi'], known: MANIFOLD_IDS })
+  assert.deepEqual(custom.appearance.manifold, { show: false, reader: true, shapes: ['klein', 'boy', 'rsi'], known: MANIFOLD_IDS, loops: CX_LOOP_IDS, loopsKnown: CX_LOOP_IDS })
   // Saved again with the new scene unticked: it stays off.
   assert.deepEqual(normalizePreferences({ appearance: { manifold: { shapes: ['klein', 'boy'], known: MANIFOLD_IDS } } }).appearance.manifold.shapes, ['klein', 'boy'])
   assert.deepEqual(normalizePreferences({ appearance: { manifold: { shapes: ['sphere'] } } }).appearance.manifold.shapes, MANIFOLD_IDS)
