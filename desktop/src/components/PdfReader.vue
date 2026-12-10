@@ -22,6 +22,7 @@ import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
 import PresentRail from './PresentRail.vue'
+import type { PeekDock } from '../reader/peek-follow'
 import GeoLoader from './GeoLoader.vue'
 import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
 import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
@@ -669,8 +670,9 @@ function underlineSoon(view: any, index: Map<number, RefLink[]>) {
   const layer = view.links
   requestIdleCallback(() => { if (!view.disposed && view.links === layer && references === index) drawReferenceLinks(view, index.get(view.number)) }, { timeout: 300 })
 }
-/** fraction：目标那一处在页面里的高度比例；原书链接只给了页码时没有，卡片从这页第一行字开始。 */
-type Peek = { id: number; page: number; fraction?: number; label?: string; spot: Spot; left: number; top: number; width: number; height: number; pinned: boolean }
+/** fraction：目标那一处在页面里的高度比例；原书链接只给了页码时没有，卡片从这页第一行字开始。
+ *  anchor：链接所在的那一页（不是目标页）；dock：钉住后跟着这一页走还是停在屏幕上、在这一页的什么位置（见 peek-follow）。 */
+type Peek = { id: number; page: number; fraction?: number; label?: string; spot: Spot; left: number; top: number; width: number; height: number; pinned: boolean; anchor?: HTMLElement; dock: PeekDock }
 const peeks = ref<Peek[]>([])
 // 阅读器切走（缓存起来）时把小窗一起卸掉（画好的页随之释放），切回来重新挂上。
 const awake = ref(true)
@@ -681,6 +683,9 @@ watch(peeks, list => { for (const id of peekScroll.keys()) if (!list.some(item =
 // 外壳里的对话框、提示条和 body 上的浮层整个在工作区上面。挂到外壳或 body 上，工作区里的菜单就被关在它下面了。
 // 落点是 .app-main 里专门的 .peek-layer（不生成盒子），不直接挂进 .app-main：见 App.vue 里那一层的注释。
 const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
+// 钉住、跟着书页走的小窗改送进书页的滚动层（和快速解释的卡片一样），和书页一起滚、被工具栏和别的栏目正常遮住。
+// 放映时藏着的不留在里面：藏着也会把滚动范围撑大。
+const peekHost = (item: Peek) => item.pinned && item.dock.follow === 'page' && item.anchor && !presenting.value ? container.value : undefined
 let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
 const LINKS = '.ref-link, button.pdf-link'
 function linkOver(event: PointerEvent) {
@@ -715,7 +720,7 @@ async function openPeek(link: HTMLElement) {
   const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
   const below = at.bottom + 6, above = at.top - 6 - height - head
   const top = below + height + head <= window.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, window.innerHeight - height - head - 8)) : above
-  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, page: spot.page, fraction, label: spot.label, spot, left, top, width, height, pinned: false }]
+  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, page: spot.page, fraction, label: spot.label, spot, left, top, width, height, pinned: false, anchor: link.closest<HTMLElement>('.page-slot') || undefined, dock: { follow: 'page' } }]
 }
 function referenceClick(event: MouseEvent) {
   const link = (event.target as HTMLElement).closest?.<HTMLElement>('.ref-link') as (HTMLElement & { refTarget?: RefDefinition }) | null
@@ -1445,11 +1450,11 @@ defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item =
       <div v-if="loading" class="reader-overlay"><GeoLoader /><p>正在打开文档…</p></div>
       <div v-if="error" class="reader-overlay error-state"><AppIcon name="file" :size="34" /><p>{{ error }}</p><button @click="load">重试</button></div>
     </div>
-    <Teleport :to="peekLayer">
-      <template v-if="awake">
-        <PagePeek v-for="item in peeks" :key="item.id" :pdf="pdf" :page="item.page" :fraction="item.fraction" :column="item.spot.column" :label="item.label" :left="item.left" :top="item.top" :width="item.width" :height="item.height" :pinned="item.pinned" :hidden="presenting" :scroll="peekScroll.get(item.id)" @scroll="top => peekScroll.set(item.id, top)" @go="peekGo(item)" @pin="peekPin(item)" @close="peekClose(item)" @enter="peekEnter" @leave="peekLeave(item)" @move="(left, top) => { item.left = left; item.top = top }" />
-      </template>
-    </Teleport>
+    <template v-if="awake">
+      <Teleport v-for="item in peeks" :key="item.id" :to="peekHost(item) || peekLayer">
+        <PagePeek :pdf="pdf" :page="item.page" :fraction="item.fraction" :column="item.spot.column" :label="item.label" :left="item.left" :top="item.top" :width="item.width" :height="item.height" :pinned="item.pinned" :hidden="presenting" :scroll="peekScroll.get(item.id)" :dock="item.dock" :anchor="item.anchor" :layer="peekHost(item)" @scroll="top => peekScroll.set(item.id, top)" @go="peekGo(item)" @pin="peekPin(item)" @close="peekClose(item)" @enter="peekEnter" @leave="peekLeave(item)" @move="(left, top) => { item.left = left; item.top = top }" />
+      </Teleport>
+    </template>
   </div>
 </template>
 
