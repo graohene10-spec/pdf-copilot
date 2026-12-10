@@ -166,26 +166,40 @@ async function prepare([width, height]) {
   // Markdown 识别书内链接。
   await openDoc(MD)
   if (!(await page.locator('.markdown-paper .md-ref-link').count())) { await page.locator('.reader-pane:visible .markdown-reader .ref-button').click(); await page.locator('.ref-menu').getByRole('button', { name: '识别' }).click(); await page.locator('.markdown-paper .md-ref-link').first().waitFor() }
-  // 助手栏拉到最窄（300px）。
-  await openDoc(NOTE); await openAssistant()
+}
+// 助手栏拉到最窄（300px）。宽度跟着这一次打开的助手走，关掉再开会回到默认宽，所以每次要拍之前现拉。
+async function narrowAssistant() {
   const handle = page.locator('.panel-resizer').first(), box = await handle.boundingBox()
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + 900, box.y + box.height / 2, { steps: 12 }); await page.mouse.up(); await sleep(600)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + 900, box.y + box.height / 2, { steps: 12 }); await page.mouse.up(); await sleep(800); await settled()
   const paneWidth = Math.round((await main().boundingBox()).width)
   console.log('助手栏宽', paneWidth)
-  await closeAssistant()
+  if (paneWidth > 310) problems.push({ tag, what: '助手栏没拉到最窄', paneWidth })
   return paneWidth
+}
+
+const errors = []
+// 一项出错不连累后面的：记下来、拍一张出错时的样子，收拾好（退放映、停回答、关助手）接着拍下一项。
+async function item(set, number, run) {
+  if (!set.items.includes(number)) return
+  try { await run() } catch (error) {
+    problems.push({ tag, item: number, what: '这一项中途出错', error: String(error.message).split('\n').slice(0, 4).join(' | ') })
+    console.error(tag, number, error)
+    await page.screenshot({ path: join(out, `失败-${tag}-${number}.png`) }).catch(() => {})
+    model.finishAll()
+    await page.keyboard.press('Escape').catch(() => {}); await unpresent().catch(() => {}); await closeAssistant().catch(() => {})
+  }
 }
 
 try {
   let prepared = null
   for (const [, set] of wanted) {
     const size = set.size.join('x')
-    if (prepared !== size) { if (session) await session.context.close(); await prepare(set.size); prepared = size }
+    if (prepared !== size) { if (session) { errors.push(...session.errors); await session.context.close() } await prepare(set.size); prepared = size }
     tag = set.tag
     const [width, height] = set.size
     await setAppearance(page, { style: set.style, theme: set.theme, libraryView: 'list' })
     // 1. 文档库
-    if (set.items.includes(1)) {
+    await item(set, 1, async () => {
       await toLibrary()
       for (const [view, label] of [['list', '列表'], ['grid', '卡片']]) {
         await setAppearance(page, { style: set.style, theme: set.theme, libraryView: view })
@@ -193,9 +207,9 @@ try {
         await page.mouse.move(width / 2, 8); await sleep(2500)
         await shot(`1-文档库-${label}`)
       }
-    }
+    })
     // 2. 放映 + 缩略图栏；放映 + 缩略图栏 + 助手正在回答
-    if (set.items.includes(2)) {
+    await item(set, 2, async () => {
       await openDoc(REF); await closeAssistant(); await ensureOutline(true); await typePage(300)
       await present(); await railSettled(); await shot('2-放映-缩略图栏')
       await unpresent()
@@ -203,18 +217,18 @@ try {
       await present(); await railSettled(); await sleep(1500); await shot('2-放映-缩略图栏-助手正在回答')
       model.finishAll(); await sleep(500)
       await unpresent(); await closeAssistant()
-    }
+    })
     // 3. 没有书签的 PDF：识别目录那一行；认出来的目录和当前章节
-    if (set.items.includes(3)) {
+    await item(set, 3, async () => {
       await openDoc(TOC2); await closeAssistant(); await ensureOutline(true); await rest()
       await shot('3-无书签PDF-识别目录')
       await openDoc(TOC1); await closeAssistant(); await ensureOutline(true)
       await page.locator(`${R} .document-outline > button`, { hasText: '3.1 轨道' }).click(); await sleep(1500); await rest()
       await shot('3-认出来的目录-当前章节')
-    }
+    })
     // 4. 助手：三个按钮 + 悬停「重试（很长的模型名）」；双击编辑；↑ 翻历史
-    if (set.items.includes(4)) {
-      await openDoc(NOTE); await openAssistant(); await newConversation()
+    await item(set, 4, async () => {
+      await openDoc(NOTE); await openAssistant(); await narrowAssistant(); await newConversation()
       await ask('特征值和特征向量有什么几何意义？'); await ask('能举一个二维的例子吗？')
       const retry = column().locator('.ai-message.assistant').last().locator('.answer-meta button').nth(1), tooltip = page.locator('.glass-tooltip:not([hidden])')
       for (let i = 0; i < 5; i++) {
@@ -235,9 +249,9 @@ try {
       await shot('4-助手-上键翻出历史')
       await prompt().press('ArrowDown'); await prompt().fill('')
       await closeAssistant()
-    }
+    })
     // 5. Markdown：下划线 + 悬停卡片；钉住两张
-    if (set.items.includes(5)) {
+    await item(set, 5, async () => {
       await openDoc(MD); await closeAssistant()
       const summary = page.locator('.markdown-paper p', { hasText: '本文的核心是' })
       await summary.evaluate(element => element.scrollIntoView({ block: 'center' })); await sleep(600)
@@ -251,32 +265,35 @@ try {
       await page.locator('.page-peek:not(.pinned) .peek-button').click(); await sleep(300); await page.mouse.move(5, 300); await sleep(500)
       await shot('5-Markdown-钉住两张')
       while (await page.locator('.page-peek.pinned').count()) { await page.locator('.page-peek.pinned .peek-button').first().click(); await sleep(200) }
-    }
+    })
     // 6. 总结 / 学习的「按章节选」用认出来的目录
-    if (set.items.includes(6)) {
+    await item(set, 6, async () => {
       await openDoc(TOC1); await ensureOutline(true); await openAssistant()
       const pane = () => page.locator('.ai-pane:not(.pane-leave-active)')
       await pane().getByRole('button', { name: '总结这份文档', exact: true }).click(); await pane().locator('.sum-card').waitFor(); await sleep(500)
       const scope = pane().locator('.sum-line', { hasText: '范围' })
       if (await scope.getAttribute('aria-expanded') !== 'true') { await scope.click(); await sleep(600) }
       await pane().getByRole('button', { name: '展开「第 3 章 群作用」的小节' }).evaluate(button => button.click()).catch(() => {}); await sleep(400)
+      // 只勾一节：章的方框变成一道横杠。
+      await pane().locator('.sum-chapter', { hasText: '3.1 轨道' }).first().evaluate(button => button.click()).catch(() => {}); await sleep(300)
       await pane().locator('.sum-card').evaluate(card => card.scrollIntoView({ block: 'start' })); await rest()
       await shot('6-总结-按章节选')
       await pane().locator('.sum-cancel').click(); await sleep(500)
       await pane().getByRole('button', { name: '学习这一段', exact: true }).click(); await pane().locator('.learn-card').waitFor(); await sleep(500)
-      const learnScope = pane().locator('.learn-card .sum-line, .learn-card .learn-line', { hasText: '范围' }).first()
-      if (await learnScope.count() && await learnScope.getAttribute('aria-expanded') === 'false') { await learnScope.click(); await sleep(500) }
-      await rest(); await shot('6-学习-按章节选')
+      await pane().getByRole('button', { name: '展开「第 3 章 群作用」的小节' }).evaluate(button => button.click()).catch(() => {}); await sleep(400)
+      await pane().locator('.learn-chapter', { hasText: '3.1 轨道' }).first().evaluate(button => button.click()).catch(() => {}); await sleep(300)
+      await pane().locator('.learn-card').evaluate(card => card.scrollIntoView({ block: 'start' })); await rest(); await shot('6-学习-按章节选')
       await pane().locator('.learn-cancel').click(); await sleep(400)
       await closeAssistant()
-    }
+    })
   }
 } catch (error) {
   problems.push({ tag, what: '脚本中途出错', error: String(error.message).split('\n').slice(0, 4).join(' | ') })
   console.error(error)
   await page?.screenshot({ path: join(out, `失败-${tag}.png`) }).catch(() => {})
 } finally {
-  writeFileSync(join(out, 'shots.json'), JSON.stringify({ taken, problems, errors: session?.errors || [], blocked: session?.blocked || [] }, null, 1))
-  console.log(`拍了 ${taken.length} 张；问题 ${problems.length}；页面报错 ${session?.errors.length || 0}`)
+  errors.push(...(session?.errors || []))
+  writeFileSync(join(out, 'shots.json'), JSON.stringify({ taken, problems, errors, blocked: session?.blocked || [] }, null, 1))
+  console.log(`拍了 ${taken.length} 张；问题 ${problems.length}；页面报错 ${errors.length}`)
   await browser.close().catch(() => {}); await model.close().catch(() => {}); await Promise.race([server.close(), sleep(3000)])
 }
