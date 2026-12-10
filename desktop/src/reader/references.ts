@@ -8,7 +8,7 @@ export type RefLink = { segments: Segment[]; label: string; target: RefDefinitio
 type Outline = { title: string; page: number | null; depth: number }
 
 const aliases: Record<RefKind, string> = {
-  theorem: '定理 theorem thm', lemma: '引理 lemma lem', proposition: '命题 proposition prop',
+  theorem: '定理 theorem thm', lemma: '引理 lemma lem', proposition: '命题 结论 proposition prop',
   corollary: '推论 corollary corollaries cor', definition: '定义 definition def', example: '例题 例 example ex',
   exercise: '习题 exercise', remark: '注记 注 remark rem', axiom: '公理 axiom', property: '性质 property properties',
   equation: '公式 方程 式 equation eq', figure: '图 figure fig', table: '表 table', algorithm: '算法 algorithm',
@@ -40,7 +40,7 @@ const damagedNumber = new RegExp('\\( *(?:(?:\\d[\\dlIOo]*|[lIOo])' + sep + '|' 
   glyphs + '[a-z]?|' + glyphs + sep + splitLast + ')' + primes + ' *\\)|' +
   '(?:\\d+' + sep + '|' + appendixPrefix + ')(?:(?:' + glyphs + '|\\d +\\d)' + sep + ')*[lIOo]*\\d[\\dlIOo]*[a-z]?' +
   primes + "(?![A-Za-z0-9_'″‴]| *[./·-][ .·-]*\\d)", 'y')
-const endsWithLabel = new RegExp(keyword + ' *$', 'i')
+const endsWithLabel = new RegExp('(?!结论)' + keyword + ' *$', 'i')
 const sharedCounter = new Set<RefKind>(['theorem', 'lemma', 'proposition', 'corollary'])
 const simple = (number: string) => !number.includes('.')
 /** 汉字、假名、中文标点和全角符号：这类字和数字、西文常是两套字体。 */
@@ -265,6 +265,9 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
     const found = readNumber(text, word ? token.lastIndex : match.index)
     if (!found) continue
     let { printed, number, end } = found
+    // 「结论」常用于普通叙述，只有同一行明确标出的三段以上数字编号才足以辨认。
+    const conclusion = word === '结论'
+    if (conclusion && (/[(·]/.test(printed) || !/^\d+\.\d+\.\d/.test(number))) continue
     token.lastIndex = end
     // 小写的 i、v、x 后跟点号不是章号。
     if (/^[( ]*[ivx]/.test(printed)) continue
@@ -283,7 +286,7 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
       ((i > 0 && line.offsets[i] === start && b.x - line.boxes[i - 1].right >= .8 * h &&
         b.right >= col.right - 2 * h && /\S/.test(b.str.slice(end - start))) ||
         (line.boxes.length === 1 && number === nextFigure && / $/.test(before)))
-    const atStart = !before.trim() || /\t *$/.test(before) || beside
+    const atStart = !before.trim() || !conclusion && /\t *$/.test(before) || beside
     const styled = atStart ? isStyled(line, b, end, page) : undefined
     // 中文标签可能缩进两字起排（例1.1 …）。
     const leftStart = x <= col.left + (/^[\u3400-\u9fff]/.test(word || '') ? 3 : 2.25) * h
@@ -344,7 +347,7 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
         break
       }
       entries.push(cite)
-      if (!next || simple(number) !== simple(next.number)) break
+      if (!next || conclusion || simple(number) !== simple(next.number)) break
       if (printed.startsWith('(') !== next.printed.startsWith('(')) {
         // 逗号也能起新分句，西文跨类型并列须有 and 作证。
         if (!next.printed.startsWith('(') || !appendix.test(next.number[0]) || !/^ *and\b/i.test(text.slice(end, next.end))) break

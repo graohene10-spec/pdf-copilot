@@ -444,6 +444,47 @@ test('分开的双字关键词只在栏首多段编号的定义位置生效', ()
   assert.deepEqual(links.get(1).map(l => l.label), ['推论2.4.4.2', '定理8.4.4'])
 })
 
+test('三段以上的结论归入命题，修复编号时保留跨项的引用原文', () => {
+  const defs = page(1, item('结论 8 . 2. 4 两列木箱的总数相等。', 40, 680),
+    item('结论 8-2-5a 设每只木箱都有盖子。', 40, 650), item('结 论 8 . l. 2 . 6 若箱盖合拢，边角便对齐。', 64, 620))
+  const refs = page(2, item('证明 结论 ８ .', 40, 680, 60), item(' ２. ４ 时先数左列。', 100, 680),
+    item('由结论 8.2.5a 可知箱盖的数量。', 40, 650), item('另见结论 ８-l-２-６。', 40, 620),
+    item('再按引理 8.1.2.6 核对。', 40, 590), item('结论 8.2.4 表明两列可以配对。', 40, 560))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label]), [
+    ['proposition', '8.2.4', '结论 8 . 2. 4'], ['proposition', '8.2.5a', '结论 8-2-5a'],
+    ['proposition', '8.1.2.6', '结 论 8 . l. 2 . 6'],
+  ])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [
+    ['结论 ８ . ２. ４', definitions[0]], ['结论 8.2.5a', definitions[1]], ['结论 ８-l-２-６', definitions[2]],
+    ['引理 8.1.2.6', definitions[2]], ['结论 8.2.4', definitions[0]],
+  ])
+  for (const { label, segments } of links.get(2)) {
+    assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join(''), label)
+  }
+})
+
+test('结论的短号和普通用法不建定义或链接，拆字只在栏首定义位置生效', () => {
+  const defs = page(1, item('命题 2 设每行有空格。', 40, 680), item('命题 3.2 设格子等宽。', 40, 650),
+    item('命题 3.2.4 设每列等高。', 40, 620))
+  const lines = ['整理后得到结论 2：空格均在右侧。', '结论 2 是对表格的说明。', '前面的结论 3.2 节已讨论。',
+    '结论：空格应当保留。', '结论 3. 2 倍的宽度足够。', '结论 是从表中读出的。', '结 论 3.2 设两列等宽。',
+    '读表时可用结 论 3.2.4。', '结 论 3.2.4 表明列数固定。', '结论 3·2.4 设每格着色。', '由结论', '3.2.4 可算出格数。']
+  const refs = page(2, ...lines.map((s, i) => item(s, 40, 680 - i * 18)))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => d.label), ['命题 2', '命题 3.2', '命题 3.2.4'])
+  assert.equal(links.size, 0)
+})
+
+test('同行大间距后的结论仍是引用，并列的短号不继承结论关键词', () => {
+  const defs = page(1, item('命题 4.6.8 设长边涂红。', 40, 680), item('命题 4.6 设短边涂蓝。', 40, 650))
+  const refs = page(2, item('由', 40, 680, 6), item('结论 4.6.8 设定颜色。', 68, 680),
+    item('对照结论 4.6.8 和 4.6 厘米的刻线。', 40, 650))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => d.label), ['命题 4.6.8', '命题 4.6'])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), Array(2).fill(['结论 4.6.8', definitions[0]]))
+})
+
 test('右端多段式号可带孤立方框杂字或句点，标签止于右括号', () => {
   const marks = ['国', '匡', '口', '◄']
   const defs = page(1, ...marks.flatMap((mark, i) => [
