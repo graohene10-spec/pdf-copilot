@@ -707,6 +707,8 @@ function linkOut(event: PointerEvent) {
 }
 function hidePeekSoon() { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!inPeek) dropHoverPeek() }, 220) }
 function dropHoverPeek() { if (peeks.value.some(item => !item.pinned)) peeks.value = peeks.value.filter(item => item.pinned) }
+// Esc：先收起没钉住的悬停预览（钉住的不动），收了返回 true。hoverLink 留着：鼠标还停在原链接上时不会马上又弹出来。
+function dismissPeek() { if (!peeks.value.some(item => !item.pinned)) return false; clearTimeout(hoverTimer); clearTimeout(hideTimer); inPeek = false; dropHoverPeek(); return true }
 async function openPeek(link: HTMLElement) {
   const target = (link as any).refTarget as RefDefinition | undefined
   const spot: Spot | null = target || await spotOf((link as any).pdfDest).catch(() => null)
@@ -1399,7 +1401,7 @@ async function resume() {
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats() })
+defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, dismissPeek, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats() })
 </script>
 
 <template>

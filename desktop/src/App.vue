@@ -2229,6 +2229,8 @@ function keydown(event: KeyboardEvent) {
     else if (!active.value && batchTag.value !== null) { batchTag.value = null; event.preventDefault() }
     else if (!active.value && picked.value.size) { clearPicked(); event.preventDefault() }
     else if (reader.value?.cancelCapture?.()) event.preventDefault()
+    // 没钉住的悬停预览和快速解释卡片一样算临时的：先收起它，回答接着写。
+    else if (reader.value?.dismissPeek?.()) event.preventDefault()
     // 助手窗口看得见、正在生成回答：这一下只停回答（和点「停止」一样，写好的部分留着），不再去退出放映、全屏。
     else if (escapeAnswer(event)) return
     else if (presenting.value) { event.preventDefault(); void reader.value?.stopPresenting?.() }
