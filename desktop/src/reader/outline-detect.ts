@@ -136,15 +136,22 @@ function numberedRows(source: Printed[], corroborated: (number: string, name: st
   }
   const siblings = printed.filter(r => r.number.includes('.') || /^[第笫]/.test(r.title))
   const rejected = new Set<Printed>()
-  let chapter = NaN
+  let chapter = NaN, currentMajor = NaN
   for (const [i, r] of siblings.entries()) {
-    if (/^[第笫].*章/.test(r.title)) { chapter = ordinal(r.number); continue }
-    if (!r.sequence && r.number === parts(r.title).number) continue
+    if (/^[第笫].*章/.test(r.title)) { currentMajor = chapter = ordinal(r.number); continue }
+    const original = parts(r.title)
     const [major, minor] = r.number.split('.')
-    const neighbor = (n: number) => siblings[n]?.number.startsWith(major + '.') ? +siblings[n].number.split('.')[1] : NaN
-    const prev = neighbor(i - 1), next = neighbor(i + 1)
-    if (isFinite(chapter) && chapter !== +major || +minor <= prev || +minor >= next ||
-        !(+minor > prev || +minor < next)) rejected.add(r)
+    const first = r.number !== original.number && section.exec(r.title)?.[1]
+    if (first && !/\d/.test(first)) {
+      // 首段也可能是附录字母；只有当前章或下一章才采用数字读法。
+      if (+major !== currentMajor && +major !== currentMajor + 1) Object.assign(r, original)
+    } else if (r.sequence || r.number !== original.number) {
+      const neighbor = (n: number) => siblings[n]?.number.startsWith(major + '.') ? +siblings[n].number.split('.')[1] : NaN
+      const prev = neighbor(i - 1), next = neighbor(i + 1)
+      if (isFinite(chapter) && chapter !== +major || +minor <= prev || +minor >= next ||
+          !(+minor > prev || +minor < next)) { rejected.add(r); continue }
+    }
+    if (r.depth === 1 && r.number.includes('.')) currentMajor = Number(r.number.split('.')[0])
   }
   return printed.filter(r => !rejected.has(r) && ordinals.get(r) !== '' && (chapters || !/^(?:\{\)|[ISlO]{2,},)/.test(r.title))).map(r =>
     chapters && !r.chapter && (ordinalPrefix.test(r.title) || /^\d+\.\d+/.test(r.number)) ?
@@ -415,7 +422,7 @@ export function createOutlineDetector() {
           if (!local.length) local = (byNumber.get(row.number) || []).filter(c => c.page === page)
         }
         if (!row.number && !matter(row.title) && (!row.aligned || !local.length && depth > 0) && !matches[i].some(c => c.page === page && c.styled)) continue
-        if (!local.length && (/^[a-z]/.test(row.title) && !section.test(row.title) || /[,，\-]$/.test(row.title) ||
+        if (!local.length && (/^[a-z]/.test(row.title) && !(row.number.includes('.') && section.test(row.title)) || /[,，\-]$/.test(row.title) ||
             !/\p{L}{2}|\p{Script=Han}/u.test(row.name) || row.number === '1' && /^I[.\s]/.test(row.title))) continue
         result.push({ title: row.title, depth, page, y: firstY(local, row.number) ?? tops.get(page)!, order: row.index })
       }
