@@ -719,3 +719,86 @@ test('已起号的习题不能接到隔页另一章的小节标题', () => {
     item('Each shelf now holds two boxes.', 40, 590, 480), item('All boxes have the same height.', 40, 560, 480))
   assert.deepEqual(read([p, titles]).definitions.map(d => d.number), ['2.17', '2.18'])
 })
+
+const series = (prefix, count, first = 1) => Array.from({ length: count }, (_, i) => prefix + (first + i))
+const equationPage = (n, numbers) => page(n, ...numbers.flatMap((s, i) => [
+  item('r = u + v', 85, 680 - i * 11), item('(' + s + ')', 460, 680 - i * 11, 80),
+]))
+
+test('两段弱引用须有二十条同段式号，前后十五页的同章旁证含边界', () => {
+  const defs = equationPage(1, series('8.', 19)), ref = n => page(n, item('The tally matches (8.4) exactly.', 40, 650))
+  assert.equal(read([defs, ref(2), equationPage(3, ['8.2.1'])]).links.size, 0)
+  const { links } = read([ref(51), ref(50), ref(20), defs, equationPage(35, ['8.20']), equationPage(51, ['9.1'])])
+  assert.deepEqual([...links].map(([p, [l]]) => [p, l.label, l.target.page]), [[20, '(8.4)', 1], [50, '(8.4)', 1]])
+})
+
+test('两段弱引用排除紧贴、括号内空格、算式和卷期，保留原有提示词', () => {
+  for (const sep of ['.', '-']) {
+    const tag = '(6' + sep + '8)', spaced = '(6 ' + sep + ' 8)', defs = equationPage(1, series('6' + sep, 20))
+    const lines = ['The pattern matches ' + tag, '余量， ' + tag + ' 仍相符。', 'by' + tag + ' we finish.',
+      'u' + tag + 'v', 'The ratio is 7' + spaced + ' = 9.', 't /' + spaced + ' = s.', 'Gazette 42' + tag + ': 57–60',
+      'q = ' + tag + ' units', 'x) ' + tag + ' units', 'count 7 ' + tag + ' units', 'count ' + tag + '=r',
+      'count ' + tag + '2', 'count ' + tag + 'v', 'count ' + tag + '(x)', '  ' + tag + ' labels remain.',
+      'count ' + spaced + ' tiles', 'count ' + tag.replace(')', ' )') + ' tiles', 'count (6,8) tiles',
+      'count (6 8) tiles', 'count (6' + sep + 'I) tiles', 'count (6' + sep + '8, 4) tiles']
+    const { links } = read([defs, page(2, ...lines.map((s, i) => item(s, 40, 660 - 16 * i)))])
+    assert.deepEqual(links.get(2).map(l => [l.segments[0].item, l.target.number]), [[0, '6.8'], [1, '6.8'], [2, '6.8']])
+  }
+})
+
+test('多段弱引用按段数辨认多数分隔符，保留跨项的形近字、字母后缀和撇号', () => {
+  const numbers = ["2.0.11a'", '2.0.2', '2.0.3', '2-0-4', '2.0.5']
+  const refs = page(80, item('𝑡的余量 （２ .', 40, 670, 85), item(' Ｏ . l l a′） 稍有变化。', 125, 670),
+    item('The tray holds (2.0.3).', 40, 640), item('The lid holds (2-0-4).', 40, 610),
+    item('Mixed (2.0-2) and mixed again (2·0.2) stay open.', 40, 580),
+    item('Marks u(2.0.2) or marks (2.0.3)v remain.', 40, 550), item('  (2.0.2) stays open.', 40, 520),
+    item('The count (2.0.9) varies.', 40, 490))
+  assert.equal(read([equationPage(1, [...numbers.slice(0, 4), '2.0.5.1']), refs]).links.size, 0)
+  const { definitions, links } = read([refs, equationPage(1, numbers)])
+  assert.deepEqual(links.get(80).map(l => [l.label, l.target]), [['（２ . Ｏ . l l a′）', definitions[0]], ['(2.0.3)', definitions[2]]])
+  for (const { segments, label } of links.get(80)) {
+    assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join('').replace(/\s/g, ''), label.replace(/\s/g, ''))
+  }
+  const split = equationPage(1, [...numbers, '2-0-6', '2-0-7', '2-0-8'])
+  assert.equal(read([split, refs]).links.size, 0)
+})
+
+test('非公式弱目标须三段以上、双方各满三十条、撞号不超过较少一方的百分之二', () => {
+  const check = (eq, non) => {
+    const prefix = '4.7.', defs = equationPage(1, series(prefix, eq))
+    const entries = page(2, ...non.map((n, i) => item('Lemma ' + prefix + n + '. Each tray holds a tile.', 40, 680 - i * 11)))
+    const refs = page(3, item('The tally matches (4.7.60) exactly.', 40, 640), item('The rearrangement preserves (4.7.1).', 40, 610))
+    return read([refs, entries, defs]).links.get(3).map(l => l.target.kind)
+  }
+  const non = count => series('', count, 60)
+  assert.deepEqual(check(30, non(30)), ['lemma', 'equation'])
+  assert.deepEqual(check(29, non(30)), ['equation'])
+  assert.deepEqual(check(30, non(29)), ['equation'])
+  assert.deepEqual(check(50, [...non(49), 1]), ['lemma', 'equation'])
+  assert.deepEqual(check(49, [...non(49), 1]), ['equation'])
+  assert.deepEqual(check(50, [...non(48), 1, 2]), ['equation'])
+  assert.deepEqual(read([equationPage(1, series('4.', 30)),
+    page(2, ...non(30).map((n, i) => item('Lemma 4.' + n + '. Each pin is brass.', 40, 680 - i * 11))),
+    page(3, item('The rim matches (4.60) exactly.', 40, 630))]).links.size, 0)
+})
+
+test('弱引用遇到同号多个公式或多个非公式均不连，有唯一公式时优先', () => {
+  const eqs = equationPage(1, [...series('3-6-', 50), "3-8-2'", "3-8-2'"])
+  const defs = page(2, ...series('3.9.', 50).map((n, i) => item('Lemma ' + n + '. Both edges are smooth.', 40, 680 - i * 11)),
+    item('Example 3.9.1. The tiles form a ring.', 40, 115), item("Lemma 3.8.2'. Each edge is marked.", 40, 100))
+  const refs = page(3, item("The grid preserves (3-8-2') exactly.", 40, 650), item('The radius satisfies (3-9-1).', 40, 620),
+    item('The tally matches (3-9-2) again.', 40, 590), item('The rim satisfies (3-6-1).', 40, 560),
+    item('The rim satisfies (3.6.1).', 40, 530))
+  const { links } = read([eqs, defs, refs])
+  assert.deepEqual(links.get(3).map(l => [l.label, l.target.kind]), [['(3-9-2)', 'lemma'], ['(3-6-1)', 'equation']])
+})
+
+test('页边新增的弱候选不能遮掉另一页原有的右端式号', () => {
+  const defs = equationPage(1, series('5.6.', 4)), label = '(5.6.5)'
+  const printed = page(2, item('Tile count', 40, 736), item(label, 480, 736, 60))
+  const header = page(3, item('Tile count ' + label, 40, 736))
+  const refs = page(4, item('The tally matches ' + label + ' exactly.', 40, 640))
+  const { definitions, links } = read([defs, printed, header, refs])
+  assert.equal(definitions.length, 5)
+  assert.deepEqual([...links].map(([p, [l]]) => [p, l.target.page]), [[4, 2]])
+})

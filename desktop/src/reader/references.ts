@@ -175,7 +175,7 @@ function boxAt(line: Line, offset: number) {
   return { b, i, x: b.x + (offset - line.offsets[i]) * (b.right - b.x) / b.str.length }
 }
 
-type Candidate = { kind: RefKind; number: string; label: string; segments: Segment[]; qualified: boolean }
+type Candidate = { kind: RefKind; number: string; label: string; segments: Segment[]; qualified: boolean; weak?: '.' | '-' }
 /**
  * 认作定义的一处。styled：标签字体有别于其后正文（无从比较时为 undefined）；heading：编号后紧跟（、设、：这类标题式写法。落选时按 cite 当引用。
  * bare：习题小节里只印编号的题头（"2.17. Prove that…"），要到 finish 按小节和连号核实；落选时不当引用。
@@ -183,7 +183,7 @@ type Candidate = { kind: RefKind; number: string; label: string; segments: Segme
 type Claim = { target: RefDefinition; cite: Candidate; styled?: boolean; heading: boolean; bare?: true | 'title' }
 type Entry = Candidate | Claim
 /** exercises：这一行是习题小节的标题（"Exercises"、"习题"）。 */
-type Mark = { margin: string; heading: boolean; exercises: boolean; entries: Entry[] }
+type Mark = { margin: string; heading: boolean; exercises: boolean; entries: Entry[]; weakOnly: boolean }
 
 // 页边小字可直接排除，其余可疑行保留指纹，待跨页核对。
 function marginKey(line: Line, view: number[] | undefined, h: number, outer: boolean) {
@@ -205,6 +205,21 @@ const cites = /^(?:implies|states|shows|gives|says|applies|yields|asserts|ensure
 const carriesOn = /(?:[见由按用]|根据|参照|see|from|using|apply|\b(?:by|in|of|and|or|with|as))\s*$/i
 const continuesLine = (preceding: string) => carriesOn.test(preceding) || /\b(?:cf\.?|to|via)\s*$/i.test(preceding)
 const eqCue = /(?:由|从|按|据|见|用|将|把|代入|结合|比较|根据|利用|式|同|得|与|及|和|\b(?:cf\.|see|from|using|into|by|in|compare))\s*$/i
+
+// 短号易与小数混淆，所需式号更多，且须在邻页印证章号；跨种类还须双方样本充足、撞号稀少。
+const weakLimits = { two: 20, multi: 5, shared: 30, overlap: .02, pages: 15 }
+function weakSeparator(printed: string) {
+  const dot = printed.includes('.'), dash = printed.includes('-')
+  if (dot !== dash && !printed.includes('·')) return dot ? '.' : '-'
+}
+function weakForm(printed: string, number: string, repaired: boolean, before: string, after: string) {
+  if (!/^\d+(?:\.\d+)+[a-z]?'*$/i.test(number) || !before.trim()) return
+  if (/(?!\p{Script=Han})[\p{L}\p{N}]$/u.test(before) || /^(?!\p{Script=Han})[\p{L}\p{N}]/u.test(after)) return
+  if (number.indexOf('.') === number.lastIndexOf('.') &&
+      (repaired || /\s/.test(printed) || /^[=(]/.test(after) ||
+       !/(?:\p{Script=Han}|(?<![\p{L}\p{N}_])\p{L}+|[,.;:，。])\s+$/u.test(before))) return
+  return weakSeparator(printed)
+}
 
 // 右端单列的标签可与公式分属不同文本项，正文中的普通括号没有这个间距。
 // OCR 给式号的框常比字形窄，行尾离栏右沿差一两个字宽也算靠右。
@@ -287,7 +302,12 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
       // 有清晰的同号式号时，由仲裁保留它；公式行里落选的括号也没有引用提示词。
       heading = tag === true && !tail && !found.repaired
       if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail)) {
-        if (!next || found.repaired || next.repaired) continue
+        if (!next) {
+          const weak = weakForm(printed, number, found.repaired, line.text.slice(0, index), after)
+          if (weak) entries.push({ kind, number, label: line.text.slice(start, end), segments: segmentsOf(line, start, end), qualified: false, weak })
+          continue
+        }
+        if (found.repaired || next.repaired) continue
         // 作者缩写后的逗号也可能接数字，只有能并列的括号式号才算提示。
         if ((appendix.test(number[0]) || appendix.test(next.number[0])) &&
             (!next.printed.startsWith('(') || simple(number) !== simple(next.number))) continue
@@ -369,7 +389,10 @@ function scanPage(page: PageText, { columns, h } = layout(page)) {
         if (first.bare && bareTitle(visual, col, first.target.label)) first.bare = 'title'
         entries.unshift(first)
       }
-      if (heading || exercises || first || entries.length) marks.push({ margin, heading, exercises, entries })
+      if (heading || exercises || first || entries.length) {
+        const weakOnly = !!margin && !heading && !exercises && !first && entries.every(e => 'weak' in e)
+        marks.push({ margin, heading, exercises, entries, weakOnly })
+      }
     }
   }
   return marks
@@ -520,6 +543,42 @@ function resolve(source: Source, exact: Site[], shared: Site[]) {
   return (prev || (local.length === 1 ? local[0] : undefined))?.target
 }
 
+function weakResolver(definitions: RefDefinition[], counters: Map<string, Site[]>) {
+  const groups = new Map<number, { equations: number; others: number; overlap: number; '.': number; '-': number }>()
+  const others = new Map<string, RefDefinition | null>(), chapters = new Map<string, Set<number>>()
+  for (const target of definitions) {
+    const { number, kind } = target, parts = number.split('.'), depth = parts.length
+    if (depth < 2) continue
+    if (!groups.has(depth)) groups.set(depth, { equations: 0, others: 0, overlap: 0, '.': 0, '-': 0 })
+    const group = groups.get(depth)!
+    if (kind === 'equation') {
+      group.equations++
+      const sep = weakSeparator(fold(target.label))
+      if (sep) group[sep]++
+      if (!chapters.has(parts[0])) chapters.set(parts[0], new Set())
+      chapters.get(parts[0])!.add(target.page)
+    } else {
+      group.others++
+      const duplicate = others.has(number)
+      if (!duplicate && counters.has('equation/' + number)) group.overlap++
+      others.set(number, duplicate ? null : target)
+    }
+  }
+  return ({ entry, page }: Source, exact: Site[]) => {
+    const parts = entry.number.split('.'), depth = parts.length, group = groups.get(depth)
+    if (!group || group.equations < (depth === 2 ? weakLimits.two : weakLimits.multi) ||
+        group[entry.weak!] * 2 <= group.equations) return
+    if (exact.length !== 1) {
+      if (exact.length || depth === 2 || Math.min(group.equations, group.others) < weakLimits.shared ||
+          group.overlap > Math.min(group.equations, group.others) * weakLimits.overlap) return
+      return others.get(entry.number)
+    }
+    if (depth > 2) return exact[0].target
+    const nearby = chapters.get(parts[0])!
+    for (let p = page - weakLimits.pages; p <= page + weakLimits.pages; p++) if (nearby.has(p)) return exact[0].target
+  }
+}
+
 export function createReferenceIndex(options?: { outline?: Outline[] }) {
   const pages = new Map<number, Mark[]>()
   const starts = new Map<number, { depth: number; count: number }>()
@@ -535,7 +594,12 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
     finish(): { links: Map<number, RefLink[]>; definitions: RefDefinition[] } {
       const repeated = new Set<string>(), seen = new Set<string>()
       for (const marks of pages.values()) {
-        const keys = new Set(marks.map(m => m.margin).filter(Boolean))
+        const keys = new Set<string>()
+        // 新记下的弱引用也要排除书眉，但不能让原本只出现一次的定义被当成书眉。
+        for (const { margin, weakOnly } of marks) if (margin) {
+          if (!weakOnly) keys.add(margin)
+          keys.add('weak/' + margin)
+        }
         for (const key of keys) { if (seen.has(key)) repeated.add(key); seen.add(key) }
       }
       const definitions: RefDefinition[] = [], sources: Source[] = [], claims: Placed<Claim>[] = [], links = new Map<number, RefLink[]>()
@@ -573,6 +637,7 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
           if (heading) exercises = undefined
           if (title) exercises = page
           for (const entry of entries) {
+            if ('weak' in entry && repeated.has('weak/' + margin)) continue
             if ('bare' in entry && !accept(entry)) continue
             order++
             if ('segments' in entry) sources.push({ entry, page, scope, order })
@@ -595,11 +660,12 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
           counters.get(key)!.push({ target, scope: claim.scope, order: claim.order })
         }
       }
+      const resolveWeak = weakResolver(definitions, counters)
       for (const source of sources) {
         const { entry, page } = source
         const exact = counters.get(entry.kind + '/' + entry.number) || []
         const shared = sharedCounter.has(entry.kind) ? counters.get('shared/' + entry.number) || [] : []
-        const target = resolve(source, exact, shared)
+        const target = entry.weak ? resolveWeak(source, exact) : resolve(source, exact, shared)
         if (!target) continue
         if (!links.has(page)) links.set(page, [])
         links.get(page)!.push({ label: entry.label, segments: entry.segments, target })
