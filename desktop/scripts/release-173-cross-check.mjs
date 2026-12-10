@@ -279,6 +279,7 @@ try {
     const rows = await escSeq('PDF（不放映）+ 正在回答 + 悬着一张没钉住的预览卡片，焦点在书页，鼠标停在链接上', { keepMouse: true })
     check('A2 PDF 预览卡片：第一下先收起没钉住的卡片，回答接着写', rows[1] && rows[1].peek === 0 && rows[1].live === 1, rows[1] && brief(rows[1]))
     note('A2 PDF 预览卡片：第一下实际', rows[1] && brief(rows[1]))
+    check('A2 PDF 预览卡片：第二下才停回答，鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 0, rows[2] && brief(rows[2]))
   })
   await scenario('A2-预览卡片-Markdown', async () => {
     await reset(); await openDoc(MD)
@@ -293,6 +294,47 @@ try {
     const rows = await escSeq('Markdown + 正在回答 + 悬着一张没钉住的预览卡片，焦点在正文，鼠标停在引用上', { keepMouse: true })
     check('A2 Markdown 预览卡片：第一下先收起没钉住的卡片，回答接着写', rows[1] && rows[1].peek === 0 && rows[1].live === 1, rows[1] && brief(rows[1]))
     note('A2 Markdown 预览卡片：第一下实际', rows[1] && brief(rows[1]))
+    check('A2 Markdown 预览卡片：第二下才停回答，鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 0, rows[2] && brief(rows[2]))
+  })
+  await scenario('A2-预览卡片-钉住的不动', async () => {
+    // 钉住一张，再悬停出另一张没钉住的：Esc 只收没钉住的那张，钉住的一直在（不在回答）。
+    await reset(); await openDoc(MD)
+    const reader = page.locator('.reader-pane:visible .markdown-reader').first()
+    if (!(await page.locator('.markdown-paper .md-ref-link').count())) { await reader.locator('.ref-button').click(); await page.locator('.ref-menu').getByRole('button', { name: '识别' }).click(); await page.locator('.markdown-paper .md-ref-link').first().waitFor() }
+    const para = page.locator('.markdown-paper p', { hasText: '本文的核心是' })
+    await para.scrollIntoViewIfNeeded(); await sleep(300)
+    await page.mouse.move(5, 300); await para.locator('.md-ref-link', { hasText: '定理 2.3' }).hover()
+    await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(300)
+    await page.locator('.page-peek:not(.pinned) [aria-label="钉住"]').click(); await page.locator('.page-peek.pinned').waitFor(); await sleep(300)
+    await page.mouse.move(5, 300); await sleep(300); await para.locator('.md-ref-link', { hasText: '(2.4)' }).first().hover()
+    await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(400)
+    await page.locator('.markdown-scroll:visible').first().focus()
+    const rows = await escSeq('Markdown（不在回答）+ 钉住一张 + 悬着一张没钉住的，焦点在正文，鼠标停在引用上', { keepMouse: true, max: 3 })
+    check('A2 钉住 + 悬停：第一下只收没钉住的那张，钉住的还在', rows[1] && rows[1].peek === 0 && rows[1].pinned === 1, rows[1] && brief(rows[1]))
+    check('A2 钉住 + 悬停：再按 Esc 钉住的也不关', rows.at(-1).pinned === 1, brief(rows.at(-1)))
+  })
+  await scenario('A2-解释卡片-没在回答', async () => {
+    // 不在回答：放映中开着栏，书页上一张没钉住的解释卡片。焦点在书页、在栏里各来一遍。
+    for (const where of ['书页', '栏里']) {
+      await reset(); await lectureWithAssistant({ history: false })
+      await present(); if (where === '书页') await focusPage(); else await focusRail()
+      await page.evaluate(async () => { const { runExplain } = await import('/src/ai/explain.ts'); runExplain({ term: '特征值', context: '特征值与特征向量' }, 700, 360) })
+      await page.locator('.explain-card').first().waitFor(); model.finishAll(); await sleep(800)
+      if (where === '栏里') await focusRail()
+      const rows = await escSeq(`放映 + 栏 + 没钉住的解释卡片（不在回答），焦点在${where}`)
+      check(`A2 解释卡片、不在回答、焦点在${where}：第一下先收起卡片，栏和放映都在`, rows[1] && rows[1].explain === 0 && rows[1].presenting && rows[1].rail, rows[1] && brief(rows[1]))
+    }
+  })
+
+  await scenario('A4-栏里按Esc-焦点', async () => {
+    await reset(); await lectureWithAssistant({ history: false })
+    await present(); await focusRail()
+    await page.keyboard.press('Escape'); await sleep(1200)
+    const after = await page.evaluate(() => { const a = document.activeElement, tools = document.querySelector('.pdf-reader.presenting > .reader-tools'), box = tools?.getBoundingClientRect(); return { rail: !!document.querySelector('.present-rail'), presenting: !!document.querySelector('.pdf-reader.presenting'), focusAt: !a || a === document.body ? 'body' : a.closest('.reader-tools') ? `工具条上的「${a.textContent.trim()}」` : `${a.tagName.toLowerCase()}.${[...a.classList].join('.')}`, inTools: !!a?.closest('.reader-tools'), toolsBottom: box ? Math.round(box.bottom) : null, toolsShown: box ? box.bottom > 0 : null } })
+    check('A4 栏里按一下 Esc：栏收起、还在放映', !after.rail && after.presenting, after)
+    note('A4 栏里按一下 Esc 之后焦点在哪（问题 5 待定，只记录）', after.focusAt)
+    note('A4 栏里按一下 Esc 之后工具条是不是露出来了（只记录）', { toolsShown: after.toolsShown, toolsBottom: after.toolsBottom })
+    await page.screenshot({ path: join(out, 'A4-栏里按Esc之后.png') })
   })
 
   // A3：全屏（不放映）+ 正在回答；按住 Esc
@@ -336,6 +378,14 @@ try {
     note('A3 放映按住 Esc（焦点在栏里）', { state: brief(held), railFlips: held.railFlips })
     check('A3 放映按住 Esc（焦点在栏里）：没有一路退出放映', held.presenting, brief(held))
     check('A3 放映按住 Esc（焦点在栏里）：栏收起以后，自动重复的那几下没有把它又打开', !held.rail && !held.railFlips.includes('挂上'), held.railFlips)
+    note('A3 放映按住 Esc（焦点在栏里）：按完焦点在哪（问题 5 待定，只记录）', held.focus)
+    await page.keyboard.press('Escape'); await sleep(1200)
+    await unpresent(); await ensureOutline(true)
+    await present(); await focusRail()
+    held = await hold('放映 + 栏（不在回答），焦点在栏里，按住 Esc')
+    note('A3 放映按住 Esc（焦点在栏里、不在回答）', { state: brief(held), railFlips: held.railFlips })
+    check('A3 放映按住 Esc（焦点在栏里、不在回答）：栏收起以后，自动重复的那几下没有把它又打开', !held.railFlips.includes('挂上'), held.railFlips)
+    note('A3 放映按住 Esc（焦点在栏里、不在回答）：按住之后还在不在放映（只记录）', held.presenting)
   })
 
   // A4：没有回答在生成
