@@ -23,19 +23,22 @@ for (const [kind, names] of Object.entries(aliases)) {
 const words = [...kinds.keys()].sort((a, b) => b.length - a.length)
 const keyword = '(?:' + words.filter(w => !/^[a-z]/.test(w)).join('|') +
   '|(?<![a-z])(?:' + words.filter(w => /^[a-z]/.test(w)).join('|') + ')\\.?(?![a-z]))'
-// 附录常以罗马数字作章号（Theorem VI.21）。
-const digits = "(?:[IVX]+ *\\. *)?\\d+(?: *[.·-] *\\d+)*[a-z]?(?: *['″‴]+)?(?![a-z0-9_'″‴]| *[./·-][ .·-]*\\d)"
+// I、V、X 留给罗马章号，O 留给数字修复；首个分隔符两侧紧贴才不会把句点后的算式当编号。
+const appendix = /[A-HJ-NP-UWY-Z]/, sep = ' *[.·-] *'
+const appendixPrefix = appendix.source + '[.·-](?=\\d)'
+const digits = '(?:[IVXivx]+ *\\. *|' + appendixPrefix + ')?\\d+(?:' + sep + '\\d+)*' +
+  "[A-Za-z]?(?: *['″‴]+)?(?![A-Za-z0-9_'″‴]| *[./·-][ .·-]*\\d)"
 const tag = '\\( *' + digits + ' *\\)'
 const spacedWords = words.filter(w => /^\p{Script=Han}{2}$/u.test(w) && kinds.get(w) !== 'equation').map(w => w[0] + ' ' + w[1]).join('|')
-const token = new RegExp('(?:(' + keyword + ')|^ *(' + spacedWords + ')) *(?=[(\\dIVXlo])|\\((?= *[\\dIVXlo])', 'ig')
-const cleanNumber = new RegExp(tag + '|' + digits, 'iy')
+const token = new RegExp('(?:(' + keyword + ')|^ *(' + spacedWords + ')) *(?=[(\\dA-Z])|\\((?= *[\\dA-Z])', 'ig')
+const cleanNumber = new RegExp(tag + '|' + digits, 'y')
 const join = / *(?:and\b|to\b|和|与|及|或|至|到|、|[,，]|[–—~～]) */iy
-const sep = ' *[.·-] *', glyphs = '[\\dlIOo]+', primes = "(?: *['″‴]+)?"
+const glyphs = '[\\dlIOo]+', primes = "(?: *['″‴]+)?"
 // 括号内至少已有两处分隔才拼末段，避免拼接坐标；括号外只拼后面还有分隔符的中间段。
 const splitLast = '(?:\\d +\\d[a-z]?|[lI] +[lI](?: *[a-z])?)'
-const damagedNumber = new RegExp('\\( *(?:\\d[\\dlIOo]*|[lIOo])' + sep + '(?:' + glyphs + sep + ')*(?:' +
+const damagedNumber = new RegExp('\\( *(?:(?:\\d[\\dlIOo]*|[lIOo])' + sep + '|' + appendixPrefix + ')(?:' + glyphs + sep + ')*(?:' +
   glyphs + '[a-z]?|' + glyphs + sep + splitLast + ')' + primes + ' *\\)|' +
-  '\\d+' + sep + '(?:(?:' + glyphs + '|\\d +\\d)' + sep + ')*[lIOo]*\\d[\\dlIOo]*[a-z]?' +
+  '(?:\\d+' + sep + '|' + appendixPrefix + ')(?:(?:' + glyphs + '|\\d +\\d)' + sep + ')*[lIOo]*\\d[\\dlIOo]*[a-z]?' +
   primes + "(?![A-Za-z0-9_'″‴]| *[./·-][ .·-]*\\d)", 'y')
 const endsWithLabel = new RegExp(keyword + ' *$', 'i')
 const sharedCounter = new Set<RefKind>(['theorem', 'lemma', 'proposition', 'corollary'])
@@ -63,7 +66,8 @@ function readNumber(text: string, start: number) {
   if (damaged && (!clean || damaged.length > clean.length)) {
     const n = numberOf(damaged)
     if (/(?:^|\.)\d+(?:\.|$)/.test(n)) {
-      const number = n.replace(/[IO]|(?<!\d)[lo]|[lo](?!'*$)/g, c => /[Il]/.test(c) ? '1' : '0')
+      const head = appendix.test(n[0]) ? n.slice(0, 2) : ''
+      const number = head + n.slice(head.length).replace(/[IO]|(?<!\d)[lo]|[lo](?!'*$)/g, c => /[Il]/.test(c) ? '1' : '0')
       return { printed: damaged, number, end: damagedNumber.lastIndex, repaired: true }
     }
   }
@@ -242,12 +246,12 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
   let match: RegExpExecArray | null
   while ((match = token.exec(text))) {
     const spaced = match[2], word = match[1] || spaced?.replace(' ', '')
-    const kind = word ? kinds.get(word.toLowerCase().replace(/\.$/, ''))! : 'equation'
+    let kind: RefKind = word ? kinds.get(word.toLowerCase().replace(/\.$/, ''))! : 'equation'
     const found = readNumber(text, word ? token.lastIndex : match.index)
     if (!found) continue
     let { printed, number, end } = found
     token.lastIndex = end
-    // 正则不分大小写，小写的 i、v、x 后跟点号不是章号。
+    // 小写的 i、v、x 后跟点号不是章号。
     if (/^[( ]*[ivx]/.test(printed)) continue
     const index = spaced ? text.indexOf(spaced) : match.index
     let start = kind === 'equation' && printed.startsWith('(') ? end - printed.length : index
@@ -275,12 +279,19 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
     let next = nextNumber(text, end)
     let definition = false
     if (kind === 'equation') {
+      // 专名末尾的「方程」不能单独为后面的附录式号作证。
+      if (word === '方程' && printed.startsWith('(') && appendix.test(number[0]) && /[\p{L}\d]$/u.test(before) && !eqCue.test(before)) continue
       const tag = !word && (!tail || (!simple(number) && /^ *[国匡口◄.。] *$/.test(after))) &&
         isEquationTag(before, number, x, line, col, h, page.view)
       definition = !!tag
       // 有清晰的同号式号时，由仲裁保留它；公式行里落选的括号也没有引用提示词。
       heading = tag === true && !tail && !found.repaired
-      if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail) && (!next || found.repaired || next.repaired)) continue
+      if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail)) {
+        if (!next || found.repaired || next.repaired) continue
+        // 作者缩写后的逗号也可能接数字，只有能并列的括号式号才算提示。
+        if ((appendix.test(number[0]) || appendix.test(next.number[0])) &&
+            (!next.printed.startsWith('(') || simple(number) !== simple(next.number))) continue
+      }
     } else if (atStart && !next) {
       const subpart = (caption || kind === 'exercise') && /^\([a-z\d]\)/i.test(tail)
       const continuation = !before.trim() && continuesLine(preceding)
@@ -313,7 +324,12 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
         break
       }
       entries.push(cite)
-      if (!next || printed.startsWith('(') !== next.printed.startsWith('(') || simple(number) !== simple(next.number)) break
+      if (!next || simple(number) !== simple(next.number)) break
+      if (printed.startsWith('(') !== next.printed.startsWith('(')) {
+        // 逗号也能起新分句，西文跨类型并列须有 and 作证。
+        if (!next.printed.startsWith('(') || !appendix.test(next.number[0]) || !/^ *and\b/i.test(text.slice(end, next.end))) break
+        kind = 'equation'
+      }
       printed = next.printed; number = next.number; end = next.end; start = end - printed.length
       next = nextNumber(text, end)
     }

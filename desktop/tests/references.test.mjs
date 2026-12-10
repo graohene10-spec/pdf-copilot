@@ -618,3 +618,76 @@ test('上一行以整词 cf、to、via 收尾时接成引用，普通句号、in
   assert.deepEqual(definitions.map(d => [d.number, d.page]), [['6.3', 1], ['8', 1], ['6.4', 3], ['6.5', 3], ['6.6', 3], ['2.1', 3]])
   assert.deepEqual(links.get(2).map(l => l.target), [definitions[0], definitions[0], definitions[1], definitions[1], definitions[1]])
 })
+
+test('附录题头和图注按大写章号匹配，撇号和跨文本项的原文各自保留', () => {
+  const defs = page(1, item('定理H-2-7 设每排有六盏灯。', 40, 680), item('定理 H-2-7′', 40, 650),
+    item('(a) 第一排从左边点亮。', 40, 630), item('命题D-1 设盒内有两组卡片。', 40, 600),
+    item('图C-3 窗格的排列', 40, 570), item('Theorem A.3. Each rack holds four trays.', 40, 540),
+    item('Lemma B.2.1. Both trays have handles.', 40, 510))
+  const refs = page(2, item('𝑋（试与定理Ｈ', 40, 680, 65), item('·２ － ７比较），再见定理H-2-7\'。', 105, 680),
+    item('由命题D-1可核对总数，位置见图C-3。', 40, 650), item('Apply Theorem A.3 and Lemma B.2.1 to the spare rack.', 40, 620))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label]), [
+    ['theorem', 'H.2.7', '定理H-2-7'], ['theorem', "H.2.7'", '定理 H-2-7′'], ['proposition', 'D.1', '命题D-1'],
+    ['figure', 'C.3', '图C-3'], ['theorem', 'A.3', 'Theorem A.3'], ['lemma', 'B.2.1', 'Lemma B.2.1'],
+  ])
+  assert.deepEqual(links.get(2).map(l => l.target), definitions)
+  assert.equal(links.get(2)[0].label, '定理Ｈ·２ － ７')
+  for (const { segments, label } of links.get(2)) {
+    assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join(''), label)
+  }
+})
+
+test('右端附录式号按提示词或并列链接，数字段的形近字可修复', () => {
+  const defs = page(1, item('s = n + 4', 85, 680), item('(C-2-3)', 485, 680, 55),
+    item('t = n + 5', 85, 650), item('(C-2-4c)', 480, 650, 60), item('u = s + t', 85, 620), item('(A.1)', 500, 620, 40),
+    item('v = 2u', 85, 590), item('(Q-7-l2)', 480, 590, 60), item('Lemma B.2. All rows have equal length.', 40, 560))
+  const refs = page(2, item('把式（Ｃ·２ - ３）、(C-2-4c) 相加，再用 (Q.7.12) 换算。', 40, 680),
+    item('The row count follows by Lemma B.2 and (A.1).', 40, 650), item('也可由方程(C-2-3)算出总数。', 40, 620),
+    item('由热传导方程(C-2-3)得出温差。', 40, 590), item('若向量 P(A-1)B 非零，取它的第一项。', 40, 560),
+    item('两处温差分别记在 (C-2-3) 和 (C-2-4c)。', 40, 530), item('Near Lemma B.2, (A-1)B denotes a product.', 40, 500))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number]), [
+    ['equation', 'C.2.3'], ['equation', 'C.2.4c'], ['equation', 'A.1'], ['equation', 'Q.7.12'], ['lemma', 'B.2'],
+  ])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [
+    ['（Ｃ·２ - ３）', definitions[0]], ['(C-2-4c)', definitions[1]], ['(Q.7.12)', definitions[3]],
+    ['Lemma B.2', definitions[4]], ['(A.1)', definitions[2]], ['(C-2-3)', definitions[0]],
+    ['(C-2-3)', definitions[0]], ['(C-2-4c)', definitions[1]], ['Lemma B.2', definitions[4]],
+  ])
+})
+
+test('裸编号、作者缩写、小写及多字母前缀不作附录编号，罗马章号沿用原读法', () => {
+  const defs = page(1, item('Theorem VI.8. Each bead has a mark.', 40, 680), item('Theorem 4.3. Both strings are taut.', 40, 650),
+    item('q = r + s', 80, 620), item('(J.3)', 500, 620, 40), item('图 T-3 带刻度的尺子', 40, 590))
+  const lines = ['定理 A 设刻度等距。', 'Lemma Q.', 'Corollary C of Theorem 4.3 gives the length.', '图 K', '表 B 列出刻度。',
+    '定理 g-2 设端点固定。', '定理 CO-2 设标记为蓝色。', 'Lemma X-4. Both ends are smooth.', 'Lemma V·2. Each end is flat.',
+    '尺子上印着 T-3 和 CO-2。', 'F-5 对称性决定折痕的方向。', 'M-4 类零件单独装盒。', '装配图在第 A-3 页（见 p. A-3）。', '署名 (J. 3) 旁有日期。',
+    '落款 (J. 3)，4 张样稿共用。', '编号 (B10) 及 (A) 另存。', '记号 H-2-7 也刻在背面。', 'By Theorem VI. 8 the marks agree.']
+  const { definitions, links } = read([defs, page(2, ...lines.map((s, i) => item(s, 40, 690 - 30 * i)))])
+  assert.deepEqual(definitions.map(d => d.number), ['VI.8', '4.3', 'J.3', 'T.3'])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [['Theorem 4.3', definitions[1]], ['Theorem VI. 8', definitions[0]]])
+})
+
+test('右端式号开头的 O 修复为零，数字和字母写法都链接到原式', () => {
+  const def = page(1, item('m = 3n + 2', 95, 650), item('(O. 3. 1. 1)', 475, 650))
+  const refs = page(2, item('由 (0.', 40, 650, 30), item(' 3. 1. 1) 算出余量。', 70, 650),
+    item('代入 (o. 3. 1. 1) 可求出格数。', 40, 620), item('再用 (O.3.1.1) 核对总数。', 40, 590))
+  const { definitions, links } = read([def, refs])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label]), [['equation', '0.3.1.1', '(O. 3. 1. 1)']])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), ['(0. 3. 1. 1)', '(o. 3. 1. 1)', '(O.3.1.1)'].map(s => [s, definitions[0]]))
+  for (const { segments, label } of links.get(2)) {
+    assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join(''), label)
+  }
+})
+
+test('附录编号的首个分隔符两侧须紧贴，后续分隔符仍可带空格', () => {
+  const defs = page(1, item('Lemma A. 8 = 2 × 4 counts the tiles.', 40, 680), item('Lemma A .8 = 4 + 4.', 40, 650),
+    item('定理 G-4-5 设方格边长相等。', 40, 620), item('Theorem A.3. Each tile has four corners.', 40, 590),
+    item('p = 4s', 95, 560), item('(A.1)', 500, 560))
+  const refs = page(2, item('见定理 G - 4-5，再由定理 G-4- 5 得出周长。', 40, 650),
+    item('Apply Theorem A.3 to the last tile.', 40, 620), item('比较 (A. 1) 后代入 (A.1) 核对。', 40, 590))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => [d.label, d.number]), [['定理 G-4-5', 'G.4.5'], ['Theorem A.3', 'A.3'], ['(A.1)', 'A.1']])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [['定理 G-4- 5', definitions[0]], ['Theorem A.3', definitions[1]], ['(A.1)', definitions[2]]])
+})
