@@ -6,5 +6,6 @@ export type LoopStart = (host: HTMLElement, options: { reduced: boolean }) => Lo
 export const ENGINES: Record<LoopId, () => Promise<LoopStart>> = {
   orbit: () => import('./orbit/index').then(module => module.start),
   diagonal: () => import('./diagonal/index').then(module => module.start),
+  subdivide: () => import('./subdivide/index').then(module => module.start),
   machine: () => import('./machines/index').then(module => module.start),
 }

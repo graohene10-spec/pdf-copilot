@@ -3,6 +3,7 @@
 export const CX_LOOPS = [
   { id: 'orbit', name: '两心相转' },
   { id: 'diagonal', name: '斜轴透镜' },
+  { id: 'subdivide', name: '分割' },
   { id: 'machine', name: '机器造机器' },
 ] as const
 export type LoopId = typeof CX_LOOPS[number]['id']

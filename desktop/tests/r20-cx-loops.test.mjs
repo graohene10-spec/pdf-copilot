@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import { CX_LOOPS, CX_LOOP_IDS, normalizeLoops, nextLoop, switchDelay } from '../src/background/loops.ts'
 import { normalizePreferences, preferenceErrors, defaultPreferences } from '../src/settings/model.ts'
 
-test('名单：机器造机器只是其中一个，另外几个都在', () => {
-  assert.ok(CX_LOOP_IDS.includes('machine') && CX_LOOP_IDS.includes('orbit') && CX_LOOP_IDS.includes('diagonal'))
+test('名单：一共四个画面，机器造机器只是其中一个', () => {
+  assert.deepEqual(CX_LOOPS.map(item => item.name), ['两心相转', '斜轴透镜', '分割', '机器造机器'])
+  assert.deepEqual(CX_LOOP_IDS, ['orbit', 'diagonal', 'subdivide', 'machine'])
   assert.equal(new Set(CX_LOOP_IDS).size, CX_LOOP_IDS.length)
   assert.ok(CX_LOOPS.every(item => item.name.length >= 2))
 })
