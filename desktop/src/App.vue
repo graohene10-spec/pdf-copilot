@@ -2208,10 +2208,10 @@ function escapeAnswer(event: KeyboardEvent) {
   // 停下之后一直按着 Esc：自动重复的那几下不去退出放映、全屏，松开再按才算第二下。
   if (event.repeat && escapeStopped) { event.preventDefault(); return true }
   escapeStopped = false
+  // 快速解释卡片、划词翻译的小窗更临时：这一下留给它们自己收起（它们在后面接 Esc），回答接着写；没在回答时也不去退出放映、全屏。
+  if (hoverTranslation.value || explainCards.some(card => !card.pinned)) return true
   const stop = answerStopper(event.target)
   if (!stop) return false
-  // 快速解释卡片、划词翻译的小窗更临时：这一下留给它们自己收起（它们在后面接 Esc），回答接着写。
-  if (hoverTranslation.value || explainCards.some(card => !card.pinned)) return true
   event.preventDefault(); stop(); escapeStopped = true
   return true
 }
