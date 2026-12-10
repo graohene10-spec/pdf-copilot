@@ -843,3 +843,157 @@ test('页边新增的弱候选不能遮掉另一页原有的右端式号', () =>
   assert.equal(definitions.length, 5)
   assert.deepEqual([...links].map(([p, [l]]) => [p, l.target.page]), [[4, 2]])
 })
+
+test('章节点号后的 P 题取最早的栏首为定义，书末提示和三种引用都保留原文', () => {
+  const defs = page(3, item('纸片的颜色有如下约定。', 40, 680),
+    item('9.6.P2 量出纸片的边长。', 40, 650), item('9.6.P9 把纸片分成两组。', 40, 620),
+    item('9. 6. Pll 证明每种颜色都出现两次。', 40, 590), item('9.6.PI4 给纸片的角标号。', 40, 560),
+    item('９ . ６. Ｐl6 设纸片沿对角线对折。', 64, 530), item('9.6.P17 描出最短的折痕。', 40, 500),
+    item('9.6.P 2O (a) 数出折痕的交点。', 40, 470), item('8.3.P1 剪出一个圆。', 40, 440))
+  const refs = page(1, item('𝑋的折法（ ９ .', 40, 680, 72), item('６. Ｐ １６ ）写在背面。', 115, 680),
+    item('问题 9.6.P20 与问题9 . 6 . P ll 都用方纸。', 40, 650),
+    item('剪法见 9. 6.P14，折法见 (9.6.Pl6)。', 40, 620), item('问题 9.6.P99 留待下次讨论。', 40, 590))
+  const hints = page(7, item('9.6.P16 (b) 先把相对的角涂黑。', 40, 650, 220, 12, 'Bold'),
+    item('9.6.P 20 从最长的折痕开始计数。', 40, 620))
+  const { definitions, links } = read([hints, defs, refs])
+  assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label, d.page]), [
+    ['exercise', '9.6.P2', '9.6.P2', 3], ['exercise', '9.6.P9', '9.6.P9', 3],
+    ['exercise', '9.6.P11', '9. 6. Pll', 3], ['exercise', '9.6.P14', '9.6.PI4', 3],
+    ['exercise', '9.6.P16', '９ . ６. Ｐl6', 3], ['exercise', '9.6.P17', '9.6.P17', 3],
+    ['exercise', '9.6.P20', '9.6.P 2O', 3], ['exercise', '8.3.P1', '8.3.P1', 3],
+  ])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [
+    ['（ ９ . ６. Ｐ １６ ）', definitions[4]], ['问题 9.6.P20', definitions[6]], ['问题9 . 6 . P ll', definitions[2]],
+    ['9. 6.P14', definitions[3]], ['(9.6.Pl6)', definitions[4]],
+  ])
+  assert.deepEqual(links.get(7).map(l => [l.label, l.target]), [['9.6.P16', definitions[4]], ['9.6.P 20', definitions[6]]])
+  for (const p of [refs, hints]) for (const { label, segments } of links.get(p.page)) {
+    assert.equal(segments.map(s => p.items[s.item].str.slice(s.start, s.end)).join('').replace(/\s/g, ''), label.replace(/\s/g, ''))
+  }
+})
+
+test('P 题不截取残号、型号或多余分段，栏中裸号与普通问题不连', () => {
+  const defs = page(1, item('7.3.P1 标出较长的一支。', 40, 650), item('7.3.P6 数一数盒里的粉笔。', 40, 620),
+    item('习题 7.3 记录盒子的宽度。', 40, 590), item('习题 6 记录盒子的颜色。', 40, 560))
+  const lines = ['P6 粉笔的长度', '7.P6 粉笔的颜色', '第 7.3 节 P6 页列出了种类。', '另取 (7.3.p6) 作记号。',
+    '问题 6 已经答完。', '问题 7.3 节里谈过。', 'A.3.P6 粉笔架', '7.3.PX 是盒底的型号。', '7.3.PO 剩半盒。',
+    '7.3.PlO 两端有刻线。', '7.3.P6a 属于同一批。', '7.3.P6.2 另装一盒。', '粉笔盒上刻有 7.3.P6。',
+    '见 9.7.3.P6、问题 A.7.3.P6、问题 7.3.P6X 或见 7.3.P6 . 4。', '外盒印有 (7.3.P6 色) 和 (7.3.PlO)。']
+  const refs = page(2, ...lines.map((s, i) => item(s, 40, 680 - 20 * i)),
+    item('7.3.P6 短支另放。', 65, 360), item('提示见', 40, 335, 36), item('7.3.P6', 110, 335))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => d.label), ['7.3.P1', '7.3.P6', '习题 7.3', '习题 6'])
+  assert.equal(links.size, 0)
+})
+
+test('P 题头不被上一行的关键词吞掉，也不给普通题号的连号与弱引用凑数', () => {
+  const p = page(2, item('下文沿用原来的定义', 40, 680), item('4.8.P3 给空桶编号。', 40, 662),
+    item('习题', 40, 630), item('4.9. P3 量出桶底的周长。', 40, 610), item('4.10. 写下周长。', 40, 590))
+  const others = page(3, ...series('6.8.', 29).map((n, i) => item('Lemma ' + n + '. Each bucket has a lid.', 40, 680 - 12 * i)))
+  const refs = page(4, item('The count matches (6.8.1) exactly.', 40, 650), item('问题 4.8.P3 要用空桶。', 40, 620))
+  const { definitions, links } = read([p, others, equationPage(1, series('5.2.', 30)), refs])
+  assert.deepEqual(definitions.filter(d => d.page === 2).map(d => d.number), ['4.8.P3', '4.9.P3'])
+  assert.deepEqual(links.get(4).map(l => l.target.number), ['4.8.P3'])
+})
+
+test('连号辨认题头的形近字和拆开的两位数，定义保留选中读法的原文', () => {
+  const first = ['P1', 'P4', 'PS', 'P7', 'PB', 'pg', 'PlO']
+  const a = page(1, ...first.map((s, i) => item('3.1.' + s + ' 将木珠排成一行。', 40, 680 - 22 * i)))
+  const b = page(2, item('３．１．Ｐl', 40, 680, 48), item('１ 将左端木珠涂白。', 94, 680),
+    item('3.1.P1 2把木珠移到右端。', 40, 655), item('3.1.P16 留出两个空位。', 40, 630),
+    item('3.1.PlB 交换相邻的木珠。', 40, 605), item('3.1.P1 9（甲）数出蓝珠。', 40, 580),
+    item('3.2.P3 分别摆出两排木珠。', 40, 555), item('3.2.P7 两排各取一颗。', 40, 530),
+    item('3.2.PS 比较余下的颗数。', 40, 505), item('3.2.P l O 留出中间的位置。', 40, 480))
+  const { definitions, links } = read([b, a])
+  assert.deepEqual(definitions.map(d => d.number), [
+    ...[1, 4, 5, 7, 8, 9, 10, 11, 12, 16, 18, 19].map(n => '3.1.P' + n),
+    ...[3, 7, 8, 10].map(n => '3.2.P' + n),
+  ])
+  assert.deepEqual(definitions.map(d => d.label), [...first.map(s => '3.1.' + s), '３．１．Ｐl １', '3.1.P1 2',
+    '3.1.P16', '3.1.PlB', '3.1.P1 9', '3.2.P3', '3.2.P7', '3.2.PS', '3.2.P l O'])
+  assert.equal(links.size, 0)
+})
+
+test('括号题号可夹单个空格和一个分款字母，链接完整切回原项', () => {
+  const nums = [1, 5, 8, 9, 10, 11, 12, 21, 54, 102]
+  const defs = page(1, ...nums.map((n, i) => item('9.4.P' + n + ' 依次给棋格着色。', 40, 680 - 20 * i)))
+  const refs = page(2, item('𝑋栏记着（９．４．Ｐ１', 40, 680, 88), item('２），旁边是 (9.4.PlO) 和 (9.4.P5b)。', 134, 680),
+    item('顺次核对 (9.4.Pll)、(9.4.Pl)、(9.4.PI O) 与 (9.4.P2lf)。', 40, 650),
+    item('另有 (9.4.P54b) 和 (9.4.P1 O 2 k) 两种铺法。', 40, 620),
+    item('红格的位置见 9.4.P1 2 个蓝格另记。', 40, 590))
+  const { links } = read([refs, defs])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target.number]), [
+    ['（９．４．Ｐ１ ２）', 12], ['(9.4.PlO)', 10], ['(9.4.P5b)', 5], ['(9.4.Pll)', 11], ['(9.4.Pl)', 1],
+    ['(9.4.PI O)', 10], ['(9.4.P2lf)', 21], ['(9.4.P54b)', 54], ['(9.4.P1 O 2 k)', 102], ['9.4.P1', 1],
+  ].map(([s, n]) => [s, '9.4.P' + n]))
+  for (const { segments, label } of links.get(2)) {
+    assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join('').replace(/\s/g, ''), label.replace(/\s/g, ''))
+  }
+  const invalid = ['(9.4.PB)', '(9.4.PS)', '(9.4.pg)', '(9.4.P1  2)', '(9.4.P5ab)', '(9.4.P5m)',
+    '(9.4.P1020)', '(9.4.P5 ~ P8)', '见 9.4.PB', '见 9.4.PlO', '见 9.4.P5b']
+  assert.equal(read([defs, page(2, item(invalid.join('、'), 40, 650))]).links.size, 0)
+})
+
+test('节首和可疑跳号须过门槛，拆开的题号不抢短号或退回短号引用', () => {
+  const rows = ['6.3.P28 整理空盘。', '6.3.Pl 1 标出盘底。', '6.3.P1 写下盘数。', '6.3.P2 按颜色分组。',
+    '6.3.PB 把深盘放在左边。', '6.3.P8 数出白盘。', '6.3.P10 记录各盘的直径。', '6.3.P1 23 只盘子分两摞。',
+    '6.3.Pl 1 交换两个盘子。', '6.4.P2 3 只浅盘叠放。', '6.3.Pl 1 盘底朝上放置。', '6.3.PS 各取一个盘子。']
+  const { definitions, links } = read([page(1, ...rows.map((s, i) => item(s, 40, 680 - 20 * i)))])
+  assert.deepEqual(definitions.map(d => d.label), ['6.3.P1', '6.3.P2', '6.3.P8', '6.3.P10', '6.3.Pl 1', '6.4.P2'])
+  assert.equal(links.size, 0)
+})
+
+test('书末同号题头只回指别节的原题，折行提示不能抢在原题前建定义', () => {
+  const a = page(1, item('边框的宽度见问题', 40, 680), item('8.4.P2 以及后面的说明。', 40, 660),
+    item('问题', 40, 630), item('8.4.P2 给长边描线。', 40, 610), item('8.4.P4 量出短边。', 40, 580),
+    item('8.4.P2 这次换一把尺。', 40, 550), item('8.5.P1 剪下边角。', 40, 520))
+  const hints = page(8, item('８．４．Ｐ', 40, 680, 48), item('２ 先对齐两端。', 92, 680),
+    item('8.4.P3 从左边量起。', 40, 650), item('8.4.P4 尺子贴紧纸边。', 40, 620),
+    item('这个尺寸也可参照', 40, 590), item('8.4.P6 的画法。', 40, 570))
+  const b = page(4, item('8.4.P6 把纸边折出直角。', 40, 650))
+  const { definitions, links } = read([b, hints, a])
+  assert.deepEqual(definitions.map(d => [d.number, d.page, d.y]), [
+    ['8.4.P2', 1, 622], ['8.4.P4', 1, 592], ['8.5.P1', 1, 532], ['8.4.P6', 4, 662],
+  ])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [['8.4.P2', definitions[0]]])
+  assert.deepEqual(links.get(8).map(l => [l.label, l.target]), [
+    ['８．４．Ｐ ２', definitions[0]], ['8.4.P4', definitions[1]], ['8.4.P6', definitions[3]],
+  ])
+  const { segments, label } = links.get(8)[0]
+  assert.equal(segments.map(s => hints.items[s.item].str.slice(s.start, s.end)).join(''), label.replace(/ /g, ''))
+})
+
+test('双栏题头先走完左栏，折行提示只在本栏紧邻行生效', () => {
+  const p = page(1, item('5.3.P2 把彩旗排开。', 40, 680, 210), item('5.3.pg 找到最后一面旗。', 320, 680, 205),
+    item('5.3.P7 折起蓝色的旗。', 40, 650, 210), item('5.3.PIO 数出白旗。', 320, 650, 205),
+    item('两组旗子的颜色可以比较', 40, 620, 210), item('5.3.Pl l 交换最外侧的两面旗。', 320, 620, 205))
+  const { definitions } = read([p])
+  assert.deepEqual(definitions.map(d => [d.number, d.x]), [
+    ['5.3.P2', 40], ['5.3.P7', 40], ['5.3.P9', 320], ['5.3.P10', 320], ['5.3.P11', 320],
+  ])
+})
+
+test('P 题头与本节上一处定义最多相隔三页，别节起号不续算页距', () => {
+  const start = page(8, item('2.5.P2 量出木板的宽度。', 40, 650))
+  const body = page(11, item('2.5.P3 沿长边画一条线。', 40, 650))
+  for (const gap of [1, 3, 4, 100]) {
+    const next = page(body.page + gap, item('2.6.P1 取一块方木板。', 40, 650), item('2.5.P4 (a) 标出木板的中心。', 40, 620))
+    const { definitions, links } = read([next, body, start])
+    const expected = ['2.5.P2', '2.5.P3', '2.6.P1']
+    if (gap <= 3) expected.push('2.5.P4')
+    assert.deepEqual(definitions.map(d => d.number), expected)
+    assert.equal(links.size, 0)
+  }
+})
+
+test('末节重印的 P2 在本节最后一道题三页内跳过，从第四页起连回原题', () => {
+  const first = page(1, item('4.7.P1 画出三角形。', 40, 650), item('4.7.P2 标出三边的中点。', 40, 620))
+  const last = page(3, item('4.7.P3 连接相邻的中点。', 40, 650), item('4.7.P2 换一种颜色标记。', 40, 620))
+  const hint = n => page(n, item('4.7.P2 先把最长边对折。', 40, 650))
+  const { definitions, links } = read([first, last, hint(6), hint(7), hint(24)])
+  assert.deepEqual(definitions.map(d => d.number), ['4.7.P1', '4.7.P2', '4.7.P3'])
+  assert.deepEqual([...links.keys()], [7, 24])
+  for (const n of [7, 24]) assert.deepEqual(links.get(n), [
+    { label: '4.7.P2', segments: [{ item: 0, start: 0, end: 6 }], target: definitions[1] },
+  ])
+})

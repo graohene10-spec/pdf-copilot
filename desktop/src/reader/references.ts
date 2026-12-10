@@ -30,7 +30,16 @@ const digits = '(?:[IVXivx]+ *\\. *|' + appendixPrefix + ')?\\d+(?:' + sep + '\\
   "[A-Za-z]?(?: *['″‴]+)?(?![A-Za-z0-9_'″‴]| *[./·-][ .·-]*\\d)"
 const tag = '\\( *' + digits + ' *\\)'
 const spacedWords = words.filter(w => /^\p{Script=Han}{2}$/u.test(w) && kinds.get(w) !== 'equation').map(w => w[0] + ' ' + w[1]).join('|')
-const token = new RegExp('(?:(' + keyword + ')|^ *(' + spacedWords + ')) *(?=[(\\dA-Z])|\\((?= *[\\dA-Z])', 'ig')
+const problemSection = /\d+ *\. *\d+ *\. */.source
+const problemNumber = problemSection + /P *(?:[lIO]*\d[\dlIO]*|l+)(?=$|[\s(),.;:!?、。\]]|\p{Script=Han})(?! *[./·-] *[\w.])/u.source
+const problemEnd = /(?=$|[ (\t]|\p{Script=Han})(?! *[./·-] *[\w.])/u.source
+const problemHead = new RegExp('^( *)(' + problemSection + ')(?:P *([\\dlIOBS]{1,3})|pg)' + problemEnd, 'u')
+const problemSplit = new RegExp('^ +([\\dlIOBS])' + problemEnd, 'u')
+const problemCue = '问题|[见由按]|参照|参看|参考|根据|利用|比较|对照|\\b[Ss]ee|\\b[Cc]ompare'
+const problemCueEnd = new RegExp('(?:' + problemCue + ')$')
+const problemRef = new RegExp('\\( *(' + problemSection + 'P *[\\dlIO](?: ?[\\dlIO]){0,2})(?: *[a-k])? *\\)|(' + problemCue + ') *(' + problemNumber + ')', 'uy')
+const token = new RegExp('(?:(' + keyword + ')|^ *(' + spacedWords + ')) *(?=[(\\dA-Z])|\\((?= *[\\dA-Z])|' +
+  '(?:' + problemCue + ')(?= *\\d)', 'ig')
 const cleanNumber = new RegExp(tag + '|' + digits, 'y')
 const join = / *(?:and\b|to\b|和|与|及|或|至|到|、|[,，]|[–—~～]) */iy
 const glyphs = '[\\dlIOo]+', primes = "(?: *['″‴]+)?"
@@ -57,6 +66,7 @@ function fold(text: string) {
     .replace(/[′’‘ʹ]/g, "'").replace(/[‐‑−]/g, '-').replace(/[\u00a0\u3000]/g, ' ')
 }
 function numberOf(s: string) { return s.replace(/[() ]/g, '').replace(/[·-]/g, '.').replace(/″/g, "''").replace(/‴/g, "'''") }
+function problemNumberOf(s: string) { return s.replace(/ /g, '').replace(/[lI]/g, '1').replace(/O/g, '0') }
 
 function readNumber(text: string, start: number) {
   cleanNumber.lastIndex = damagedNumber.lastIndex = start
@@ -181,7 +191,8 @@ type Candidate = { kind: RefKind; number: string; label: string; segments: Segme
  * bare：习题小节里只印编号的题头（"2.17. Prove that…"），要到 finish 按小节和连号核实；落选时不当引用。
  */
 type Claim = { target: RefDefinition; cite: Candidate; styled?: boolean; heading: boolean; bare?: true | 'title' }
-type Entry = Candidate | Claim
+type ProblemHead = { section: string; wrapped: boolean; readings: { k: number; clean: boolean; claim: Claim }[] }
+type Entry = Candidate | Claim | ProblemHead
 /** exercises：这一行是习题小节的标题（"Exercises"、"习题"）。 */
 type Mark = { margin: string; heading: boolean; exercises: boolean; entries: Entry[]; weakOnly: boolean }
 
@@ -261,6 +272,18 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
   let match: RegExpExecArray | null
   while ((match = token.exec(text))) {
     const spaced = match[2], word = match[1] || spaced?.replace(' ', '')
+    if (!word) {
+      problemRef.lastIndex = match.index
+      const p = problemRef.exec(text)
+      if (p) {
+        const printed = p[1] || p[3], end = problemRef.lastIndex
+        const start = p[1] || p[2] === '问题' ? p.index : end - printed.length
+        entries.push({ kind: 'exercise', number: problemNumberOf(printed), label: line.text.slice(start, end),
+          segments: segmentsOf(line, start, end), qualified: false })
+        token.lastIndex = end
+        continue
+      }
+    }
     let kind: RefKind = word ? kinds.get(word.toLowerCase().replace(/\.$/, ''))! : 'equation'
     const found = readNumber(text, word ? token.lastIndex : match.index)
     if (!found) continue
@@ -376,7 +399,8 @@ function scanPage(page: PageText, { columns, h } = layout(page)) {
       // 行末的「式」常是「形式」这类词的尾字，只接带括号的式号，不接下一题的题号。
       const next = col.lines[i + 1]
       if (next && line.y - next.y < 1.85 * h && endsWithLabel.test(fold(line.text)) && /^ *[(\d]/.test(fold(next.text)) &&
-          !exercisesTitle.test(fold(line.text)) && !(/式 *$/.test(fold(line.text)) && /^ *\d/.test(fold(next.text)))) {
+          !exercisesTitle.test(fold(line.text)) && !(/式 *$/.test(fold(line.text)) && /^ *\d/.test(fold(next.text))) &&
+          !leadingProblem(next, fold(next.text), col, h)) {
         const offset = line.text.length + 1
         line = { ...line, text: line.text + ' ' + next.text, boxes: [...line.boxes, ...next.boxes],
           offsets: [...line.offsets, ...next.offsets.map(n => n + offset)], right: next.right }
@@ -387,9 +411,9 @@ function scanPage(page: PageText, { columns, h } = layout(page)) {
       let ocr = scannedHeading(line, folded, col, h, page)
       if (ocr && continuesLine(preceding)) ocr = undefined
       const entries = scanLine(line, col, h, page, preceding, ocr?.end)
-      const first = ocr?.claim || bareNumber(line, folded, col, h, page)
-      if (first && !(first.bare && bareFolio)) {
-        if (first.bare && bareTitle(visual, col, first.target.label)) first.bare = 'title'
+      const first = ocr?.claim || readProblemHead(line, folded, col, h, page, preceding) || bareNumber(line, folded, col, h, page)
+      if (first && !('bare' in first && bareFolio)) {
+        if ('bare' in first && bareTitle(visual, col, first.target.label)) first.bare = 'title'
         entries.unshift(first)
       }
       if (heading || exercises || first || entries.length) {
@@ -410,6 +434,32 @@ function bareTitle(line: Line, col: Column, label: string) {
   if (col.right - line.right < (col.right - col.left) * .15) return false
   const body = fold(line.text).trimStart().slice(label.length).replace(/^\./, '').trim()
   return /^[A-Z\p{Script=Han}]/u.test(body) && !/[.。?!:;,]$/.test(body) && !exerciseStart.test(body)
+}
+function leadingProblem(line: Line, folded: string, col: Column, h: number) {
+  const match = problemHead.exec(folded)
+  if (match && boxAt(line, match[1].length).x <= col.left + 2 * h) return match
+}
+function readProblemHead(line: Line, folded: string, col: Column, h: number, page: PageText, preceding: string): ProblemHead | undefined {
+  const match = leadingProblem(line, folded, col, h)
+  if (!match) return
+  const [, pad, prefix, digits] = match, section = prefix.replace(/ /g, ''), start = pad.length, end = match[0].length
+  const { b, x } = boxAt(line, start), readings: ProblemHead['readings'] = []
+  const add = (s: string, end: number, clean: boolean) => {
+    if (s.includes('S')) {
+      add(s.replace('S', '5'), end, false)
+      add(s.replace('S', '8'), end, false)
+      return
+    }
+    const n = problemNumberOf(s).replace(/B/g, '8'), number = section + 'P' + n, label = line.text.slice(start, end)
+    const cite: Candidate = { kind: 'exercise', number, label, segments: segmentsOf(line, start, end), qualified: false }
+    readings.push({ k: +n, clean, claim: { cite, heading: true,
+      target: { kind: 'exercise', number, label, page: page.page, x, y: b.y + b.h, column: col.span } } })
+  }
+  add(digits ?? '9', end, !!digits && /^\d+$/.test(digits))
+  const split = digits?.length === 1 && problemSplit.exec(folded.slice(end))
+  if (split) add(digits + split[1], end + split[0].length, false)
+  const prev = fold(preceding).trim()
+  return { section, readings, wrapped: prev !== '问题' && problemCueEnd.test(prev) }
 }
 // 行首、栏左沿的 "N.M."：只在习题小节里才算题头，由 finish 核实。
 function bareNumber(line: Line, folded: string, col: Column, h: number, page: PageText): Claim | undefined {
@@ -551,7 +601,8 @@ function weakResolver(definitions: RefDefinition[], counters: Map<string, Site[]
   const others = new Map<string, RefDefinition | null>(), chapters = new Map<string, Set<number>>()
   for (const target of definitions) {
     const { number, kind } = target, parts = number.split('.'), depth = parts.length
-    if (depth < 2) continue
+    // P 题号不能给普通数字的弱引用凑样本。
+    if (depth < 2 || number.includes('.P')) continue
     if (!groups.has(depth)) groups.set(depth, { equations: 0, others: 0, overlap: 0, '.': 0, '-': 0 })
     const group = groups.get(depth)!
     if (kind === 'equation') {
@@ -607,6 +658,7 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
       }
       const definitions: RefDefinition[] = [], sources: Source[] = [], claims: Placed<Claim>[] = [], links = new Map<number, RefLink[]>()
       const counters = new Map<string, Site[]>()
+      const problemLast = new Map<string, { k: number; page: number }>()
       let boundary = 0, scope = 0, nextScope = 0, order = 0
       const ordered = [...pages].sort(([a], [b]) => a - b), followed = followedBare(ordered, repeated)
       // 首题须靠近小节标题且有后继佐证；其后容 OCR 漏掉一两题。
@@ -639,9 +691,25 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
           if (heading && !uncertain) scope = ++nextScope
           if (heading) exercises = undefined
           if (title) exercises = page
-          for (const entry of entries) {
+          for (let entry of entries) {
             if ('weak' in entry && repeated.has('weak/' + margin)) continue
             if ('bare' in entry && !accept(entry)) continue
+            if ('readings' in entry) {
+              const { section, readings, wrapped } = entry, previous = problemLast.get(section)
+              const last = previous?.k ?? 0
+              const valid = wrapped || (previous && page - previous.page > 3) ? [] :
+                readings.filter(({ k, clean }) => k > last && (last > 0 && clean || k <= last + 3))
+              if (valid.length === 1) {
+                const [picked] = valid
+                // 节首没有前号作证，不能把拆开的 OCR 两位数截成一位来起号。
+                if (!last && !picked.clean && readings.length > 1 && picked === readings[0]) continue
+                entry = picked.claim
+                problemLast.set(section, { k: picked.k, page })
+              } else {
+                if (readings.length !== 1 || (previous && page - previous.page <= 3)) continue
+                entry = readings[0].claim.cite
+              }
+            }
             order++
             if ('segments' in entry) sources.push({ entry, page, scope, order })
             else claims.push({ entry, page, scope, order })
