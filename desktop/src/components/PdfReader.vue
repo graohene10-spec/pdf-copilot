@@ -809,7 +809,8 @@ async function toggleOutline() {
 function outlineKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.isComposing) return
   event.preventDefault(); event.stopPropagation()
-  void toggleOutline()
+  // 按住 Esc：收起以后（栏的离场动画里焦点还在它上面）自动重复的那几下不再把它又打开。
+  if (!event.repeat) void toggleOutline()
 }
 /** 把目录里的一项滚到面板正中（一下到位）。面板弹出时带着缩放，量出来的距离按比例还原成滚动像素。 */
 function centerInPanel(panel: HTMLElement, item: HTMLElement) {
