@@ -529,3 +529,92 @@ test('合并式号与清晰式号重号时保留清晰目标，落选处没有�
   assert.deepEqual(definitions.map(d => [d.number, d.page]), [['4.2.8', 2]])
   assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.target]), [[1, definitions[0]]])
 })
+
+test('栏首书眉和栏末页脚上的独立页码，包括破损页码，不能起号、续号或为首题作证', () => {
+  const intro = page(1, item('Exercises', 40, 640), item('1. Count the tiles.', 40, 610), item('2. Colour one tile.', 40, 580))
+  const top = [item('6.7. Ribbon patterns', 40, 760), item('] 8', 530, 760)]
+  const bottom = [item('6.10. Woven borders', 40, 48), item('86', 530, 48)]
+  const body = page(2, ...top, item('6.8. Prove that each row has a blue tile.', 40, 630),
+    item('6.9. Show that two tiles share an edge.', 40, 600), ...bottom)
+  const refs = page(3, item('87', 40, 760), item('Ribbon patterns', 360, 760),
+    item('Compare Exercises 6.7, 6.8, 6.9 and 6.10.', 40, 640))
+  const { definitions, links } = read([refs, body, intro])
+  assert.deepEqual(definitions.map(d => d.label), ['6.8', '6.9'])
+  assert.deepEqual(links.get(3).map(l => l.target), definitions)
+  assert.deepEqual(read([intro, page(2, item('6.9. Striped panels', 40, 630), ...bottom)]).definitions, [])
+  assert.deepEqual(read([page(1, item('Exercises', 40, 650), item('6.6. Paper braids', 40, 620)),
+    page(2, item('6.7. Ribbon patterns ] 8', 40, 760)), page(3, ...top)]).definitions, [])
+})
+
+test('首题和后继各可跨一页，确认后仍可隔页续号；正文里的行末数字不拦题头', () => {
+  const { definitions } = read([page(1, item('Exercises', 40, 150)),
+    page(2, item('2.17. Prove that the number of seats is', 40, 540), item('24', 530, 540)),
+    page(3, item('2.20. Show that the rows can be paired.', 40, 625)),
+    page(6, item('2.21. Count the seats along the aisle.', 40, 610))])
+  assert.deepEqual(definitions.map(d => [d.label, d.page]), [['2.17', 2], ['2.20', 3], ['2.21', 6]])
+})
+
+test('孤立的小节标题不能起号，后继须在时限内、同章同节且位于栏首', () => {
+  const intro = page(1, item('Exercises', 40, 650)), title = item('8.4. Folded paper grids', 40, 620)
+  const first = page(2, title), next = item('8.5. List the creases.', 40, 580)
+  for (const pages of [
+    [first], [page(3, title, next)], [first, page(4, next)],
+    [first, page(3, item('9.5. Number the corners.', 40, 600), item('8.8. Mark the centre.', 40, 580))],
+    [first, page(3, item('Compare the two grids.', 40, 610), item('8.5. List the corners.', 160, 580))],
+    [first, page(3, item('Chapter 9', 40, 610), next)], [first, page(3, item('Exercises', 40, 610), next)],
+  ]) assert.deepEqual(read([intro, ...pages]).definitions, [])
+})
+
+test('连号的小节标题不能起号，也不能为前面的孤题作证', () => {
+  const intro = page(1, item('Exercises', 40, 640), item('7.1. Find the missing tile.', 40, 610))
+  const titles = page(2, item('7.2. Showing the corners', 40, 650), item('7.3. Paper models. Overview', 40, 590),
+    item('7.4. 折纸的边角（方形）', 40, 530), item('Each sheet has the same size.', 40, 500, 500),
+    item('We mark both sides of the paper.', 40, 470, 500))
+  assert.deepEqual(read([titles, intro]).definitions, [])
+})
+
+test('已起号的习题按栏宽的百分之十五区分短标题，保留题目起手词、分款和句读', () => {
+  const p = page(1, item('Exercises', 40, 680), item('5.1. Prove that the last two paths meet at the', 40, 655, 500),
+    item('same gate before noon.', 40, 635), item('5.2. SHOW that', 40, 610), item('a + b = s', 245, 590),
+    item('5.3. Compute the fare.', 40, 565), item('5.4. (i) If both gates close', 40, 540),
+    item('5.5. Paths beside the canal', 40, 515, 425), item('5.6. Two paths meet beside the', 40, 490, 426),
+    item('west gate in the evening.', 40, 470, 500), item('5.7. 求两地间的路程', 40, 445),
+    item('5.8. Both gates are open?', 40, 420), item('5.9. walk along the canal', 40, 395))
+  assert.deepEqual(read([p]).definitions.map(d => d.number), ['5.1', '5.2', '5.3', '5.4', '5.6', '5.7', '5.8', '5.9'])
+})
+
+test('行首编号或分款之后多出的右括号属于引用，成对的标题括号和分款仍属定义', () => {
+  const defs = page(1, item('Exercise 4.6. Count the parcels.', 40, 680), item('Exercise 6.8. Sort the tickets.', 40, 650),
+    item('Lemma 5.7B. Each parcel has a stamp.', 40, 620), item('Theorem 2.4 (Ticket colours). Each roll is blue.', 40, 590),
+    item('Lemma 8.2. (a) Suppose the shelf is empty.', 40, 560), item('Definition 3.5 (continued).', 40, 530),
+    item('定理 3.9（余量）设箱内有两枚筹码。', 40, 500))
+  const refs = page(2, item('The second count agrees [compare', 40, 680), item('Exercise', 40, 660), item(' 4.6.]', 88, 660),
+    item('The ticket colours agree (compare', 40, 630), item('Exercise 6.8.)', 40, 610),
+    item('The same stamp appears twice (compare', 40, 580), item('Lemma ５.７B(c)). Count the blue marks.', 40, 560),
+    item('Lemma 5.7B(ii)]', 40, 530))
+  const { definitions, links } = read([defs, refs])
+  assert.deepEqual(definitions.map(d => [d.label, d.page]), ['Exercise 4.6', 'Exercise 6.8', 'Lemma 5.7B',
+    'Theorem 2.4', 'Lemma 8.2', 'Definition 3.5', '定理 3.9'].map(label => [label, 1]))
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [
+    ['Exercise 4.6', definitions[0]], ['Exercise 6.8', definitions[1]], ['Lemma ５.７B', definitions[2]], ['Lemma 5.7B', definitions[2]],
+  ])
+  for (const { label, segments } of links.get(2)) {
+    assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join(''), label)
+  }
+})
+
+test('上一行以整词 cf、to、via 收尾时接成引用，普通句号、into 和 onto 后仍可起定义', () => {
+  const def = page(1, item('Theorem 6.3. Each bin holds a pair.', 40, 650), item('Exercise 8. Label the bins.', 40, 620))
+  const ref = page(2, item('For the number of bins turn to', 40, 680), item('Theorem 6.3. A second count agrees.', 40, 660),
+    item('We get the same count via', 40, 630), item('Theorem 6.3. Both lists agree.', 40, 610),
+    item('There is another count, cf.', 40, 580), item('Exercise 8. (Mark both ends.)', 40, 560),
+    item('The marks occur in pairs (cf', 40, 530), item('Exercise 8.', 40, 510),
+    item('The bins have matching lids [Cf.', 40, 480), item('Exercise 8.', 40, 460))
+  const fresh = page(3, item('The labels are dry.', 40, 680), item('Theorem 6.4. Let each bin be red.', 40, 660),
+    item('The next entry ends with into', 40, 630), item('Theorem 6.5. Let each lid be blue.', 40, 610),
+    item('The last entry ends with onto', 40, 580), item('Theorem 6.6. Let each tag be green.', 40, 560),
+    item('The route is marked via', 40, 520, 250), item('图 2-1 箱盖上的标记', 302, 520, 238))
+  const { definitions, links } = read([def, ref, fresh])
+  assert.deepEqual(definitions.map(d => [d.number, d.page]), [['6.3', 1], ['8', 1], ['6.4', 3], ['6.5', 3], ['6.6', 3], ['2.1', 3]])
+  assert.deepEqual(links.get(2).map(l => l.target), [definitions[0], definitions[0], definitions[1], definitions[1], definitions[1]])
+})

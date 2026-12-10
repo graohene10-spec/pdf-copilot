@@ -199,6 +199,7 @@ function isHeading(text: string) {
 const cites = /^(?:implies|states|shows|gives|says|applies|yields|asserts|ensures|follows|provides|can be|is\b|was\b|and\b|of\b|in\b|的|知|可知|给出|表明|说明|指出|保证|告诉|可得|可用|示出|表示|所示|和|与|中|所|证明用图)/i
 // 上一行以 see、by、in 这类词收尾，句子接到了下一行。
 const carriesOn = /(?:[见由按用]|根据|参照|see|from|using|apply|\b(?:by|in|of|and|or|with|as))\s*$/i
+const continuesLine = (preceding: string) => carriesOn.test(preceding) || /\b(?:cf\.?|to|via)\s*$/i.test(preceding)
 const eqCue = /(?:由|从|按|据|见|用|将|把|代入|结合|比较|根据|利用|式|同|得|与|及|和|\b(?:cf\.|see|from|using|into|by|in|compare))\s*$/i
 
 // 右端单列的标签可与公式分属不同文本项，正文中的普通括号没有这个间距。
@@ -282,13 +283,15 @@ function scanLine(line: Line, col: Column, h: number, page: PageText, preceding:
       if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail) && (!next || found.repaired || next.repaired)) continue
     } else if (atStart && !next) {
       const subpart = (caption || kind === 'exercise') && /^\([a-z\d]\)/i.test(tail)
-      const continuation = !before.trim() && carriesOn.test(preceding)
+      const continuation = !before.trim() && continuesLine(preceding)
       // 编号后紧跟中文句号、逗号：句子在这里收住，是折到行首的引用。看原文，西文的 . , 不算。
       const clause = /^[。，]/.test(line.text.slice(end).trimStart())
       // 西文标签后紧跟 , ; ) 或小写词：句子还在往下走（Theorem 10.21, there are…）。
       const wrapped = /^[a-z]/i.test(word) && /^[,;)]|^[a-z]/.test(tail)
+      // 标签从行首起，编号和分款各自配平，多出的右括号只能接上文。
+      const extraClose = !before.trim() && leftStart && /^ *(?:\. *(?:\((?:[a-z]|[ivx]+)\) *)?|\((?:[a-z]|[ivx]+)\) *(?:\. *)?)?[)\]]/i.test(after)
       const predicate = !styled && /^(?:可以(?:从|由|用来)|常常(?:以|被|用于)|确保存在|展现了)/.test(tail)
-      if (!subpart && !continuation && !clause && !wrapped && !predicate && !cites.test(tail)) {
+      if (!subpart && !continuation && !clause && !wrapped && !extraClose && !predicate && !cites.test(tail)) {
         // 图注可位于插图下方，通常比正文窄；句中的分图 (a) 不算标题。
         const centered = figure && !before.trim() && !leftStart && Math.abs(x - col.left - (col.right - line.right)) <= h
         const captionStart = caption && (beside || centered || b.h < h * .93 || (!leftStart && b.right - x < (col.right - col.left) * .65))
@@ -323,11 +326,13 @@ function scanPage(page: PageText, { columns, h } = layout(page)) {
   const marks: Mark[] = []
   for (const col of columns) {
     for (let i = 0; i < col.lines.length; i++) {
-      let line = col.lines[i]
-      const previous = col.lines[i - 1]
+      const visual = col.lines[i], previous = col.lines[i - 1]
+      let line = visual
       const preceding = previous && previous.y - line.y < 2 * h ? previous.text : ''
       const margin = marginKey(line, page.view, h, i === 0 || i === col.lines.length - 1)
       if (margin === 'folio') continue
+      // 页码被 OCR 认坏时，同一个书眉的跨页指纹也会不同。
+      const bareFolio = margin && /\t *(?:\] *)?\d{1,4} *$/.test(fold(line.text))
       // 只跨接行末关键词与次行开头编号，两行必须在同栏且紧邻；习题小节标题和下面第一题不接。
       // 行末的「式」常是「形式」这类词的尾字，只接带括号的式号，不接下一题的题号。
       const next = col.lines[i + 1]
@@ -341,17 +346,26 @@ function scanPage(page: PageText, { columns, h } = layout(page)) {
       const folded = fold(line.text)
       const heading = isHeading(folded), exercises = exercisesTitle.test(folded)
       let ocr = scannedHeading(line, folded, col, h, page)
-      if (ocr && carriesOn.test(preceding)) ocr = undefined
+      if (ocr && continuesLine(preceding)) ocr = undefined
       const entries = scanLine(line, col, h, page, preceding, ocr?.end)
       const first = ocr?.claim || bareNumber(line, folded, col, h, page)
-      if (first) entries.unshift(first)
-      if (heading || exercises || entries.length) marks.push({ margin, heading, exercises, entries })
+      if (first && !(first.bare && (bareFolio || bareTitle(visual, col, first.target.label)))) entries.unshift(first)
+      if (heading || exercises || first || entries.length) marks.push({ margin, heading, exercises, entries })
     }
   }
   return marks
 }
 
 const exercisesTitle = /^\s*(?:exercises|习\s*题|练\s*习)\s*[:：]?\s*$/i
+const exerciseStart = new RegExp('^(?:(?:Show|Prove|Let|Find|Compute|Verify|Give|Determine|Suppose|If|Use|Using|Construct|Deduce|Describe|' +
+  'Exhibit|Check|Calculate|Derive|Define|Consider|Assume|State|Is|Are|Does|Do|Can|What|Which|How|Why|When|For|In|Under|With|Generalize|' +
+  'Extend|Classify|Complete|Write|Express|Establish|Conclude|Explain|Formulate|Obtain|Evaluate|Solve|Draw|Sketch|List|True)\\b|' +
+  '证明|求|设|试|若|如果|计算|验证|说明|给出|讨论|判断|举例|利用|对|在|当|已知|假设|问|是否|推导|写出|画出|指出|确定|构造|找出|导出|检验|解|用|令)', 'i')
+function bareTitle(line: Line, col: Column, label: string) {
+  if (col.right - line.right < (col.right - col.left) * .15) return false
+  const body = fold(line.text).trimStart().slice(label.length).replace(/^\./, '').trim()
+  return /^[A-Z\p{Script=Han}]/u.test(body) && !/[.。?!:;,]$/.test(body) && !exerciseStart.test(body)
+}
 // 行首、栏左沿的 "N.M."：只在习题小节里才算题头，由 finish 核实。
 function bareNumber(line: Line, folded: string, col: Column, h: number, page: PageText): Claim | undefined {
   const match = /^( *)(\d+ *\. *\d+)\.?(?=\s|[\u3400-\u9fff])/.exec(folded)
@@ -365,6 +379,26 @@ function bareNumber(line: Line, folded: string, col: Column, h: number, page: Pa
     cite: { kind: 'exercise', number, label, segments: segmentsOf(line, start, end), qualified: false },
     styled: isStyled(line, b, end, page), heading: true, bare: true,
   }
+}
+
+// 倒序记最近的后继页，孤立的小节标题不能为习题起号。
+function followedBare(pages: [number, Mark[]][], repeated: Set<string>) {
+  const followed = new Set<Claim>(), next = new Map<string, number>()
+  for (let p = pages.length - 1; p >= 0; p--) {
+    const [page, marks] = pages[p]
+    for (let i = marks.length - 1; i >= 0; i--) {
+      const { margin, heading, exercises, entries } = marks[i]
+      if (repeated.has(margin)) continue
+      const first = entries[0]
+      if (first && 'bare' in first) {
+        const [head, n] = first.target.number.split('.')
+        if ([1, 2, 3].some(d => (next.get(head + '.' + (+n + d)) ?? Infinity) <= page + 1)) followed.add(first)
+        next.set(head + '.' + +n, page)
+      }
+      if (heading || exercises) next.clear()
+    }
+  }
+  return followed
 }
 
 const headingWords: [string, RefKind][] = [['theorem', 'theorem'], ['lemma', 'lemma'], ['corollary', 'corollary'], ['proposition', 'proposition'],
@@ -487,17 +521,19 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
       const definitions: RefDefinition[] = [], sources: Source[] = [], claims: Placed<Claim>[] = [], links = new Map<number, RefLink[]>()
       const counters = new Map<string, Site[]>()
       let boundary = 0, scope = 0, nextScope = 0, order = 0
-      // 只印编号的题头：习题小节标题之后，首个编号直接收下，往后编号须同章且比上一题大 1–3（容 OCR 漏掉一两题）。
-      // 章节标题结束小节；小节外和不连号的都不算。
-      let exercises: { head: string; n: number } | null | undefined
-      const accept = (number: string) => {
+      const ordered = [...pages].sort(([a], [b]) => a - b), followed = followedBare(ordered, repeated)
+      // 首题须靠近小节标题且有后继佐证；其后容 OCR 漏掉一两题。
+      let exercises: { head: string; n: number } | number | undefined
+      const accept = (entry: Claim) => {
         if (exercises === undefined) return false
-        const [head, n] = number.split('.')
-        if (exercises && (head !== exercises.head || +n <= exercises.n || +n > exercises.n + 3)) return false
+        const [head, n] = entry.target.number.split('.')
+        if (typeof exercises === 'number') {
+          if (entry.target.page > exercises + 1 || !followed.has(entry)) return false
+        } else if (head !== exercises.head || +n <= exercises.n || +n > exercises.n + 3) return false
         exercises = { head, n: +n }
         return true
       }
-      for (const [page, marks] of [...pages].sort(([a], [b]) => a - b)) {
+      for (const [page, marks] of ordered) {
         // 目录只定位到页。正文有标题时按行分界，同页多节无法定位时放弃局部匹配。
         let uncertain = false
         while (boundary < boundaries.length && boundaries[boundary] <= page) {
@@ -515,9 +551,9 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
           if (repeated.has(margin)) continue
           if (heading && !uncertain) scope = ++nextScope
           if (heading) exercises = undefined
-          if (title) exercises = null
+          if (title) exercises = page
           for (const entry of entries) {
-            if ('bare' in entry && !accept(entry.target.number)) continue
+            if ('bare' in entry && !accept(entry)) continue
             order++
             if ('segments' in entry) sources.push({ entry, page, scope, order })
             else claims.push({ entry, page, scope, order })
