@@ -307,6 +307,28 @@ try {
     report.numbers.two = { afterScroll: (({ first, second }) => ({ first, second }))(await both('滚动')) }
     check('同时钉两张：都在滚动层里，第二张锚在第 2 页；滚动后各在各的位置', report.numbers.two)
 
+    // ---- 各记各的：第二张改成停在屏幕上，第一张照旧跟着书页走；滚动时一张不动、一张跟着 ----
+    const nameB = two.peeks[1].title
+    assert.notEqual(nameB, two.peeks[0].title)
+    const pick = state => ({ a: state.peeks.find(item => item.title !== nameB), b: state.peeks.find(item => item.title === nameB) })
+    // 用键盘按：换了层以后焦点还在这个按钮上（再按一次就能切回来）。
+    await page.locator('.page-peek').filter({ has: page.locator('.peek-title', { hasText: nameB }) }).locator('.peek-follow').evaluate(button => button.focus({ preventScroll: true }))
+    await page.keyboard.press('Enter'); await wait(300)
+    const focusKept = () => page.evaluate(name => !!document.activeElement?.classList.contains('peek-follow') && document.activeElement.closest('.page-peek').querySelector('.peek-title').textContent.trim() === name, nameB)
+    assert.ok(await focusKept(), '用键盘切到屏幕上以后，焦点应该还在切换按钮上')
+    const mixed = pick(await pdfState())
+    assert.ok(mixed.a.inLayer && mixed.a.follow === '跟着书页走' && !mixed.b.inLayer && mixed.b.position === 'fixed' && mixed.b.follow === '停在屏幕上', JSON.stringify([mixed.a.parent, mixed.a.follow, mixed.b.parent, mixed.b.follow]))
+    const mixedScrolled = pick(await pdfState(90))
+    near(mixedScrolled.b.top - mixed.b.top, 0, .5, '停在屏幕上的那张滚动时不该动')
+    near(mixedScrolled.a.top - mixed.a.top, -90, 1, '跟着书页走的那张滚动时跟着')
+    await pdfState(-90)
+    await page.keyboard.press('Enter'); await wait(300)
+    assert.ok(await focusKept(), '用键盘切回书页以后，焦点应该还在切换按钮上')
+    const mixedBack = await both('一张停在屏幕上再改回来')
+    assert.ok(mixedBack.state.peeks.every(item => item.inLayer && item.follow === '跟着书页走'))
+    report.numbers.mixed = { onScreenMoved: round(mixedScrolled.b.top - mixed.b.top), onPageMoved: round(mixedScrolled.a.top - mixed.a.top), back: { first: mixedBack.first, second: mixedBack.second }, focusKept: true }
+    check('各记各的：一张改成停在屏幕上、另一张照旧跟着书页走，滚动时一张不动一张跟着；用键盘切换后焦点还在按钮上；改回来后两张都在原处', report.numbers.mixed)
+
     // ---- 放映：藏起来，而且不留在滚动层里（藏着也会撑大滚动范围）；退出后回到原处 ----
     await page.locator('.page-peek .peek-scroll').first().evaluate(element => { element.scrollTop = 55 })
     await wait(200)
@@ -366,6 +388,23 @@ try {
     const withPanes = await settleLayout('适合宽度下再打开助手栏')
     near(withPanes.state.peeks[0].width, 420 * withPanes.state.slots[1].width / home.slots[1].width, 1.5, '适合宽度下页变窄后小窗的宽度')
     await shot('pdf-目录和助手都开着')
+    // 拖动助手栏的宽度：拖的时候整摞页跟着手实时缩放、松手才真正重排，小窗也要跟着。拖的途中只记录差多少，松手后要 ≤1px。
+    const grip = await page.locator('.panel-resizer').first().boundingBox(), gx = grip.x + grip.width / 2, gy = grip.y + grip.height / 2
+    const heldOff = async () => { await wait(120); const now = await pdfState(); return round(Math.max(offBy(now.peeks[0], now.slots[1], rel3), offBy(now.peeks[1], now.slots[2], relB))) }
+    const whileDragging = []
+    await page.mouse.move(gx, gy); await page.mouse.down()
+    for (let step = 1; step <= 20; step++) { await page.mouse.move(gx - step * 4, gy); whileDragging.push(await heldOff()) }
+    await page.mouse.up()
+    const widened = await settleLayout('拖宽助手栏后松手')
+    assert.ok(widened.state.slots[1].width < withPanes.state.slots[1].width - 20, '拖动应该让书页变窄了')
+    // 拖出去又拖回原来的宽度再松手：书页的大小前后没变，小窗也得回到原处。
+    await page.mouse.move(gx - 80, gy); await page.mouse.down()
+    for (let step = 1; step <= 10; step++) await page.mouse.move(gx - 80 - step * 5, gy)
+    for (let step = 9; step >= 0; step--) await page.mouse.move(gx - 80 - step * 5, gy)
+    await wait(200); await page.mouse.up()
+    await settleLayout('拖出去又拖回原宽度后松手')
+    await page.locator('.panel-resizer').first().dblclick(); await settleLayout('双击恢复助手栏宽度')
+    report.numbers.dragPanel = { whileDragging: Math.max(...whileDragging) }
     await page.getByRole('button', { name: '切换侧栏', exact: true }).click(); await settleLayout('收起侧栏')
     await page.getByRole('button', { name: '切换侧栏', exact: true }).click(); await settleLayout('展开侧栏')
     await page.getByRole('button', { name: '阅读助手', exact: true }).first().click(); await settleLayout('关掉助手栏')
@@ -384,7 +423,7 @@ try {
     report.numbers.sharp.shrunk = shrunk.map(peek => peek.map(canvas => canvas.width))
     check('放大后停一会儿，小窗里的书页按放大后的大小重画（像素跟着变多、有字）；缩回去后回到原来的像素', report.numbers.sharp)
     report.numbers.layout = layout
-    check('目录栏、助手栏、侧栏开合，窗口缩放，适合宽度，双页 / 单页：每一步之后两张小窗离该在的位置都 ≤1px', layout)
+    check('目录栏、助手栏、侧栏开合，拖动助手栏的宽度，窗口缩放，适合宽度，双页 / 单页：每一步之后两张小窗离该在的位置都 ≤1px', { ...layout, '（只记录）拖动途中最多差': report.numbers.dragPanel.whileDragging })
     while (await page.locator('.page-peek.pinned').count()) await page.locator('.page-peek.pinned .peek-button').last().click()
 
     // ---- 同一本书左右各开一份：各管各的小窗，各进各的滚动层 ----
