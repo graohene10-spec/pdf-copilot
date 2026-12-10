@@ -573,14 +573,14 @@ test('连号的小节标题不能起号，也不能为前面的孤题作证', ()
   assert.deepEqual(read([titles, intro]).definitions, [])
 })
 
-test('已起号的习题按栏宽的百分之十五区分短标题，保留题目起手词、分款和句读', () => {
+test('已起号的连号里标题样的短行照旧收下，题目起手词、分款和句读不受影响', () => {
   const p = page(1, item('Exercises', 40, 680), item('5.1. Prove that the last two paths meet at the', 40, 655, 500),
     item('same gate before noon.', 40, 635), item('5.2. SHOW that', 40, 610), item('a + b = s', 245, 590),
     item('5.3. Compute the fare.', 40, 565), item('5.4. (i) If both gates close', 40, 540),
     item('5.5. Paths beside the canal', 40, 515, 425), item('5.6. Two paths meet beside the', 40, 490, 426),
     item('west gate in the evening.', 40, 470, 500), item('5.7. 求两地间的路程', 40, 445),
     item('5.8. Both gates are open?', 40, 420), item('5.9. walk along the canal', 40, 395))
-  assert.deepEqual(read([p]).definitions.map(d => d.number), ['5.1', '5.2', '5.3', '5.4', '5.6', '5.7', '5.8', '5.9'])
+  assert.deepEqual(read([p]).definitions.map(d => d.number), ['5.1', '5.2', '5.3', '5.4', '5.5', '5.6', '5.7', '5.8', '5.9'])
 })
 
 test('行首编号或分款之后多出的右括号属于引用，成对的标题括号和分款仍属定义', () => {
@@ -690,4 +690,32 @@ test('附录编号的首个分隔符两侧须紧贴，后续分隔符仍可带�
   const { definitions, links } = read([defs, refs])
   assert.deepEqual(definitions.map(d => [d.label, d.number]), [['定理 G-4-5', 'G.4.5'], ['Theorem A.3', 'A.3'], ['(A.1)', 'A.1']])
   assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [['定理 G-4- 5', definitions[0]], ['Theorem A.3', definitions[1]], ['(A.1)', definitions[2]]])
+})
+
+test('同页连号中，公式前的标题样短行仍是可引用的题头', () => {
+  const p = page(1, item('Exercises', 40, 680), item('11.9. Show that two trays hold the same number of beads.', 40, 650, 480),
+    item('11.10. The total weight is given by', 40, 620), item('w = 3r + b.', 247, 595),
+    item('11.11. Find the weight when each tray holds six blue beads.', 40, 565, 480))
+  const refs = page(2, item('Compare Exercise １１.', 40, 640, 120), item('１０ with your estimate.', 160, 640))
+  const { definitions, links } = read([p, refs])
+  assert.deepEqual(definitions.map(d => d.label), ['11.9', '11.10', '11.11'])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target]), [['Exercise １１.１０', definitions[1]]])
+  const [{ label, segments }] = links.get(2)
+  assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join(''), label)
+})
+
+test('习题小节里的三个标题样短行不能互相佐证起号', () => {
+  const p = page(1, item('Each card carries a letter on the front.', 40, 720, 480),
+    item('The back of each card has a coloured dot.', 40, 695, 480), item('Exercises', 40, 670),
+    item('2.1. Paper cards', 40, 640), item('2.2. Letters and colours', 40, 610), item('2.3. Sorting trays', 40, 580))
+  assert.deepEqual(read([p]).definitions, [])
+  assert.deepEqual(read([p, page(2, item('2.4. List the red cards.', 40, 650))]).definitions, [])
+})
+
+test('已起号的习题不能接到隔页另一章的小节标题', () => {
+  const p = page(1, item('Exercises', 40, 660), item('2.17. Prove that every shelf has a spare slot.', 40, 630),
+    item('2.18. Show that the last box fits.', 40, 600))
+  const titles = page(3, item('3.1. Wooden shelves', 40, 650), item('3.19. Taller boxes', 40, 620),
+    item('Each shelf now holds two boxes.', 40, 590, 480), item('All boxes have the same height.', 40, 560, 480))
+  assert.deepEqual(read([p, titles]).definitions.map(d => d.number), ['2.17', '2.18'])
 })

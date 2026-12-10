@@ -180,7 +180,7 @@ type Candidate = { kind: RefKind; number: string; label: string; segments: Segme
  * 认作定义的一处。styled：标签字体有别于其后正文（无从比较时为 undefined）；heading：编号后紧跟（、设、：这类标题式写法。落选时按 cite 当引用。
  * bare：习题小节里只印编号的题头（"2.17. Prove that…"），要到 finish 按小节和连号核实；落选时不当引用。
  */
-type Claim = { target: RefDefinition; cite: Candidate; styled?: boolean; heading: boolean; bare?: boolean }
+type Claim = { target: RefDefinition; cite: Candidate; styled?: boolean; heading: boolean; bare?: true | 'title' }
 type Entry = Candidate | Claim
 /** exercises：这一行是习题小节的标题（"Exercises"、"习题"）。 */
 type Mark = { margin: string; heading: boolean; exercises: boolean; entries: Entry[] }
@@ -365,7 +365,10 @@ function scanPage(page: PageText, { columns, h } = layout(page)) {
       if (ocr && continuesLine(preceding)) ocr = undefined
       const entries = scanLine(line, col, h, page, preceding, ocr?.end)
       const first = ocr?.claim || bareNumber(line, folded, col, h, page)
-      if (first && !(first.bare && (bareFolio || bareTitle(visual, col, first.target.label)))) entries.unshift(first)
+      if (first && !(first.bare && bareFolio)) {
+        if (first.bare && bareTitle(visual, col, first.target.label)) first.bare = 'title'
+        entries.unshift(first)
+      }
       if (heading || exercises || first || entries.length) marks.push({ margin, heading, exercises, entries })
     }
   }
@@ -406,7 +409,8 @@ function followedBare(pages: [number, Mark[]][], repeated: Set<string>) {
       const { margin, heading, exercises, entries } = marks[i]
       if (repeated.has(margin)) continue
       const first = entries[0]
-      if (first && 'bare' in first) {
+      // 标题样的行只可续号，首题和为它作证的后继都须排除。
+      if (first && 'bare' in first && first.bare === true) {
         const [head, n] = first.target.number.split('.')
         if ([1, 2, 3].some(d => (next.get(head + '.' + (+n + d)) ?? Infinity) <= page + 1)) followed.add(first)
         next.set(head + '.' + +n, page)
