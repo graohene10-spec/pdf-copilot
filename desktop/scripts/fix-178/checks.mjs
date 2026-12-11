@@ -1,0 +1,75 @@
+// fix-178：整理检查脚本时查出来的 5 个应用毛病，每条一个针对性的检查（改前不过、改后过）。浏览器预览 + 本机假模型，页面只放行本机请求。
+//   node scripts/fix-178/checks.mjs <outDir> <section…> [port=1647 model=1648 combos=warm:light:1400x980,…]
+//   section：tabsend（标签条按 End 焦点落错）midclose（中键关标签）topbar（最小窗口下助手顶栏）outline（收起目录后比例回来）mixed（页宽不一的 PDF 适应宽度）
+import { join } from 'node:path'
+import { startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output } from '../opt-174/lib.mjs'
+import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
+
+const args = process.argv.slice(2), named = Object.fromEntries(args.filter(a => a.includes('=')).map(a => a.split('=')))
+const [outArg, ...sections] = args.filter(a => !a.includes('='))
+const { out, check, save, failed } = output(outArg || 'artifacts/fix-178')
+const combos = (named.combos || 'warm:light:1400x980').split(',').map(text => { const [style, theme, size, dpr] = text.split(':'); const [width, height] = size.split('x').map(Number); return { style, theme, width, height, scale: Number(dpr || 1) } })
+const tone = theme => theme === 'light' ? '浅色' : '深色'
+const { server, origin } = await startVite(Number(named.port || 1647))
+const model = await startModel(Number(named.model || 1648))
+const browser = await launch(GPU_ARGS)
+const tag = c => `${c.style}-${tone(c.theme)}-${c.width}x${c.height}${c.scale !== 1 ? `@${c.scale}x` : ''}`
+
+const card = (page, name) => page.locator('.document-card', { has: page.locator(`h3[data-tip="${name}"]`) }).first()
+/** 文档库里多选几份、「打开」：第一份打开，其余放进标签页。 */
+async function openMany(page, names) {
+  await toLibrary(page)
+  for (const [i, name] of names.entries()) await card(page, name).click(i ? { modifiers: ['Control'] } : { modifiers: ['Control'] })
+  await page.locator('button[data-tip="打开第一份，其余放入标签页"]').click()
+  await page.locator('.file-tab').nth(names.length - 1).waitFor(); await sleep(1500)
+}
+const OWNER_DOCS = ['数学物理方法.pdf', '经典力学习题选.pdf', '大学物理实验.pdf', '群与同态.pdf', '西罗定理.pdf', '李代数入门笔记.md', '线性表与链表.pdf', '树与二叉树.pdf', '栈、队列与递归.pdf', '查找与排序笔记.md']
+
+const RUN = {
+  async tabsend(page, c) {
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'list' })
+    await openMany(page, OWNER_DOCS)
+    // 每轮：关掉一个不是当前的标签，趁它还在退场动画里，在当前标签上按一个键；等切换落定后看焦点是不是在选中的那个上
+    const results = []
+    for (const key of ['End', 'Home', 'ArrowLeft', 'ArrowRight', 'End']) {
+      const r = await page.evaluate(async key => {
+        const strip = document.querySelector('.tab-strip'), live = () => [...strip.querySelectorAll('.file-tab:not([inert])')]
+        const victim = live().find(t => !t.classList.contains('selected') && t !== live().at(-1)); victim.querySelector('.close-tab').click()
+        await new Promise(r => requestAnimationFrame(() => r()))
+        const retiring = strip.querySelectorAll('.file-tab[inert]').length
+        const active = strip.querySelector('.file-tab.selected [role="tab"]'); active.focus()
+        active.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+        await new Promise(r => setTimeout(r, 1200))
+        const focused = document.activeElement, selected = strip.querySelector('.file-tab:not([inert]) [role="tab"][aria-selected="true"]')
+        const box = selected?.getBoundingClientRect(), view = strip.getBoundingClientRect()
+        return { key, retiring, focusedName: focused?.getAttribute('aria-label'), selectedName: selected?.getAttribute('aria-label'), sameElement: focused === selected, inView: !!box && box.left >= view.left - 1 && box.right <= view.right + 1, at: box && [Math.round(box.left), Math.round(box.right)], view: [Math.round(view.left), Math.round(view.right)], scrollLeft: strip.scrollLeft }
+      }, key)
+      results.push(r); await sleep(600)
+    }
+    await page.screenshot({ path: join(out, `tabsend-${tag(c)}.png`), clip: { x: 0, y: 0, width: c.width, height: 60 } })
+    check(`${tag(c)} 标签条：刚关掉的标签还在退场时按 End / Home / 左右键，焦点落在选中的那个上，选中的滚进可见区`, results.every(r => r.sameElement && r.inView) && results.every(r => r.retiring > 0), results)
+  },
+  async midclose(page, c) {
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'list' })
+    await openMany(page, OWNER_DOCS.slice(0, 2))
+    const before = await page.locator('.file-tab:not([inert])').count()
+    // 中键按下时浏览器的默认行为（可滚动区域里进自动滚动）要拦掉，否则 auxclick 不来；无头浏览器不进自动滚动，所以直接看默认行为有没有被拦
+    await page.evaluate(() => { window.__mid = []; window.addEventListener('mousedown', e => { if (e.button === 1) window.__mid.push(e.defaultPrevented) }) })
+    const target = page.locator('.file-tab:not(.selected):not([inert])').first(), b = await target.boundingBox()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down({ button: 'middle' }); await sleep(80); await page.mouse.up({ button: 'middle' }); await sleep(900)
+    const after = await page.locator('.file-tab:not([inert])').count(), prevented = await page.evaluate(() => window.__mid)
+    await page.screenshot({ path: join(out, `midclose-${tag(c)}.png`), clip: { x: 0, y: 0, width: c.width, height: 60 } })
+    check(`${tag(c)} 中键点标签：按下时拦掉浏览器的默认行为（不进自动滚动），松开就关掉标签`, after === before - 1 && prevented.length === 1 && prevented[0] === true, { before, after, prevented })
+  },
+}
+
+try {
+  for (const sectionName of sections) for (const c of combos) {
+    const s = await session(browser, origin, { width: c.width, height: c.height, scale: c.scale, colorScheme: c.theme, allowed: [model.origin] })
+    try { await RUN[sectionName](s.page, c) } catch (error) { check(`${sectionName} ${tag(c)} 脚本本身出错`, false, String(error?.stack || error).slice(0, 600)) }
+    finally { await s.context.close() }
+    save()
+  }
+} finally { save(); await browser.close(); await model.close(); await server.close(); process.exit(failed() ? 1 : 0) }
