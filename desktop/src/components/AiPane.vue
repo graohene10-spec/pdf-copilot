@@ -53,7 +53,9 @@ const emit = defineEmits<{ jump: [value: { page: number; rect?: any; line?: numb
   /** 大纲在屏幕左边滑进 / 滑出的开始与落定：阅读区每帧都在让位，外面照侧栏开合那样先停住 PDF、定住正文。 */
   motionStart: [element: Element, entering: boolean]; motionEnd: [element: Element, cancelled: boolean]
   /** 总结草稿：打开、收起，或者（不给 open）切换。 */
-  draft: [value: { conversationId: string; open?: boolean }] }>()
+  draft: [value: { conversationId: string; open?: boolean }]
+  /** 附属对话里换了模型 / 强度（已经存好）：主对话跟着重读一遍。 */
+  choice: [] }>()
 const settings = ref<any>(loadAiSettings())
 // A window that follows the active tab may carry a conversation id from the previous document;
 // only an id that belongs to this document is honoured.
@@ -786,7 +788,11 @@ const retryLabel = computed(() => {
   const shown = id ? name || id : name === '模型默认' ? '' : name
   return shown ? `重试（${shown}）` : '重试'
 })
-function commitChoice(model: string, effort: string, fast?: boolean, tier?: string) { saveModelChoice(model, effort, fast, tier); settings.value = loadAiSettings() }
+// 主对话和附属对话各拿一份设置：一边换了模型，另一边的模型按钮和「重试（模型名）」也跟着换（发请求时两边都读存着的那份）。
+function commitChoice(model: string, effort: string, fast?: boolean, tier?: string) {
+  saveModelChoice(model, effort, fast, tier); settings.value = loadAiSettings()
+  if (props.side) emit('choice'); else sidePane.value?.applySettings(settings.value)
+}
 const fastChoice = computed(() => supportsFast(settings.value.provider) ? Boolean(settings.value.fast) : undefined)
 function chooseFast(value: boolean) { commitChoice(settings.value.model || '', settings.value.effort || '', value, value ? 'priority' : '') }
 // Codex 的速度档（标准 / 快速 / 超快，按当前模型有的来）：选了哪一档就记哪一档，发请求时再按模型核对。
@@ -870,7 +876,7 @@ function stop() { stopChat(props.document.id, state.value.id) }
 // ---- Esc 停止回答 ----
 // App 在关完临时的东西（菜单、弹层、改名……）之后、退出放映 / 全屏之前来问：这个窗口看得见、又正在生成，就交出停它的办法（和点「停止」一样）。
 // focused：只认焦点在这个窗口里的，焦点在附属对话里时先停附属对话。已经停了、还没收尾的那一段不算：紧接着的第二下 Esc 才能去退出放映、全屏。
-const sidePane = ref<{ escapeStop: typeof escapeStop }>()
+const sidePane = ref<{ escapeStop: typeof escapeStop; applySettings: typeof applySettings }>()
 function escapeStop(target: Element | null, focused: boolean): (() => void) | null {
   const element = pane.value
   if (!element?.offsetParent || (focused && !(target && element.contains(target)))) return null
@@ -878,7 +884,9 @@ function escapeStop(target: Element | null, focused: boolean): (() => void) | nu
   if (state.value.request && !state.value.request.controller.signal.aborted) return stop
   return focused ? null : sidePane.value?.escapeStop(null, false) || null
 }
-function applySettings(value: any) { settings.value = value; configureRequests(value) }
+function applySettings(value: any) { settings.value = value; configureRequests(value); sidePane.value?.applySettings(value) }
+/** 附属对话里换了模型：主对话重读存着的设置（再带上附属对话自己）。 */
+function choiceFromSide() { applySettings(loadAiSettings()) }
 // ---- 输入框的历史消息：像 Claude Code 一样按 ↑ / ↓ 翻以前发过的问题。所有对话、所有文档共用一份，记在本机设置里 ----
 const sentHistory = sharedHistory(library)
 /** 正在翻的话：翻到哪、开始翻之前输入框里的草稿。读者一动手改，就当成新草稿（不再算在翻）。 */
@@ -1571,7 +1579,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
     <Transition name="side-col">
       <div v-if="sideOpen && sideId" class="ai-side" :style="{ width: `${sideWidth}px` }">
         <div class="side-divider" role="separator" aria-orientation="vertical" aria-label="拖动调整主对话与附属对话的宽度" data-tip="拖动调整宽度" @pointerdown="startSideDrag" @pointermove="moveSideDrag" @pointerup="endSideDrag" @pointercancel="endSideDrag" />
-        <AiPane ref="sidePane" side class="embedded" :document="document" :context="context" :conversation-id="sideId" :arrived="arrivedNote" :main-title="title" :send-shortcut="sendShortcut" :consume-capture="consumeCapture" @close="closeSide" @settings="emit('settings')" @jump="value => emit('jump', value)" @clear-selection="emit('clearSelection')" />
+        <AiPane ref="sidePane" side class="embedded" :document="document" :context="context" :conversation-id="sideId" :arrived="arrivedNote" :main-title="title" :send-shortcut="sendShortcut" :consume-capture="consumeCapture" @close="closeSide" @settings="emit('settings')" @choice="choiceFromSide" @jump="value => emit('jump', value)" @clear-selection="emit('clearSelection')" />
       </div>
     </Transition>
     </div>
@@ -1908,7 +1916,9 @@ button:disabled{opacity:.4;cursor:default}
 .answer-body :deep(th){background:color-mix(in srgb,var(--ink) 5%,transparent);font-weight:500;color:var(--secondary)}
 .answer-body :deep(tr:last-child td){border-bottom:0}
 .answer-body :deep(.answer-diagram){margin:0 0 1em;padding:12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);color:var(--surface-ink);overflow:auto;text-align:center}
-.answer-body :deep(.answer-diagram.rendered svg){max-width:100%;height:auto}
+/* 图里每个字的框是 Mermaid 事先在别处量好的（没有回答正文的字距）：回答正文那点字距（.005em）带进来，中文标签就比框宽一点点、
+   折成两行，第二行被框裁掉（「特征值与特征向量」只剩「特征值与特征」）。图里不用正文的字距。 */
+.answer-body :deep(.answer-diagram.rendered svg){max-width:100%;height:auto;letter-spacing:normal}
 .answer-body :deep(.answer-diagram figcaption){font-size:11px;color:var(--surface-muted);margin-top:6px}
 .answer-body :deep(.answer-diagram pre){text-align:left;margin:0;font-size:12px}
 .answer-body :deep(.markdown-math){overflow-x:auto;overflow-y:hidden;margin:0 0 .85em}

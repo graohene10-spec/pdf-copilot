@@ -71,9 +71,11 @@
 :root:not([data-style='sketch']) .document-collection.list .document-cover::after { display: none; }
 :root[data-theme='dark']:not([data-style='sketch']) .document-cover::after { background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .14) 50%, transparent 62%); }
 
-/* 收藏：星星弹一下，外面荡开一圈细线。 */
-.card-star.is-starred { animation: star-ring .55s var(--ease-out, ease-out) 1; }
-.card-star.is-starred svg { animation: star-pop .45s var(--spring-snappy, ease-out) 1; }
+/* 收藏：星星弹一下，外面荡开一圈细线。只在点它收藏的那一下（App.vue 挂上 .flash）；回到文档库时重新画出来的已收藏星星不播。
+   motion.css 给所有已收藏的星星挂了 zg-icon-pop（重新画出来也会弹），卡片上的星星不用它。 */
+.card-star.is-starred svg { animation: none; }
+.card-star.is-starred.flash { animation: star-ring .55s var(--ease-out, ease-out) 1; }
+.card-star.is-starred.flash svg { animation: star-pop .45s var(--spring-snappy, ease-out) 1; }
 @keyframes star-pop { 0% { scale: .5; rotate: -24deg; } 100% { scale: 1; rotate: 0deg; } }
 @keyframes star-ring { 0% { outline: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 0; } 100% { outline: 1.5px solid transparent; outline-offset: 9px; } }
 
@@ -94,7 +96,7 @@
 @keyframes title-rule { from { background-size: 0% 1.5px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-star.is-starred, .card-star.is-starred svg, :root:not([data-style='sketch']) .dialog-header h2 { animation: none; }
+  .card-star.is-starred.flash, .card-star.is-starred.flash svg, :root:not([data-style='sketch']) .dialog-header h2 { animation: none; }
   .toast-message::after { display: none; }
 }
 
