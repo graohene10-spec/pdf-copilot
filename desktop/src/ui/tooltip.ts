@@ -16,6 +16,8 @@ const FAST = 180
 const WARM = 450
 const GAP = 8
 const MARGIN = 8
+// 助手栏里的控件：提示收在栏里，不伸到旁边的阅读区上（离栏边和离窗口边一样留 MARGIN）。
+const BOUND = '.ai-pane'
 
 export function installTooltips(root: HTMLElement): () => void {
   const doc = root.ownerDocument
@@ -44,12 +46,18 @@ export function installTooltips(root: HTMLElement): () => void {
   }
   function place(element: HTMLElement) {
     const anchor = element.getBoundingClientRect()
+    const bound = element.closest(BOUND)?.getBoundingClientRect()
+    // 栏可以拖得比提示的最大宽度还窄：这时提示按栏宽折行（同窗口太窄时的做法）。
+    tip.style.maxWidth = ''
+    if (bound && tip.offsetWidth > bound.width - MARGIN * 2) tip.style.maxWidth = `${Math.max(0, Math.floor(bound.width - MARGIN * 2))}px`
     // Untransformed size: the entrance scale must not skew the centring.
     const box = { width: tip.offsetWidth, height: tip.offsetHeight }
     let top = anchor.bottom + GAP
     let placement = 'below'
     if (top + box.height > win.innerHeight - MARGIN) { top = anchor.top - GAP - box.height; placement = 'above' }
-    const left = Math.max(MARGIN, Math.min(win.innerWidth - box.width - MARGIN, anchor.left + anchor.width / 2 - box.width / 2))
+    let min = MARGIN, max = win.innerWidth - box.width - MARGIN
+    if (bound) { min = Math.max(min, bound.left + MARGIN); max = Math.min(max, bound.right - box.width - MARGIN) }
+    const left = Math.max(min, Math.min(max, anchor.left + anchor.width / 2 - box.width / 2))
     tip.style.left = `${Math.round(left)}px`
     tip.style.top = `${Math.round(Math.max(MARGIN, top))}px`
     tip.dataset.placement = placement

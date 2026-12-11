@@ -1,0 +1,60 @@
+// 第 2 条：卡片视图里很长的分组名。主人的文档库（owner-library）再加一个很长名字的分组，五套风格、深浅两色、两种窗口，
+// 量组名有没有被截（字比框宽）、截的地方有没有省略号、有没有伸出卡片右沿；拍卡片那一块。
+//   node scripts/opt-174/group-chip.mjs <outDir> [port=1642] [styles=…]
+import { join } from 'node:path'
+import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, setAppearance, toLibrary, sleep, settled, output, retry } from './lib.mjs'
+import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
+
+const { out, check, save, failed } = output('artifacts/opt-174/group-chip')
+const port = Number(process.argv[3] || 1642)
+const styles = (process.argv[4] || STYLES.join(',')).split(',')
+const LONG = '量子场论与粒子物理学的数学基础（含习题解答与课堂笔记，第三版）'
+const MEMBERS = ['大学物理实验.pdf', '经典力学习题选.pdf']
+
+const { server, origin } = await startVite(port)
+const browser = await launch(GPU_ARGS)
+const chips = page => page.evaluate(() => [...document.querySelectorAll('.document-collection .group-chip')].map(chip => {
+  const card = chip.closest('.document-card').getBoundingClientRect(), box = chip.getBoundingClientRect(), cs = getComputedStyle(chip)
+  return { name: chip.textContent, cut: chip.scrollWidth > chip.clientWidth + 1, ellipsis: cs.textOverflow, overflow: cs.overflowX, past: Math.round(box.right - card.right), width: Math.round(box.width), card: Math.round(card.width) }
+}))
+
+try {
+  for (const [sizeName, size] of Object.entries(SIZES)) for (const theme of ['light', 'dark']) {
+    await retry(`${sizeName}-${theme}`, async () => {
+      const s = await session(browser, origin, { ...size, colorScheme: theme, scale: Number(process.env.SCALE || 1) }), { page } = s
+      try {
+        await seedOwnerLibrary(page)
+        await page.evaluate(async ({ LONG, MEMBERS }) => {
+          const { library } = await import('/src/sdk/index.ts'), { loadGroups, createGroup, assignGroup } = await import('/src/library/groups.ts')
+          await loadGroups(); const docs = await library.list(), group = await createGroup(LONG)
+          await assignGroup(MEMBERS.map(name => docs.find(doc => doc.name === name)?.id).filter(Boolean), group.id)
+          await new Promise(done => setTimeout(done, 600))
+        }, { LONG, MEMBERS })
+        await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+        for (const style of styles) {
+          await toLibrary(page); await setAppearance(page, { style, theme, libraryView: 'grid' }); await sleep(900)
+          // 只看长组名那一组：点侧栏里的分组会只剩这组、没有组名；所以直接把它滚进眼前
+          const card = page.locator('.document-collection.grid .document-card.group-start', { has: page.locator('.group-chip', { hasText: LONG.slice(0, 6) }) })
+          await card.evaluate(e => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(500); await page.mouse.move(5, size.height - 5); await sleep(300)
+          const all = await chips(page), long = all.find(c => c.name === LONG)
+          const box = await card.boundingBox()
+          await page.screenshot({ path: join(out, `${style}-${tone(theme)}-${size.width}x${size.height}-卡片.png`), clip: { x: Math.max(0, box.x - 40), y: Math.max(0, box.y - 60), width: Math.min(size.width - Math.max(0, box.x - 40), box.width * 2.4 + 80), height: Math.min(size.height - Math.max(0, box.y - 60), box.height + 100) } })
+          check(`${style} ${tone(theme)} ${size.width}×${size.height}：长组名被截时带省略号、不伸出卡片右沿`, long && (!long.cut || long.ellipsis === 'ellipsis') && long.past <= 0, long)
+          check(`${style} ${tone(theme)} ${size.width}×${size.height}：短组名不截`, all.filter(c => c.name !== LONG).every(c => !c.cut), all.filter(c => c.name !== LONG).map(c => [c.name, c.cut]))
+          if (sizeName === 'wide') {
+            // 列表视图照旧：组名放得下，不截
+            await setAppearance(page, { libraryView: 'list' }); await sleep(700)
+            const row = page.locator('.document-collection.list .document-card.group-start', { has: page.locator('.group-chip', { hasText: LONG.slice(0, 6) }) })
+            await row.evaluate(e => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(400)
+            const list = (await chips(page)).find(c => c.name === LONG)
+            check(`${style} ${tone(theme)} 列表视图：长组名放得下，不截`, list && !list.cut, list)
+            const rbox = await row.boundingBox()
+            await page.screenshot({ path: join(out, `${style}-${tone(theme)}-${size.width}x${size.height}-列表.png`), clip: { x: Math.max(0, rbox.x - 30), y: Math.max(0, rbox.y - 50), width: Math.min(1100, size.width - rbox.x + 30), height: rbox.height * 2 + 80 } })
+          }
+        }
+      } finally { await s.context.close() }
+    })
+    save()
+  }
+} catch (error) { check('脚本本身出错', false, String(error?.stack || error).slice(0, 1200)) }
+finally { save(); await browser.close(); await server.close(); process.exit(failed() ? 1 : 0) }

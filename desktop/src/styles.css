@@ -4310,6 +4310,8 @@ kbd {
 /* 卡片视图的卡片自己是 overflow: hidden，组名在它上方会被裁掉：带组名的那张只在左右方向裁切，上下放开。
    左右照旧裁：左边的细线（left: -9px）在卡片视图里一直是被裁掉的，样子不变；很长的组名在卡片右沿截住，不伸到旁边那张卡上方。 */
 .document-collection.grid .document-card.group-start { overflow-x: clip; overflow-y: visible; }
+/* 截住的地方和别处的长名字一样带省略号，不是硬切掉半个字。 */
+.document-collection.grid .group-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 :root[data-style='sketch'] .group-thread { width: 0; border-left: 1.4px dashed color-mix(in srgb, var(--pencil, #2b2a27) 40%, transparent); background: none; }
 .document-collection.list .group-thread { left: 3px; }
 .document-collection.list .group-chip { left: 18px; top: -13px; }
