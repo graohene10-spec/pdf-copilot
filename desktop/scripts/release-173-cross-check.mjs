@@ -459,6 +459,62 @@ try {
     }
   })
 
+  // A7：原来只读过代码、没实测的三处，照同一套规矩
+  await scenario('A7-Markdown目录-卡片先关', async () => {
+    await reset(); await openDoc(MD)
+    const reader = page.locator('.reader-pane:visible .markdown-reader').first()
+    if (!(await reader.locator('.document-outline').count())) await reader.locator('.reader-tools button', { hasText: '目录' }).first().click()
+    const entry = reader.locator('.document-outline button').first(); await entry.waitFor()
+    await page.evaluate(async () => { const { runExplain } = await import('/src/ai/explain.ts'); runExplain({ term: '极限', context: '数列的极限' }, 700, 360) })
+    await page.locator('.explain-card').first().waitFor(); model.finishAll(); await sleep(800)
+    await entry.focus()
+    const rows = await escSeq('Markdown 目录面板开着 + 没钉住的解释卡片，焦点在目录里')
+    check('A7 Markdown 目录：第一下先收起解释卡片，目录面板还开着', rows[1] && rows[1].explain === 0 && rows[1].outline, rows[1] && brief(rows[1]))
+    check('A7 Markdown 目录：第二下才收目录', rows[2] && !rows[2].outline, rows[2] && brief(rows[2]))
+  })
+  await scenario('A7-并排-问焦点那一侧', async () => {
+    await reset(); await openDoc(LECTURE); await closeAssistant()
+    await page.locator('.reader-pane:visible .pdf-scroll').first().click({ button: 'right', position: { x: 12, y: 200 } })
+    await page.getByRole('menuitem', { name: /并排阅读/ }).click()
+    const picker = page.getByRole('dialog', { name: '并排阅读', exact: true }); await picker.waitFor()
+    await picker.getByRole('option', { name: new RegExp(SAMPLE.replace('.', '\\.')) }).first().click(); await sleep(1500)
+    const right = page.locator('.reader-pane:visible').nth(1)
+    check('A7 并排：两份并排，右边是新加的那份', await page.locator('.reader-pane:visible').count() === 2 && (await right.getAttribute('aria-label') || '').includes(SAMPLE))
+    await right.locator('.pdf-scroll').click({ position: { x: 30, y: 120 } }); await sleep(400)
+    const link = right.locator('button.pdf-link').first()
+    await link.scrollIntoViewIfNeeded(); await sleep(300); await page.mouse.move(5, 300); await link.hover()
+    await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(500)
+    const rows = await escSeq('并排：焦点在右边那份的书页，右边悬着一张没钉住的预览卡片', { keepMouse: true })
+    check('A7 并排：焦点在右边，Esc 收起右边的预览卡片', rows[1] && rows[1].peek === 0, rows[1] && brief(rows[1]))
+    for (const close of await page.getByRole('button', { name: /移出并排/ }).all()) await close.click().catch(() => {})
+    await sleep(600)
+  })
+  await scenario('A7-划词翻译', async () => {
+    // Markdown 正文是普通文字，能照读者的做法选中；PDF 的文字层在浏览器预览里不好用脚本选中，划词翻译走的是同一条路（App 的 autoTranslate）。
+    await reset(); await openDoc(MD); await openAssistant(); await newConversation()
+    await ask('那特征值是负数时呢？', { slow: true })
+    await page.getByRole('button', { name: '翻译', exact: true }).first().click()
+    const pane = page.locator('.translate-pane')
+    await pane.getByRole('radiogroup', { name: '翻译服务', exact: true }).getByRole('radio', { name: 'AI', exact: true }).click()
+    await pane.getByRole('button', { name: '关闭翻译栏', exact: true }).click(); await pane.waitFor({ state: 'detached' })
+    await page.evaluate(async () => { const { translator } = await import('/src/ai/translate.ts'); translator.auto = true })
+    // 选中正文里的一段字、松开左键：划词翻译接的是 mouseup + 当时的选区，弹出小窗
+    await page.evaluate(() => {
+      const paper = [...document.querySelectorAll('.markdown-paper')].find(e => e.offsetParent)
+      const para = [...paper.querySelectorAll('p')].find(e => e.textContent.trim().length > 20)
+      para.scrollIntoView({ block: 'center' })
+      const range = document.createRange(); range.selectNodeContents(para); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range)
+      const box = para.getBoundingClientRect()
+      para.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: box.left + 40, clientY: box.bottom }))
+    })
+    await page.locator('.selection-translation').first().waitFor(); await sleep(400)
+    await page.locator('.markdown-scroll:visible').first().focus()
+    const rows = await escSeq('Markdown + 正在回答 + 划词翻译的小窗，焦点在正文')
+    check('A7 划词翻译：第一下先收起小窗，回答接着写', rows[1] && await page.locator('.selection-translation').count() === 0 && rows[1].stopKey, rows[1] && brief(rows[1]))
+    check('A7 划词翻译：焦点在正文，后面的 Esc 也不碰回答', rows.at(-1).stopKey, brief(rows.at(-1)))
+    await page.evaluate(async () => { const { translator } = await import('/src/ai/translate.ts'); translator.auto = false })
+  })
+
   // =========================== B. 方向键 ===========================
   await scenario('B-方向键', async () => {
     await reset(); await lectureWithAssistant()

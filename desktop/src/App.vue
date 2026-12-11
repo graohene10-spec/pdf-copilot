@@ -2225,6 +2225,12 @@ function escapeAnswer(event: KeyboardEvent) {
   event.preventDefault(); stop()
   return true
 }
+/** 并排阅读时 Esc 先问 Esc 算在头上的那一侧（焦点在它里面，或最近一次点的是它），它没事可做再问当前那一侧。 */
+function askReaders(event: KeyboardEvent, ask: (reader: any) => boolean | undefined) {
+  const owner = escapeOwner.owner(event.target), id = owner instanceof Element ? owner.closest<HTMLElement>('.reader-pane[data-pane-id]')?.dataset.paneId : undefined
+  const side = id ? readerInstances.get(id) : undefined
+  return !!(side && ask(side)) || (reader.value !== side && !!reader.value && !!ask(reader.value))
+}
 function keydown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
@@ -2238,9 +2244,9 @@ function keydown(event: KeyboardEvent) {
     else if (detailsId.value) { detailsId.value = ''; event.preventDefault() }
     else if (!active.value && batchTag.value !== null) { batchTag.value = null; event.preventDefault() }
     else if (!active.value && picked.value.size) { clearPicked(); event.preventDefault() }
-    else if (reader.value?.cancelCapture?.()) event.preventDefault()
+    else if (askReaders(event, item => item.cancelCapture?.())) event.preventDefault()
     // 没钉住的悬停预览和快速解释卡片一样算临时的：先收起它，回答接着写。
-    else if (reader.value?.dismissPeek?.()) event.preventDefault()
+    else if (askReaders(event, item => item.dismissPeek?.())) event.preventDefault()
     // 助手栏 / 翻译栏有焦点、正在生成：这一下只停它（和点「停止」一样，写好的部分留着），不再去退出放映、全屏。
     else if (escapeAnswer(event)) return
     else if (presenting.value) { event.preventDefault(); void reader.value?.stopPresenting?.() }
