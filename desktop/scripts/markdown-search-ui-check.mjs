@@ -4,9 +4,10 @@ import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, outDir, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts');
-const report = [], errors = [];
+const artifacts = outDir(), port = vitePort(1476), origin = `http://127.0.0.1:${port}`;
+const report = passed(artifacts), errors = [];
 const names = ['搜索验证-A.md', '搜索验证-B.md'];
 const source = '# 搜索验证\n\nneedle first\n\nAlpha **beta** 跨节点。\n\n[NEEDLE](https://example.invalid)\n\nＮＥＥＤＬＥ\n\n$\\text{mathunique}$\n\n`<script>window.searchInjected=true</script>`\n\n'
   + Array.from({ length: 180 }, (_, index) => `段落 ${index + 1}：用于验证全文定位与排版安全。\n\n`).join('') + 'needle last\n';
@@ -25,12 +26,12 @@ async function select(index) {
 }
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ cacheDir: resolve(artifacts, 'vite-markdown-search'), optimizeDeps: { entries: ['index.html'] }, server: { host: '127.0.0.1', port: 1476, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } });
+  server = await createServer(viteOptions('markdown-search', { optimizeDeps: { entries: ['index.html'] }, server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   page = await browser.newPage({ viewport: { width: 1420, height: 900 } });
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('http://127.0.0.1:1476');
+  await page.goto(origin);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles([
@@ -38,6 +39,10 @@ try {
     { name: names[1], mimeType: 'text/markdown', buffer: Buffer.from('# Other 文档\n\nOther text.') },
   ]);
   await page.locator('.markdown-paper .katex').waitFor();
+  // 0.10.158 起长文按块排版，空闲时把每块量出的高度写回块上（src/components/MarkdownReader.vue measureBlocks() 的 containIntrinsicBlockSize），
+  // 和搜索无关；等这一轮量完再记原样，后面「搜索不改 DOM」的比对才是比搜索本身。
+  await page.waitForFunction(() => { const paper = document.querySelector('.markdown-paper'); return !paper?.classList.contains('heavy') || [...paper.querySelectorAll(':scope > div')].every(block => block.style.containIntrinsicBlockSize); });
+  await page.waitForTimeout(300);
   const original = await page.locator('.markdown-paper').innerHTML();
   await query('needle', 1, 4);
   const highlights = await page.evaluate(() => [...CSS.highlights.entries()].filter(([name]) => name.startsWith('kaizhi-md-search-')).map(([name, highlight]) => ({ name, size: highlight.size, texts: [...highlight].map(range => range.toString()) })));
@@ -95,12 +100,20 @@ try {
   report.push('Per-tab query and current match survive warm switching and cold library round trips; inactive/unmounted/closed readers release highlights and closed-tab state');
 
   await query('needle', 1, 4);
-  await page.getByLabel('文档内搜索', { exact: true }).press('Escape');
-  assert.equal(await page.getByLabel('文档内搜索', { exact: true }).inputValue(), '');
-  assert.equal(await page.getByLabel('文档内搜索', { exact: true }).evaluate(element => element === document.activeElement), false);
+  // 搜索框的 Esc 改过（src/components/ReaderSearch.vue keydown()：「Esc 第一下只是离开搜索框，结果和高亮留着接着看；框里已经空了才算清掉。
+  // 再按一次搜索快捷键回来，Esc 两下清空」）：第一下把焦点还给阅读、结果留着；回到框里再按一下才清掉查询和高亮。
+  const field = page.getByLabel('文档内搜索', { exact: true });
+  await field.press('Escape');
+  assert.equal(await field.inputValue(), 'needle', 'First Esc keeps the query and its results');
+  assert.equal(await field.evaluate(element => element === document.activeElement), false);
+  await count(1, 4);
+  await field.focus(); await field.press('Escape');
+  assert.equal(await field.inputValue(), '');
+  assert.equal(await field.evaluate(element => element === document.activeElement), false);
+  assert.equal(await page.evaluate(() => [...CSS.highlights.keys()].filter(name => name.startsWith('kaizhi-md-search-')).length), 0);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: resolve(artifacts, 'markdown-search-ui.png'), animations: 'disabled' });
-  report.push('Esc clears query/highlights and returns focus to reading, with no runtime errors');
+  report.push('First Esc returns focus to reading with results kept, a second Esc clears query/highlights, with no runtime errors');
   await writeFile(resolve(artifacts, 'markdown-search-ui-report.json'), JSON.stringify({ passed: true, checks: report }, null, 2));
   console.log(JSON.stringify({ passed: true, checks: report }, null, 2));
 } catch (reason) {

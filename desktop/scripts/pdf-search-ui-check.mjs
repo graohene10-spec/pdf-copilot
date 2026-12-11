@@ -5,9 +5,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, passed as checklist } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts');
-const report = [], errors = [];
+const artifacts = outDir(), port = vitePort(1489);
+const report = checklist(artifacts), errors = [];
 let server, browser, page, passed = false;
 const names = ['搜索图层验证-A.pdf', '搜索图层验证-B.pdf'];
 const lines = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [index + 1, [`Ordinary page ${index + 1}`, ...([1, 4, 9].includes(index + 1) ? ['prefix TARGET suffix'] : [])]]));
@@ -32,7 +33,7 @@ async function geometry() {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ cacheDir: resolve(artifacts, 'vite-pdf-search-ui'), optimizeDeps: { entries: ['index.html'], include: ['vue', 'pdfjs-dist', 'markdown-it', 'katex', '@tauri-apps/api/window', '@tauri-apps/api/webview', '@tauri-apps/api/core', '@tauri-apps/plugin-dialog'] }, server: { host: '127.0.0.1', port: 1489, strictPort: true, watch: { ignored: ['**/artifacts/**', '**/src-tauri/**'] } } });
+  server = await createServer(viteOptions('pdf-search-ui', { optimizeDeps: { entries: ['index.html'], include: ['vue', 'pdfjs-dist', 'markdown-it', 'katex', '@tauri-apps/api/window', '@tauri-apps/api/webview', '@tauri-apps/api/core', '@tauri-apps/plugin-dialog'] }, server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/artifacts/**', '**/src-tauri/**'] } } }));
   await server.listen(); browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   await context.addInitScript(() => {
@@ -41,7 +42,7 @@ try {
     window.Worker = class extends WorkerType { constructor(...args) { super(...args); window.__pdfSearchWorkers++; } };
   });
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
-  await page.goto('http://127.0.0.1:1489');
+  await page.goto(`http://127.0.0.1:${port}`);
   const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles(names.map((name, index) => ({ name, mimeType: 'application/pdf', buffer: files[index] })));
   await ready(1);
@@ -65,9 +66,13 @@ try {
   assert.equal(await find().inputValue(), 'TARGET');
   assert.equal(await page.evaluate(() => window.__pdfSearchWorkers), workerCount);
   report.push({ check: 'Warm PDF tabs preserve their independent search query, current result and worker' });
-  await find().press('Escape'); assert.equal(await find().inputValue(), ''); assert.equal(await page.locator('.document-search-hit').count(), 0);
+  // 搜索框的 Esc 改过（src/components/ReaderSearch.vue keydown()：「Esc 第一下只是离开搜索框，结果和高亮留着接着看；框里已经空了才算清掉。
+  // 再按一次搜索快捷键回来，Esc 两下清空」）：第一下离开搜索框、结果留着，回到框里再按一下才清掉全部高亮。
+  await find().press('Escape'); assert.equal(await find().inputValue(), 'TARGET'); await matches(3, 3);
+  assert.equal(await find().evaluate(input => input === document.activeElement), false);
+  await find().focus(); await find().press('Escape'); assert.equal(await find().inputValue(), ''); assert.equal(await page.locator('.document-search-hit').count(), 0);
   await find().fill('obsolete'); await find().fill('TARGET'); await matches(3, 1); await ready(1);
-  assert.equal(await find().inputValue(), 'TARGET'); report.push({ check: 'Escape clears all highlights and a newer query wins over canceled work' });
+  assert.equal(await find().inputValue(), 'TARGET'); report.push({ check: 'Escape first leaves the search field with results kept, a second Escape clears all highlights, and a newer query wins over canceled work' });
   const pageInput = page.getByRole('spinbutton', { name: '页码', exact: true });
   await pageInput.fill('2'); await pageInput.press('Enter'); await ready(2);
   const beforeColdWorkers = await page.evaluate(() => window.__pdfSearchWorkers);

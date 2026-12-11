@@ -4,10 +4,11 @@ import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { viteOptions, vitePort, outDir, showLibrary, setAppearance, passed } from './ui-check/lib.mjs';
 
-const origin = 'http://127.0.0.1:1493';
-const folder = resolve('artifacts');
-const checks = [], errors = [], remoteRequests = [];
+const port = vitePort(1493), origin = `http://127.0.0.1:${port}`;
+const folder = outDir();
+const checks = passed(folder), errors = [], remoteRequests = [];
 const metrics = {};
 let server, browser, context, page;
 const dialog = () => page.getByRole('dialog', { name: '设置', exact: true });
@@ -140,10 +141,12 @@ async function shot(name) {
 
 try {
   await mkdir(folder, { recursive: true });
-  server = await createServer({ cacheDir: resolve('artifacts/vite-glass-contrast-ui'), server: { host: '127.0.0.1', port: 1493, strictPort: true, watch: { ignored: ['**/src-tauri/**','**/artifacts/**','**/release/**'] } } });
+  server = await createServer(viteOptions('glass-contrast-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**','**/artifacts/**','**/release/**'] } } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   context = await browser.newContext({ viewport: { width: 1440, height: 940 }, colorScheme: 'light' });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   await context.addInitScript(() => {
     const frame = window.requestAnimationFrame.bind(window);
     window.__contrastFrameCount = 0;
@@ -156,6 +159,9 @@ try {
     remoteRequests.push(route.request().url()); return route.abort();
   });
   await page.goto(origin);
+  // 写这个检查时默认风格还是液态玻璃（量的就是玻璃上的字）；现在默认是铅笔草稿，那里没有玻璃。打开时文档库收着，先展开。
+  await setAppearance(page, { style: 'glass' });
+  await showLibrary(page);
   await page.getByRole('button', { name: '打开 阅读工作台指南.md', exact: true }).waitFor();
   await page.evaluate(() => {
     const style = document.documentElement.style;

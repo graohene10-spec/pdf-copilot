@@ -109,7 +109,7 @@ const jumpTime = (page, target) => page.evaluate(async target => {
 }, target)
 const median = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
 
-const { server, origin } = await startVite(Number(process.env.PRESENT_PORT || 1642))
+const { server, origin } = await startVite(Number(process.env.PRESENT_PORT || process.env.UI_CHECK_PORT || 1642))
 const browser = await launch()
 async function session(options, seedOptions) {
   const s = await newPage(browser, { origin, ...options })

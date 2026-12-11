@@ -96,7 +96,7 @@ const scrub = (page, ms) => page.evaluate(ms => {
   if (ms == null) window.__loopBase = undefined
 }, ms)
 
-const { server, origin } = await startVite(Number(process.env.CX_PORT || 1501))
+const { server, origin } = await startVite(Number(process.env.CX_PORT || process.env.UI_CHECK_PORT || 1501))
 const browser = await launch(GPU_ARGS)
 async function session({ owner = false, ...options } = {}, appearance = {}) {
   const s = await newPage(browser, { origin, ...options })

@@ -1,17 +1,68 @@
-// 0.10.173 合并后交叉检查、截图共用：Vite（原生加载配置、依赖缓存放 artifacts，不往 node_modules 里写）、
-// 本机假模型（OpenAI 兼容的 /chat/completions 流，慢慢吐字）、一次性浏览器页、现造的测试书。
-// 规矩：页面只放行本机 Vite 和假模型，其余请求一律 abort；不用任何真实账号、真实 key。端口由调用的人给（1700–1719）。
+// 界面检查共用的部分（scripts/ui-check.mjs 统一跑的那些脚本都可以用）：
+// - 端口、输出目录：入口用环境变量给（UI_CHECK_PORT / UI_CHECK_MODEL_PORT / UI_CHECK_MODEL_PORT2 / UI_CHECK_OUT），单独跑时用脚本自己的默认值；
+// - Vite 选项：原生加载配置、依赖缓存放 artifacts（都不往 node_modules 里写），工作区里 node_modules 是链接时也放行它；
+// - 本机假模型（OpenAI 兼容的 /chat/completions 流，慢慢吐字）、一次性浏览器页、现造的测试书；
+// - 老检查常用的几步：展开文档库、把应用接到本机假模型、换界面风格、边过边记的检查清单。
+// 规矩：页面只放行本机 Vite 和假模型，其余请求一律 abort；不用任何真实账号、真实 key。
 import { createServer as createViteServer } from 'vite'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { ROOT } from '../constructivist/lib.mjs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
-export { ROOT }
+export const ROOT = resolve(import.meta.dirname, '../..')
 export const sleep = ms => new Promise(done => setTimeout(done, ms))
+
+// ---- 端口、输出目录 --------------------------------------------------------------------------
+/** Vite 的端口：入口给的 UI_CHECK_PORT，没有就用脚本自己的默认值。 */
+export const vitePort = fallback => Number(process.env.UI_CHECK_PORT || fallback)
+/** 本机假模型的端口：入口给的 UI_CHECK_MODEL_PORT（第二个假服务用 UI_CHECK_MODEL_PORT2），没有就用默认值；默认 0 表示让系统挑一个空端口。 */
+export const modelPort = (fallback = 0, which = 1) => Number(process.env[which === 2 ? 'UI_CHECK_MODEL_PORT2' : 'UI_CHECK_MODEL_PORT'] || fallback)
+/** 输出目录：入口给的 UI_CHECK_OUT，没有就用默认值（相对 desktop 目录）。会先建好。 */
+export function outDir(fallback = 'artifacts') { const dir = resolve(ROOT, process.env.UI_CHECK_OUT || fallback); mkdirSync(dir, { recursive: true }); return dir }
 export function checkPort(port) {
-  if (!(port >= 1700 && port <= 1719)) throw new Error(`端口只用 1700–1719，给的是 ${port}`)
+  if (!(port > 0 && port < 65536)) throw new Error(`端口不对：${port}`)
   return port
+}
+
+/** 给 Vite 的 createServer 补上共同的选项：configLoader: 'native'（默认的加载方式会往 node_modules/.vite-temp 写临时文件）、
+ *  cacheDir 放 artifacts/vite/<name>（原来就放在 node_modules 外面的保留）、server.fs.allow 放行 node_modules 的真实位置（工作区里它是指向主检出的链接）。 */
+export function viteOptions(name, options = {}) {
+  const modules = join(ROOT, 'node_modules')
+  const cache = options.cacheDir && !resolve(ROOT, options.cacheDir).split(/[\\/]/).includes('node_modules') ? options.cacheDir : join(ROOT, 'artifacts', 'vite', name)
+  const server = options.server || {}
+  const allow = [ROOT, ...(existsSync(modules) ? [realpathSync(modules)] : [])]
+  return { ...options, configLoader: 'native', cacheDir: cache, server: { ...server, fs: { ...(server.fs || {}), ...(server.fs?.strict === false ? {} : { allow: [...(server.fs?.allow || []), ...allow] }) } } }
+}
+
+// ---- 老检查常用的几步 ----------------------------------------------------------------------------
+/** 打开应用时文档库是收着的（0.9.4 起先只看到底板）：点顶栏的「文档库」把它展开，等列表出来。已经展开就不动。 */
+export async function showLibrary(page) {
+  await page.locator('.app-shell').waitFor()
+  const toggle = page.locator('.breadcrumb-toggle')
+  await toggle.waitFor()
+  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
+  await page.locator('.library-view').waitFor()
+}
+/** 把阅读助手接到本机假模型（直接写设置，同 assistant-keys-ui-check 的做法；设置面板里已经没有「服务商」下拉了）。 */
+export async function useLocalModel(page, base, { provider = 'deepseek', model = 'local-model', effort = 'high', protocol = 'chat', key = 'synthetic-local-key' } = {}) {
+  await page.evaluate(async ({ base, provider, model, effort, protocol, key }) => {
+    const settings = await import('/src/ai/settings.mjs')
+    await settings.saveAiSettings({ ...settings.loadAiSettings(), provider, baseUrl: base, protocol, model, effort, rememberKey: false }, key)
+  }, { base, provider, model, effort, protocol, key })
+}
+/** 换界面风格 / 主题（直接写设置）。默认风格已经是「铅笔草稿」，量玻璃的老检查要先换回 glass。 */
+export async function setAppearance(page, patch) {
+  await page.evaluate(async patch => {
+    const { useSettings } = await import('/src/settings/index.ts'); const s = useSettings(); await s.load()
+    const value = JSON.parse(JSON.stringify(s.preferences.value)); Object.assign(value.appearance, patch); await s.save(value)
+  }, patch)
+  await sleep(600)
+}
+/** 边过边记的检查清单：和普通数组一样 push，每过一项同时追加到 <输出目录>/progress.jsonl。
+ *  一处不过就停的老检查用它，入口就能报「过了几项、停在哪」，不用等脚本跑完才知道。 */
+export function passed(dir = outDir()) {
+  const file = join(dir, 'progress.jsonl'); writeFileSync(file, '')
+  return new (class extends Array { push(...items) { for (const item of items) appendFileSync(file, JSON.stringify(item) + '\n'); return super.push(...items) } })()
 }
 
 // 工作树里没有 public/vendor（打包时才从 pdfjs-dist 拷过去）：开发服务器直接从 node_modules/pdfjs-dist 供给，只读。

@@ -5,8 +5,9 @@ import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, passed as checklist } from './ui-check/lib.mjs';
 
-const report = [], errors = [], artifacts = resolve('artifacts');
+const artifacts = outDir(), report = checklist(artifacts), errors = [], port = vitePort(1478);
 const names = ['缓存验证-A.pdf', '缓存验证-B.pdf', '缓存验证-C.md', '缓存验证-D.pdf', '缓存验证-慢载入.pdf'];
 const pdf = name => samplePdf(9, false, true, { lines: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i + 1, [`${name} page ${i + 1}`]])) });
 const files = [pdf('CACHE ALPHA'), pdf('CACHE BETA'), Buffer.from('# 缓存验证 Markdown\n\n' + Array.from({ length: 220 }, (_, i) => `段落 ${i + 1}：这是合成的阅读位置验证内容。\n\n`).join('')), pdf('CACHE DELTA'), pdf('CACHE SLOW')];
@@ -52,13 +53,13 @@ async function verifySnapshot(key) {
 }
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ cacheDir: resolve('node_modules/.vite-reader-tabs-cache-check'), server: { host: '127.0.0.1', port: 1478, strictPort: true } }); await server.listen();
+  server = await createServer(viteOptions('reader-tabs-cache-check', { server: { host: '127.0.0.1', port, strictPort: true } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   context = await browser.newContext({ viewport: { width: 1400, height: 980 }, deviceScaleFactor: 2 });
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   page.on('response', async response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()} ${(await response.text().catch(() => '')).slice(0, 1200)}`); });
   await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/]|localhost[:/])/, route => route.abort());
-  await page.goto('http://127.0.0.1:1478');
+  await page.goto(`http://127.0.0.1:${port}`);
   await open(0); await go(4);
   await page.locator('.pdf-scroll').evaluate(element => element.scrollTop += 235);
   await page.waitForTimeout(180); await snapshot('A');
@@ -66,7 +67,9 @@ try {
   let cache = await stats();
   const betaId = cache.find(entry => entry.active).id;
   assert.equal(cache.length, 2); assert.ok(cache.find(entry => !entry.active).suspended);
-  assert.ok(cache.filter(entry => !entry.active).every(entry => entry.pages <= 1 && entry.pixels <= 4_000_000));
+  // 0.10.118 起每页位图上限从 400 万像素提到 1200 万（src/reader/continuous.mjs DESKTOP_PAGE_PIXELS；收起的阅读器只留当前一页，
+  // tests/reader-cache.test.mjs 'inactive reader retains its current bitmap…' 查的也是 ≤ DESKTOP_PAGE_PIXELS）。
+  assert.ok(cache.filter(entry => !entry.active).every(entry => entry.pages <= 1 && entry.pixels <= 12_000_000), JSON.stringify(cache));
   const warm = [];
   for (let turn = 0; turn < 4; turn++) {
     warm.push(await select(0, 4));
@@ -163,7 +166,7 @@ try {
   // The workspace stays alive behind the library: readers are kept but suspended, each holding at most one small page.
   await page.waitForTimeout(350);
   const libraryCache = await stats();
-  assert.ok(libraryCache.length > 0 && libraryCache.every(entry => !entry.active && entry.suspended && entry.pages <= 1 && entry.pixels <= 4_000_000), JSON.stringify(libraryCache));
+  assert.ok(libraryCache.length > 0 && libraryCache.every(entry => !entry.active && entry.suspended && entry.pages <= 1 && entry.pixels <= 12_000_000), JSON.stringify(libraryCache)); // 同上，每页上限 1200 万
   await page.getByRole('button', { name: `打开 ${names[0]}`, exact: true }).click(); await ready(5);
   report.push({ test: 'library view suspends warm readers down to one page; reading state survives reopening', passed: true });
 

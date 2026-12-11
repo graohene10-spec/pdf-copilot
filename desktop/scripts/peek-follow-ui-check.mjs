@@ -22,9 +22,9 @@ import { followPdf, FOLLOW_MD, FOLLOW_MD_LONG } from './peek-follow/fixtures.mjs
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
-const port = Number(args.port || 1683)
-if (!(port >= 1680 && port <= 1699)) { console.error('需要 port=1680…1699'); process.exit(2) }
-const shots = resolve(root, args.shots || 'artifacts/peek-follow-ui-check')
+const port = Number(args.port || process.env.UI_CHECK_PORT || 1683)
+if (!process.env.UI_CHECK_PORT && !(port >= 1680 && port <= 1699)) { console.error('需要 port=1680…1699'); process.exit(2) } // 统一入口给了端口就照它的
+const shots = resolve(root, args.shots || process.env.UI_CHECK_OUT || 'artifacts/peek-follow-ui-check')
 const cacheDir = resolve(args.cache || resolve(tmpdir(), `kaizhi-peek-follow-vite-${port}`))
 const [width, height] = (args.size || '1280x800').split('x').map(Number)
 const only = args.only ? args.only.split(',') : ['pdf', 'md', 'explain']

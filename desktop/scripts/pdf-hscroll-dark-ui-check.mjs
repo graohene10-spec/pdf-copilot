@@ -5,10 +5,17 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { samplePdf, imagePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
-const port = 1477, origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
+const port = vitePort(1477), origin = `http://127.0.0.1:${port}`;
 let server, browser;
+// 新装的应用第一次打开会自动弹出「使用教程」，它的画面盖在阅读区右下角、挡住横向滚动条的轨道：先记成不再自动弹出（同 ui-check/lib.mjs 的 newSession）。
+async function quietContext(options) {
+  const context = await browser.newContext(options);
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
+  return context;
+}
 async function openPdf(page, name, buffer) {
   await page.goto(origin);
   const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: '加入文档', exact: true }).click();
@@ -28,11 +35,11 @@ const lum = ([r, g, b]) => .2126 * r + .7152 * g + .0722 * b;
 const hue = ([r, g, b]) => { const max = Math.max(r, g, b), min = Math.min(r, g, b); if (max === min) return null; const d = max - min; const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; };
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-pdf-hscroll-dark-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('pdf-hscroll-dark-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
 
   // ---- Horizontal scrolling ------------------------------------------------
-  let page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' })).newPage(); page.setDefaultTimeout(30000);
+  let page = await (await quietContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' })).newPage(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
   await openPdf(page, '横向滚动.pdf', samplePdf(3, false, true, { lines: { 1: ['LEFT EDGE wide line .......... RIGHT EDGE'] } }));
   assert.equal(await page.locator('.pdf-hscroll').isVisible(), false, 'No horizontal bar while the page fits.');
@@ -70,7 +77,7 @@ try {
   await page.context().close();
 
   // ---- Dark mode ----------------------------------------------------------
-  page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' })).newPage(); page.setDefaultTimeout(30000);
+  page = await (await quietContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' })).newPage(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
   await openPdf(page, '深色模式.pdf', imagePdf());
   assert.equal(await page.locator('.pdf-canvas').first().evaluate(element => getComputedStyle(element).filter), 'url("#kaizhi-pdf-dark")');

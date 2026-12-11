@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { GPU_ARGS, launch, seed, setAppearance } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
-import { startVite, startModel, newSession, sleep, tocBook, MD_SAMPLE } from './release-173/lib.mjs'
+import { startVite, startModel, newSession, sleep, tocBook, MD_SAMPLE } from './ui-check/lib.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
 if (!args.out) { console.error('用法：node scripts/release-173-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=cx-light,cx-dark,warm-light,cx-light-1280]'); process.exit(2) }

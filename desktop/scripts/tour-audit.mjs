@@ -23,13 +23,13 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
-const port = Number(args.port)
-if (!(port >= 1540 && port <= 1559)) { console.error('需要 port=1540…1559'); process.exit(2) }
+const port = Number(args.port || process.env.UI_CHECK_PORT)
+if (!process.env.UI_CHECK_PORT && !(port >= 1540 && port <= 1559)) { console.error('需要 port=1540…1559'); process.exit(2) } // 统一入口给了端口就照它的
 const style = args.style || 'glass', dark = args.dark === '1', loops = Number(args.loops || 2), tag = args.tag || 'run', shots = args.shots === '1' || args.shots === '2', clickShots = args.shots === '2'
 const extra = (args.extra || '').split(',').filter(Boolean).map(item => { const [part, beat, ms] = item.split(':'); return { part, beat: Number(beat), ms: Number(ms) } })
 const only = args.chapters ? args.chapters.split(',') : null
 const width = Number(args.w || 1280), height = Number(args.h || 820)
-const out = resolve(root, args.out || 'artifacts/tour-audit')
+const out = resolve(root, args.out || process.env.UI_CHECK_OUT || 'artifacts/tour-audit')
 const cacheDir = resolve(args.cache || resolve(tmpdir(), `kaizhi-tour-audit-vite-${port}`))
 const name = `${style}${dark ? '-dark' : ''}`
 await mkdir(out, { recursive: true })

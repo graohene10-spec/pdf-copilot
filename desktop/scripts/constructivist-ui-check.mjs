@@ -26,7 +26,7 @@ const machine = page => page.evaluate(() => {
     still: !!host?.querySelector('.mch-still'), old: !!document.querySelector('.app-shell > .manifold-doodle:not(.preview)') }
 })
 
-const { server, origin } = await startVite(Number(process.env.CX_PORT || 1561))
+const { server, origin } = await startVite(Number(process.env.CX_PORT || process.env.UI_CHECK_PORT || 1561))
 const browser = await launch()
 async function session(options = {}, seedOptions = {}) {
   const s = await newPage(browser, { origin, ...options })
@@ -239,10 +239,15 @@ try {
     check('M5：当前标签的斜切块在标签之间滑过去', before?.visible && moving.m !== before.m && moving.anims > 0, { before, moving })
     await page.locator('.tab-strip .file-tab', { hasText: 'refbook' }).locator('button[role="tab"]').click(); await sleep(1500)
     const out = () => page.evaluate(() => { const s = document.querySelector('.document-outline > .cx-outslider'); return s && { visible: s.classList.contains('visible'), transform: s.style.transform, anims: s.getAnimations().length } })
+    // 「当前章节」按页内位置算（PdfReader.vue currentOutline）：停在第 1 页最上面、还没读到第一个标题时没有当前项，斜切块不显示。
+    // 先点第一条，让目录有一个当前项，再点另一条看它滑过去。
+    await page.locator('.document-outline > button').first().click(); await sleep(1500)
     const o0 = await out()
-    await page.locator('.document-outline button').filter({ hasText: /^2\.3/ }).first().click(); await sleep(80)
-    const o1 = await out(); await sleep(800)
-    check('M4：点目录里的另一项，当前项的斜切块滑过去', o0?.visible && o1.transform !== o0.transform && o1.anims > 0, { o0, o1 })
+    // 滑动只有 240ms：不在点完后某一刻去抓动画（机器忙时会错过），改成点之前挂上 transitionrun，数 transform 有没有滑过。
+    await page.evaluate(() => { window.__cxSlid = 0; document.querySelector('.document-outline > .cx-outslider').addEventListener('transitionrun', event => { if (event.propertyName === 'transform') window.__cxSlid++ }) })
+    await page.locator('.document-outline button').filter({ hasText: /^2\.3/ }).first().click(); await sleep(800)
+    const o1 = { ...await out(), slid: await page.evaluate(() => window.__cxSlid) }
+    check('M4：点目录里的另一项，当前项的斜切块滑过去', o0?.visible && o1.transform !== o0.transform && o1.slid > 0, { o0, o1 })
     const o2 = await out()
     await page.locator('.pdf-scroll').hover(); for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 900); await sleep(60) }
     let o3

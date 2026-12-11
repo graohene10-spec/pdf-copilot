@@ -4,12 +4,13 @@ import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { viteOptions, vitePort, outDir, showLibrary, passed } from './ui-check/lib.mjs';
 
-const port = Number(process.env.PHYDOG_SETTINGS_UI_PORT || 1451);
+const port = vitePort(Number(process.env.PHYDOG_SETTINGS_UI_PORT || 1451));
 const origin = process.env.PHYDOG_SETTINGS_UI_URL || `http://127.0.0.1:${port}`;
-const folder = resolve('artifacts');
+const folder = outDir();
 await mkdir(folder, { recursive: true });
-const report = [], errors = [], remoteRequests = [];
+const report = passed(folder), errors = [], remoteRequests = [];
 let server, browser, context, page;
 let fileChoosers = 0;
 const settings = () => page.getByRole('dialog', { name: '设置', exact: true });
@@ -45,6 +46,16 @@ async function openSettings(tab = '外观') {
   await settings().waitFor();
   await settings().getByRole('button', { name: tab, exact: true }).click();
 }
+// 改过东西还没保存时，取消、Esc、点遮罩都先在底栏问一句「放弃改动？」（SettingsDialog.vue requestClose，写这个检查时还没有）：
+// 点「放弃」才关上、丢掉草稿。没改过就直接关。close 是触发关闭的那一下（点「取消」、按 Esc 或点遮罩）。
+async function dismiss(close) {
+  await close();
+  await page.waitForFunction(() => document.querySelector('#discard-question') || !document.querySelector('.settings-dialog') || document.querySelector('.settings-pop-leave-active'));
+  const discard = settings().getByRole('alertdialog', { name: '放弃改动？', exact: true });
+  if (await discard.count()) await discard.getByRole('button', { name: '放弃', exact: true }).click();
+  await settings().waitFor({ state: 'hidden' });
+}
+const cancel = () => dismiss(() => settings().getByRole('button', { name: '取消', exact: true }).click());
 async function save() {
   const button = settings().getByRole('button', { name: '保存', exact: true });
   assert.equal(await button.isEnabled(), true);
@@ -70,11 +81,13 @@ async function markdownStyle(fontSize, contentWidth) {
 
 try {
   if (!process.env.PHYDOG_SETTINGS_UI_URL) {
-    server = await createServer({ cacheDir: resolve('artifacts/vite-settings-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/public/vendor/**', '**/artifacts/**', '**/test-results/**'] } } });
+    server = await createServer(viteOptions('settings-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/public/vendor/**', '**/artifacts/**', '**/test-results/**'] } } }));
     await server.listen();
   }
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   context = await browser.newContext({ viewport: { width: 1440, height: 960 }, colorScheme: 'dark' });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   page.on('filechooser', () => fileChoosers++);
@@ -84,6 +97,8 @@ try {
     await route.abort();
   });
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
+  // 打开应用时文档库收着（0.9.4 起，默认风格铅笔草稿先只看到底板）：展开它，不写任何设置（下面要查「还没存过设置」）。
+  await showLibrary(page);
   await page.getByRole('button', { name: '打开 阅读工作台指南.md', exact: true }).waitFor();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await storedPreferences(), null);
@@ -93,15 +108,19 @@ try {
   report.push('System theme follows live light/dark changes.');
 
   // Saving only AI metadata must not create or rewrite general preferences.
+  // AI 设置改版（AiSettings.vue）：没有「服务商」下拉了，改成先在「连接服务」里给各家填 API Key，再在「每个功能用哪个模型」里给阅读助手选服务。
   await openSettings('AI');
-  await settings().getByLabel('服务商', { exact: true }).selectOption('openai');
-  await settings().getByLabel('API Key', { exact: true }).fill('fake-settings-ui-key');
+  await settings().getByLabel('阅读助手用的服务', { exact: true }).selectOption('openai');
+  await settings().locator('details.link summary').filter({ hasText: 'OpenAI API' }).click();
+  await settings().getByLabel('OpenAI API API Key', { exact: true }).fill('fake-settings-ui-key');
   await save();
   assert.equal(await storedPreferences(), null);
   assert.equal(await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)]))).includes('fake-settings-ui-key')), false);
   report.push('AI-only save closes the unified dialog without creating general defaults or storing the browser key.');
 
   await openSettings();
+  // 写这个检查时默认风格就是液态玻璃；现在默认是铅笔草稿，透明度、底板图片这些设置只在液态玻璃下出现：在这里一并换成液态玻璃。
+  await settings().getByRole('radio', { name: '液态玻璃风格', exact: true }).click();
   await settings().getByLabel('主题', { exact: true }).selectOption('dark');
   await settings().getByLabel('默认文档视图', { exact: true }).selectOption('list');
   await shot('settings-ui-appearance.png');
@@ -115,7 +134,10 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   await page.locator('.document-collection.list').waitFor();
   const initial = await storedPreferences();
-  assert.deepEqual(initial.appearance, { theme: 'dark', style: 'glass', sketchAnswerFont: 'mashanzheng', manifold: { show: true, reader: false, shapes: ['calabi', 'hopf', 'klein', 'boy', 'breather', 'dini', 'torus', 'knot', 'transformer', 'cnn', 'mlp', 'lstm', 'autoencoder', 'dna', 'lorenz', 'cayley', 'higgs', 'dijkstra', 'life', 'tree', 'racks'] }, libraryView: 'list', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] });
+  // 外观设置多了好几项（流形的 known、构成主义的 loops 等，画面名单也变了）：不再把当时的默认值整个抄在这里，
+  // 改成和应用自己的默认外观（settings/model.ts defaultPreferences）比，只有这里动过的三项（风格、主题、文档视图）不同。
+  const defaultAppearance = await page.evaluate(async () => (await import('/src/settings/index.ts')).defaultPreferences().appearance);
+  assert.deepEqual(initial.appearance, { ...defaultAppearance, theme: 'dark', style: 'glass', libraryView: 'list' });
   assert.equal(initial.pdf.initialZoom, 125);
   assert.equal(initial.pdf.zoomStep, 10);
   report.push('Theme, default list view and PDF numeric preferences save through the real browser adapter.');
@@ -141,10 +163,9 @@ try {
   await slider.press('ArrowRight');
   assert.equal(await slider.inputValue(), '71');
   await materialTransparency(71);
-  await settings().getByRole('button', { name: '取消', exact: true }).click();
-  await settings().waitFor({ state: 'hidden' });
+  await cancel();
   await materialTransparency(70);
-  report.push('Continuous transparency values and both endpoints preview, persist, reload, adjust with keyboard and roll back on Cancel.');
+  report.push('Continuous transparency values and both endpoints preview, persist, reload, adjust with keyboard and roll back on Cancel (after confirming 放弃改动？).');
 
   const imageData = await page.evaluate(() => {
     const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720;
@@ -167,8 +188,7 @@ try {
   await settings().getByAltText('底板图片预览', { exact: true }).evaluate(image => image.decode());
   assert.equal(await page.locator('html').getAttribute('data-background'), 'custom');
   assert.deepEqual(await storedPreferences(), beforeWallpaper);
-  await settings().getByRole('button', { name: '取消', exact: true }).click();
-  await settings().waitFor({ state: 'hidden' });
+  await cancel();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.locator('html').getAttribute('data-background'), 'default');
   await materialTransparency(70);
@@ -198,10 +218,9 @@ try {
   await acceptScene();
   assert.equal(await page.locator('html').getAttribute('data-background'), 'default');
   assert.deepEqual(await storedPreferences(), wallpaper);
-  await settings().press('Escape');
-  await settings().waitFor({ state: 'hidden' });
+  await dismiss(() => settings().press('Escape'));
   assert.equal(await page.locator('html').getAttribute('data-background'), 'custom');
-  report.push('Local image uploads are re-encoded, preview without saving, persist after reload, reject unsupported files, and restore the previous image on Cancel/Escape.');
+  report.push('Local image uploads are re-encoded, preview without saving, persist after reload, reject unsupported files, and restore the previous image on Cancel/Escape once 放弃改动？ is confirmed.');
 
   await openSettings();
   await setTransparency(92);
@@ -222,15 +241,13 @@ try {
     library.setSetting = window.__settingsOriginalSave;
     delete window.__settingsOriginalSave;
   });
-  await settings().getByRole('button', { name: '取消', exact: true }).click();
-  await settings().waitFor({ state: 'hidden' });
+  await cancel();
   await materialTransparency(61);
   assert.equal(await page.locator('html').getAttribute('data-background'), 'custom');
 
   await openSettings();
   await setTransparency(9);
-  await page.locator('.settings-backdrop').click({ position: { x: 10, y: 10 } });
-  await settings().waitFor({ state: 'hidden' });
+  await dismiss(() => page.locator('.settings-backdrop').click({ position: { x: 10, y: 10 } }));
   await materialTransparency(61);
   await openSettings();
   await settings().getByRole('button', { name: '恢复默认底板', exact: true }).click();
@@ -242,7 +259,7 @@ try {
   assert.equal((await storedPreferences()).appearance.background, null);
   assert.equal(await page.locator('html').getAttribute('data-background'), 'default');
   assert.equal(await page.locator('html').evaluate(element => element.style.getPropertyValue('--custom-workspace-image')), '');
-  report.push('Storage failure leaves persisted appearance intact and the draft retryable; backdrop cancellation rolls back immediately; resetting wallpaper persists the built-in background.');
+  report.push('Storage failure leaves persisted appearance intact and the draft retryable; backdrop cancellation rolls back as soon as 放弃改动？ is confirmed; resetting wallpaper persists the built-in background.');
 
   // Hold an actual image decode until its dialog has been cancelled and reopened.
   await page.evaluate(() => {
@@ -260,8 +277,7 @@ try {
   await settings().getByLabel('底板图片文件', { exact: true }).setInputFiles(upload);
   await page.waitForFunction(() => typeof window.__settingsReleaseDecode === 'function');
   assert.equal(await settings().getByRole('button', { name: '保存', exact: true }).isEnabled(), false);
-  await settings().getByRole('button', { name: '取消', exact: true }).click();
-  await settings().waitFor({ state: 'hidden' });
+  await cancel();
   await openSettings();
   await setTransparency(55);
   await page.evaluate(() => {
@@ -276,26 +292,27 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-background'), 'default');
   await materialTransparency(55);
   assert.equal((await storedPreferences()).appearance.background, null);
-  await settings().getByRole('button', { name: '取消', exact: true }).click();
-  await settings().waitFor({ state: 'hidden' });
+  await cancel();
   await materialTransparency(70);
   report.push('An image finishing after cancellation cannot modify a reopened dialog or resurrect its wallpaper; Save is disabled during processing.');
 
+  // 「模型」现在按功能分开填，阅读助手那一格叫「阅读助手模型」（AiSettings.vue 的 ModelCombo）。
   await openSettings('AI');
-  await settings().getByLabel('模型', { exact: true }).fill('settings-ui-cross-tab-model');
+  await settings().getByLabel('阅读助手模型', { exact: true }).fill('settings-ui-cross-tab-model');
   await settings().getByRole('button', { name: '阅读', exact: true }).click();
   await settings().getByRole('button', { name: 'AI', exact: true }).click();
-  assert.equal(await settings().getByLabel('模型', { exact: true }).inputValue(), 'settings-ui-cross-tab-model');
+  assert.equal(await settings().getByLabel('阅读助手模型', { exact: true }).inputValue(), 'settings-ui-cross-tab-model');
   await settings().getByRole('button', { name: '阅读', exact: true }).click();
   await save();
   await openSettings('AI');
-  assert.equal(await settings().getByLabel('模型', { exact: true }).inputValue(), 'settings-ui-cross-tab-model');
+  assert.equal(await settings().getByLabel('阅读助手模型', { exact: true }).inputValue(), 'settings-ui-cross-tab-model');
   await settings().getByRole('button', { name: '取消', exact: true }).click();
   await settings().waitFor({ state: 'hidden' });
   report.push('AI drafts survive tab switches; saving from Reading also persists the visited AI configuration.');
 
   await openSettings('AI');
-  await settings().locator('summary').filter({ hasText: '多文件提问' }).click();
+  // 「多文件提问」那一栏改叫「同时提问上限」（AiSettings.vue）。
+  await settings().locator('summary').filter({ hasText: '同时提问上限' }).click();
   await settings().getByLabel('同时运行的提问', { exact: true }).fill('3');
   await settings().getByLabel('问候样式', { exact: true }).selectOption('custom');
   await settings().getByLabel('自定义问候，每行一句', { exact: true }).fill('保存重试');

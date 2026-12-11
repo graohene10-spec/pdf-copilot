@@ -15,10 +15,10 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
-import { startVite, startModel, newSession, sleep, tocBook, coverBook, MD_SAMPLE, TOC_EXPECTED, ROOT } from './release-173/lib.mjs'
+import { startVite, startModel, newSession, sleep, tocBook, coverBook, MD_SAMPLE, TOC_EXPECTED, ROOT } from './ui-check/lib.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
-const VITE_PORT = Number(args.port || 1710), MODEL_PORT = Number(args.model || 1711)
+const VITE_PORT = Number(args.port || process.env.UI_CHECK_PORT || 1710), MODEL_PORT = Number(args.model || process.env.UI_CHECK_MODEL_PORT || 1711)
 const out = resolve(args.out || join(ROOT, 'artifacts', 'release-173-cross'))
 const only = args.only ? args.only.split(',').map(item => item.trim()).filter(Boolean) : null
 mkdirSync(out, { recursive: true })

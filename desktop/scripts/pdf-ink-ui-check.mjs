@@ -5,9 +5,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, showLibrary, passed as checklist } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [], remoteRequests = [];
-const port = Number(process.env.PHYDOG_PDF_INK_UI_PORT || 1494), origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir(), checks = checklist(artifacts), errors = [], remoteRequests = [];
+const port = vitePort(process.env.PHYDOG_PDF_INK_UI_PORT || 1494), origin = `http://127.0.0.1:${port}`;
 const name = '手写标记验证.pdf';
 const lines = { 1: ['Ink markup check: page one', 'A highlighted sentence on line two', 'Underline this third line of text', 'Fourth line for the pen stroke', 'Fifth line stays readable', 'Sixth line selects normally'], 2: ['Second page heading', 'Second page body text'], 3: ['Third page'], 4: ['Fourth page'] };
 let server, browser, page, passed = false;
@@ -73,7 +74,7 @@ async function pathBox(number, tool) {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ cacheDir: resolve(artifacts, 'vite-pdf-ink-ui'), optimizeDeps: { entries: ['index.html'], include: ['vue', 'pdfjs-dist', 'perfect-freehand', 'markdown-it', 'katex', '@tauri-apps/api/window', '@tauri-apps/api/webview', '@tauri-apps/api/core', '@tauri-apps/plugin-dialog'] }, server: { host: '127.0.0.1', port, strictPort: true, watch: null } });
+  server = await createServer(viteOptions('pdf-ink-ui', { optimizeDeps: { entries: ['index.html'], include: ['vue', 'pdfjs-dist', 'perfect-freehand', 'markdown-it', 'katex', '@tauri-apps/api/window', '@tauri-apps/api/webview', '@tauri-apps/api/core', '@tauri-apps/plugin-dialog'] }, server: { host: '127.0.0.1', port, strictPort: true, watch: null } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1400, height: 950 }, colorScheme: 'light' });
@@ -211,7 +212,9 @@ try {
   for (const key of ['left', 'top', 'width', 'height']) assert.ok(Math.abs(after[key] - before[key]) < .006, `Stroke ${key} relative to the page is unchanged (${before[key]} → ${after[key]}).`);
   assert.ok(Math.abs(after.pixels / before.pixels - after.pageWidth / before.pageWidth) < .03, 'The stroke scales with the page.');
   checks.push(`Zooming ${scaleBefore} → ${await page.locator('.reader-zoom button').nth(1).innerText()} scales the stroke with the page and keeps it on the same words.`);
-  await page.locator('[data-tip="适应宽度"]').click(); await ready(1);
+  // 工具条改版后，百分比按钮（ZoomChip 的 .zoom-fit）单击就是适应宽度；单击要等 220ms 确认不是双击才生效（ZoomChip.vue tap()），等它按下再往下。
+  await page.locator('.reader-tools .reader-zoom .zoom-fit').click();
+  await page.locator('.reader-tools .reader-zoom .zoom-fit[aria-pressed="true"]').waitFor(); await ready(1);
 
   // Dark theme: the ink layer uses the same tone-mapped filter as the page canvas.
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
@@ -223,7 +226,10 @@ try {
   checks.push('In the dark theme the ink layer uses the same inversion as the PDF canvas, so marks stay in page space.');
 
   // Persistence: reload and reopen the document.
-  await page.reload();
+  // 阅读位置停下 800ms 后才存（src/App.vue readingProgress()）：等存成第 1 页再刷新，重新打开时才会像原来那样落在第 1 页。
+  const storedPage = () => page.evaluate(async name => { const { library } = await import('/src/sdk/index.ts'); return (await library.list()).find(doc => doc.name === name)?.page; }, name);
+  for (const started = Date.now(); await storedPage() !== 1;) { if (Date.now() - started > 15000) throw new Error('The reading position on page 1 was not saved.'); await page.waitForTimeout(100); }
+  await page.reload(); await showLibrary(page);
   await page.getByRole('button', { name: `打开 ${name}`, exact: true }).click();
   await ready(1); await layer(1);
   await paths(1, 'pen').first().waitFor().catch(async error => {

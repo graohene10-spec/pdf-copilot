@@ -4,11 +4,12 @@ import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { viteOptions, vitePort, outDir, showLibrary, setAppearance, passed } from './ui-check/lib.mjs';
 
-const port = Number(process.env.PHYDOG_GLASS_SHAPE_UI_PORT || 1476);
+const port = vitePort(Number(process.env.PHYDOG_GLASS_SHAPE_UI_PORT || 1476));
 const origin = `http://127.0.0.1:${port}`;
-const artifacts = resolve('artifacts');
-const checks = [], errors = [], remoteRequests = [], states = [];
+const artifacts = outDir();
+const checks = passed(artifacts), errors = [], remoteRequests = [], states = [];
 let server, browser, page;
 const settle = async () => {
   await page.waitForFunction(() => !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.sidebar-enter-active,.sidebar-leave-active,.outline-enter-active,.outline-leave-active,.settings-pop-enter-active,.settings-pop-leave-active'));
@@ -16,6 +17,14 @@ const settle = async () => {
 };
 const ready = () => page.waitForFunction(() => document.querySelector('#page-surface')?.classList.contains('page-ready') && !document.querySelector('#page-surface')?.classList.contains('pdf-preview'));
 const dialog = () => page.getByRole('dialog', { name: '设置', exact: true });
+// 改过东西还没保存时，「取消」先在底栏问一句「放弃改动？」（SettingsDialog.vue requestClose，写这个检查时还没有）：点「放弃」才关上。没改过就直接关。
+async function cancelSettings() {
+  await dialog().getByRole('button', { name: '取消', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#discard-question') || !document.querySelector('.settings-dialog') || document.querySelector('.settings-pop-leave-active'));
+  const discard = dialog().getByRole('alertdialog', { name: '放弃改动？', exact: true });
+  if (await discard.count()) await discard.getByRole('button', { name: '放弃', exact: true }).click();
+  await dialog().waitFor({ state: 'detached' });
+}
 const shot = name => page.screenshot({ path: resolve(artifacts, name), animations: 'disabled' });
 const style = locator => locator.evaluate(element => {
   const css = getComputedStyle(element);
@@ -76,10 +85,12 @@ async function importEntry(name, payload) {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**', '**/public/vendor/**'] } } });
+  server = await createServer(viteOptions('glass-shape-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**', '**/public/vendor/**'] } } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 940 }, deviceScaleFactor: 1, colorScheme: 'light' });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
@@ -87,6 +98,9 @@ try {
     remoteRequests.push(route.request().url()); return route.abort();
   });
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
+  // 写这个检查时默认风格还是液态玻璃（量的就是玻璃的形状）；现在默认是铅笔草稿。打开时文档库收着，先展开。
+  await setAppearance(page, { style: 'glass' });
+  await showLibrary(page);
   await page.getByRole('button', { name: '打开 PDF 阅读示例.pdf', exact: true }).waitFor();
   await importEntry('Visible sidebar', 'Glass sidebar import.md');
   await page.getByRole('button', { name: '文档库', exact: true }).click(); await settle();
@@ -125,12 +139,12 @@ try {
     if (await outline.count() === 0) throw new Error('Markdown outline control was not found.');
     if (await outline.evaluate(element => element.classList.contains('active'))) { await outline.click(); await settle(); }
     await compareState(`${theme}: Markdown outline`, outline, () => outline.click(), () => outline.click());
-    const source = page.locator('.markdown-reader .quiet-button').filter({ hasText: /查看源码|阅读视图/ });
+    // 「查看源码 / 阅读视图」现在是只有图标的按钮，名字在 aria-label 上（MarkdownReader.vue）。
+    const source = page.locator('.markdown-reader .quiet-button:is([aria-label="查看源码"], [aria-label="阅读视图"])');
     await compareState(`${theme}: Markdown source`, source, () => source.click(), () => source.click());
     const star = page.locator('[data-tip="收藏文档"], [data-tip="取消收藏"]');
     await compareState(`${theme}: favorite control`, star, () => star.click(), () => star.click());
-    const details = page.locator('[data-tip="文档详情与标签"]');
-    await compareState(`${theme}: details control`, details, () => details.click(), () => page.locator('[data-tip="关闭文档详情"]').click());
+    // 阅读时顶栏的「文档详情与标签」按钮已经没有了：文档详情改成在文档库卡片的右键菜单里点「详情与标签…」打开的对话框（App.vue）。这一项删掉。
     const ai = page.getByRole('button', { name: '阅读助手', exact: true });
     await compareState(`${theme}: AI assistant`, ai, () => ai.click());
     await indicator(`${theme}: file tabs`, '.tab-strip', '.file-tab.selected');
@@ -171,9 +185,9 @@ try {
     await shot(`glass-shape-settings-${theme}.png`);
     await dialog().getByRole('button', { name: 'AI', exact: true }).click(); await settle();
     await shapes(`${theme}: AI settings`, '.ai-settings input,.ai-settings select,.ai-settings button', { minRadius: 6 });
-    await dialog().getByRole('button', { name: '取消', exact: true }).click(); await dialog().waitFor({ state: 'detached' });
+    await cancelSettings();
     await libraryTab.click(); await settle();
-    checks.push(`${theme}: category, list, library/file tabs, Markdown/PDF modes, details, AI, settings category and glass selection preserve foreground including hover.`);
+    checks.push(`${theme}: category, list, library/file tabs, Markdown/PDF modes, AI, settings category and glass selection preserve foreground including hover.`);
 
     // Accessibility materials suppress pointer movement, but retain the indicator's
     // layout translation: the selected item is often far from the group's origin.
@@ -196,7 +210,7 @@ try {
         await applyMaterial();
         await dialog().getByRole('button', { name: '快捷键', exact: true }).click(); await settle();
         await indicator(`${theme}/${material}: settings category`, '.settings-tabs', 'button.selected');
-        await dialog().getByRole('button', { name: '取消', exact: true }).click(); await dialog().waitFor({ state: 'detached' });
+        await cancelSettings();
         await libraryTab.click(); await settle();
         await page.locator('.workspace-nav button').filter({ hasText: '全部文档' }).click(); await settle();
       } finally {
@@ -234,8 +248,18 @@ try {
   await page.evaluate(async () => { const { library } = await import('/src/sdk/index.ts'); for (const doc of await library.list()) await library.remove(doc.id); });
   await page.reload(); await page.locator('.library-empty h2').waitFor(); await settle();
   assert.equal(await page.locator('.library-empty h2').innerText(), '暂无文档');
-  assert.equal(await page.locator('.library-empty button').count(), 0);
-  await importEntry('Empty library', 'Glass empty import.md');
+  // 改版（commit 5a5c629）：空文档库里原来只有一句「点击“加入文档”添加…」的说明、没有按钮，全窗口只有侧栏一个入口；
+  // 现在说明换成了空状态里自己的「加入文档」按钮（App.vue .library-empty）。改查：空状态里只有这一个按钮，它和侧栏的一样打开多选的文件框、能导入。
+  assert.deepEqual(await page.locator('.library-empty button').allInnerTexts(), ['加入文档']);
+  assert.equal(await page.getByRole('button', { name: /导入 PDF\s*\/\s*Markdown|^导入文档$/ }).count(), 0, 'Empty library: redundant import buttons are removed.');
+  const emptyChooser = page.waitForEvent('filechooser');
+  await page.locator('.library-empty button').click();
+  const emptyPicker = await emptyChooser;
+  assert.equal(emptyPicker.isMultiple(), true);
+  await emptyPicker.setFiles({ name: 'Glass empty import.md', mimeType: 'text/markdown', buffer: Buffer.from('# Glass empty import.md\n\nA local glass shape UI verification document.\n') });
+  await page.locator('.markdown-paper').waitFor(); await settle();
+  assert.equal(await page.getByRole('tab', { name: 'Glass empty import.md', exact: true }).count(), 1);
+  checks.push('Empty library: its own 加入文档 button opens a multi-file picker and imports Markdown.');
   assert.deepEqual(errors, []); assert.deepEqual(remoteRequests, []);
   console.log(JSON.stringify({ passed: true, checks: checks.length, statePairs: states.length, errors, remoteRequests }));
 } finally {

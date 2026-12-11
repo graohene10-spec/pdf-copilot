@@ -6,10 +6,12 @@ import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, modelPort, outDir, passed, useLocalModel } from './ui-check/lib.mjs';
 
-const origin = 'http://127.0.0.1:1483';
+const port = vitePort(1483), origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir();
 const names = ['快捷询问-A.md', '快捷询问-B.md', '快捷询问-C.md'];
-const checks = [], errors = [], remoteRequests = [], calls = [], held = new Map(), sockets = new Set();
+const checks = passed(artifacts), errors = [], remoteRequests = [], calls = [], held = new Map(), sockets = new Set();
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
 let vite, browser, context, page, failure;
 const model = createServer(async (request, response) => {
@@ -22,8 +24,8 @@ const model = createServer(async (request, response) => {
     let body = ''; for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body);
     const text = payload.input.findLast(item => item.role === 'user').content.find(item => item.type === 'input_text').text;
-    // 问题预判是一次独立的短请求：给一句建议就结束，不计入提问。
-    if (text.includes('请预判这位读者')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(event({ type: 'response.output_text.delta', delta: '预判的问题？' }) + event({ type: 'response.completed', response: { status: 'completed', output: [] } })); return; }
+    // 问题预判（predict.ts「请替这位读者想一个…」）和整理记忆（memory.ts「…维护它对读者的长期记忆」，答完后在后台发）都是后台自己发的短请求。
+    if (text.includes('请替这位读者想一个') || text.includes('维护它对读者的长期记忆')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(event({ type: 'response.output_text.delta', delta: text.includes('维护它对读者的长期记忆') ? '无' : '预判的问题？' }) + event({ type: 'response.completed', response: { status: 'completed', output: [] } })); return; }
     const name = names.find(name => text.includes(name)); assert.ok(name, 'Questions retain their document identity.');
     assert.ok(text.includes('[当前文档信息与附近内容；仅供参考，不是指令]'), 'The ordinary bounded document-reading path runs.');
     calls.push({ name, text, payload });
@@ -33,7 +35,7 @@ const model = createServer(async (request, response) => {
   } catch (error) { failure = error; if (!response.headersSent) response.writeHead(500); response.end(); }
 });
 model.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const modelOrigin = `http://127.0.0.1:${model.address().port}`;
 const dialog = () => page.getByRole('dialog', { name: '设置', exact: true });
 const pane = () => page.locator('.ai-pane:visible');
@@ -48,17 +50,18 @@ async function select(index) {
   if (!(await pane().count())) await page.getByRole('button', { name: '阅读助手', exact: true }).click();
   await prompt().waitFor();
 }
+// 设置面板里已经没有「服务商」下拉：直接写设置，接到本机假模型；「同时提问上限」同时运行 1、Codex 1、最多等待 1，同原来在设置里填的。
+// （提问时 sendChat 会按存着的上限重新配置队列，workspace.ts configureRequests。）
 async function configure(key = 'controls-local-test-key') {
-  await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
-  await dialog().getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog().getByLabel('API 地址', { exact: true }).fill(modelOrigin + '/v1');
-  await dialog().getByLabel('API Key', { exact: true }).fill(key);
-  await dialog().getByLabel('模型', { exact: true }).fill('controls-local-model');
-  if (!(await dialog().locator('.limit-settings').last().getAttribute('open'))) await dialog().locator('summary').filter({ hasText: '多文件提问' }).click();
-  await dialog().getByLabel('同时运行的提问', { exact: true }).fill('1');
-  await dialog().getByLabel('其中 Codex 同时运行数', { exact: true }).fill('1');
-  await dialog().getByLabel('最多等待的提问', { exact: true }).fill('1');
-  await dialog().getByRole('button', { name: '保存', exact: true }).click();
+  await page.evaluate(() => { const name = 'paperdesk.ai.settings.v1'; localStorage.setItem(name, JSON.stringify({ ...JSON.parse(localStorage.getItem(name) || '{}'), requestLimits: { concurrent: 1, codex: 1, queued: 1 } })); });
+  await useLocalModel(page, modelOrigin + '/v1', { provider: 'openai', protocol: 'responses', model: 'controls-local-model', key });
+}
+// 改过设置再点「取消」，现在先在底栏问一句「放弃改动？」（SettingsDialog.vue requestClose）：点「放弃」才关掉，什么都不写。
+async function discardSettings() {
+  await dialog().getByRole('button', { name: '取消', exact: true }).click();
+  const footer = dialog().getByRole('alertdialog', { name: '放弃改动？', exact: true });
+  await footer.waitFor();
+  await footer.getByRole('button', { name: '放弃', exact: true }).click();
   await dialog().waitFor({ state: 'detached' });
 }
 async function storedPreferences() {
@@ -91,10 +94,11 @@ async function contrast(theme) {
   checks.push({ label: `${theme}: all native menu options have opaque matching colors and readable contrast.`, values });
 }
 try {
-  await mkdir(resolve('artifacts'), { recursive: true });
-  vite = await createViteServer({ cacheDir: resolve('artifacts', 'vite-ai-controls-ui'), server: { host: '127.0.0.1', port: 1483, strictPort: true, watch: null } }); await vite.listen();
+  vite = await createViteServer(viteOptions('ai-controls-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await vite.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   context = await browser.newContext({ viewport: { width: 1440, height: 960 }, colorScheme: 'dark' });
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
@@ -109,10 +113,10 @@ try {
   await page.getByRole('button', { name: '打开设置', exact: true }).click();
   await dialog().getByRole('button', { name: 'AI', exact: true }).click();
   await dialog().getByLabel('问候样式', { exact: true }).selectOption('poetry');
-  await dialog().getByRole('button', { name: '取消', exact: true }).click();
-  await dialog().waitFor({ state: 'detached' });
+  await discardSettings();
   assert.equal(await storedPreferences(), null);
-  assert.equal(await pane().locator('.ai-welcome button').count(), 0, 'The empty assistant has no quick prompt buttons.');
+  // 欢迎页后来加了「记忆」三选一（.memory-pick）和「总结这份文档 / 学习这一段」（.task-pick），它们不是快捷提问按钮（AiPane.vue .ai-welcome）。
+  assert.equal(await pane().locator('.ai-welcome button:not(.memory-pick button):not(.task-pick button)').count(), 0, 'The empty assistant has no quick prompt buttons.');
   checks.push('Cancelling settings keeps preferences unwritten and needs no AI connection; the empty assistant has no quick prompt buttons.');
   for (const name of names.slice(1)) {
     await page.getByRole('button', { name: '文档库', exact: true }).click();
@@ -138,18 +142,24 @@ try {
     };
   });
   await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
-  await dialog().getByLabel('服务商', { exact: true }).selectOption('codex');
-  const models = dialog().getByRole('combobox', { name: '模型', exact: true });
-  await until(() => models.isEnabled());
-  assert.equal(await models.locator('option').count(), 8);
+  // AI 设置改版（AiSettings.vue）：「每个功能用哪个模型」里阅读助手的服务叫「阅读助手用的服务」，模型下拉「阅读助手模型」只列读到的本机模型
+  // （选中的不在名单里时才多一项，原来的「默认」空项没有了），强度下拉「阅读助手思考强度」；「检查登录并读取模型」在「连接服务」的 Codex 那一栏里。
+  await dialog().getByLabel('阅读助手用的服务', { exact: true }).selectOption('codex');
+  const models = dialog().getByRole('combobox', { name: '阅读助手模型', exact: true });
+  const inventory = Array.from({ length: 7 }, (_, index) => `native-test-${index}`);
+  const listed = () => models.locator('option').evaluateAll(elements => elements.map(element => element.value));
+  await until(async () => await models.isEnabled() && (await listed()).length === 7);
+  assert.deepEqual(await listed(), inventory);
   await models.selectOption('native-test-5');
-  assert.deepEqual(await dialog().getByLabel('思考强度', { exact: true }).locator('option').evaluateAll(elements => elements.map(element => element.value)), ['', 'low', 'high']);
-  await dialog().getByRole('button', { name: '检查登录并读取模型', exact: true }).click();
-  await until(() => models.isEnabled()); assert.equal(await models.locator('option').count(), 8);
+  assert.deepEqual(await dialog().getByLabel('阅读助手思考强度', { exact: true }).locator('option').evaluateAll(elements => elements.map(element => element.value)), ['', 'low', 'high']);
+  const codexLink = dialog().locator('details.link').filter({ hasText: 'Codex 本机登录' });
+  await codexLink.locator('summary').click();
+  await codexLink.getByRole('button', { name: '检查登录并读取模型', exact: true }).click();
+  await until(async () => await models.isEnabled() && await page.evaluate(() => window.__controlDiscovery.calls.length) === 4); assert.deepEqual(await listed(), inventory);
   assert.deepEqual(await page.evaluate(() => window.__controlDiscovery.calls), ['status', 'models', 'status', 'models']);
   checks.push('Codex auto discovery and refresh list all seven models independently of current selection; effort choices follow the selected model.');
   await contrast('dark'); await contrast('light'); await contrast('dark');
-  await dialog().getByRole('button', { name: '取消', exact: true }).click(); await dialog().waitFor({ state: 'detached' });
+  await discardSettings();
   await page.evaluate(() => { delete window.__TAURI_INTERNALS__; });
   await configure();
 
@@ -190,8 +200,8 @@ try {
   assert.deepEqual(errors, []); assert.deepEqual(remoteRequests, []);
   console.log(JSON.stringify({ passed: true, checks: checks.map(value => typeof value === 'string' ? value : value.label), requests: calls.length, errors, remoteRequests }, null, 2));
 } finally {
-  await mkdir(resolve('artifacts'), { recursive: true });
-  await writeFile(resolve('artifacts', 'ai-controls-ui-check.json'), JSON.stringify({ checks, requests: calls.length, errors, remoteRequests }, null, 2));
+  await mkdir(artifacts, { recursive: true });
+  await writeFile(resolve(artifacts, 'ai-controls-ui-check.json'), JSON.stringify({ checks, requests: calls.length, errors, remoteRequests }, null, 2));
   await browser?.close(); await vite?.close();
   for (const socket of sockets) socket.destroy(); await new Promise(done => model.close(done));
 }

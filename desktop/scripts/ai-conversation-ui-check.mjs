@@ -6,8 +6,10 @@ import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, modelPort, outDir, passed, useLocalModel } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [], remoteRequests = [], asked = [];
+const artifacts = outDir(), checks = passed(artifacts), errors = [], remoteRequests = [], asked = [];
+const port = vitePort(1497), origin = `http://127.0.0.1:${port}`;
 const held = new Map(), sockets = new Set();
 const name = '对话分支验证.md';
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
@@ -20,8 +22,8 @@ const model = createServer(async (request, response) => {
   try {
     let body = ''; for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body);
-    // 问题预判是独立的短请求：给一句建议就结束，不计入这里的提问。
-    if (body.includes('请预判这位读者')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
+    // 问题预判（predict.ts「请替这位读者想一个…」）和整理记忆（memory.ts「…维护它对读者的长期记忆」，答完后在后台发）都是后台自己发的短请求。
+    if (body.includes('请替这位读者想一个') || body.includes('维护它对读者的长期记忆')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: body.includes('维护它对读者的长期记忆') ? '无' : '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
     const question = payload.input.findLast(item => item.role === 'user').content.find(item => item.type === 'input_text').text;
     const job = question.match(/JOB_[A-Z0-9_]+/)?.[0]; assert.ok(job, question);
     asked.push({ job, history: payload.input.filter(item => item.role === 'user').length });
@@ -31,7 +33,7 @@ const model = createServer(async (request, response) => {
   } catch (error) { modelFailure = error; if (!response.headersSent) response.writeHead(500); response.end(); }
 });
 model.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const modelOrigin = `http://127.0.0.1:${model.address().port}`;
 async function until(condition, label = 'condition') {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -59,31 +61,28 @@ async function ask(job) {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ server: { host: '127.0.0.1', port: 1497, strictPort: true, watch: null } });
+  server = await createViteServer(viteOptions('ai-conversation', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
     const url = route.request().url();
-    if (url.startsWith('http://127.0.0.1:1497/') || url.startsWith(modelOrigin + '/')) return route.continue();
+    if (url.startsWith(origin + '/') || url.startsWith(modelOrigin + '/')) return route.continue();
     remoteRequests.push(url); return route.abort();
   });
-  await page.goto('http://127.0.0.1:1497');
+  await page.goto(origin);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles([{ name, mimeType: 'text/markdown', buffer: Buffer.from(`# ${name}\n\n用于检查对话分支、重新生成与编辑。`) }]);
   await page.locator('.markdown-paper').filter({ hasText: '对话分支验证' }).waitFor();
   await page.getByRole('button', { name: '阅读助手', exact: true }).click(); await prompt().waitFor();
-  await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '设置', exact: true });
-  await dialog.getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog.getByLabel('API 地址', { exact: true }).fill(modelOrigin + '/v1');
-  await dialog.getByLabel('API Key', { exact: true }).fill('conversation-local-key');
-  await dialog.getByLabel('模型', { exact: true }).fill('conversation-local-model');
-  await dialog.getByRole('button', { name: '保存', exact: true }).click(); await dialog.waitFor({ state: 'detached' });
-  await pane().getByRole('switch', { name: '当前页上下文与文档检索', exact: true }).uncheck();
+  // 设置面板里已经没有「服务商」下拉：直接写设置，接到本机假模型（Responses 流）。
+  await useLocalModel(page, modelOrigin + '/v1', { provider: 'openai', protocol: 'responses', model: 'conversation-local-model', key: 'conversation-local-key' });
+  await pane().getByRole('switch', { name: '文档上下文', exact: true }).uncheck();
 
   // Two turns, then regenerate the last answer in place.
   await ask('JOB_ONE'); finish('JOB_ONE'); await idle();
@@ -108,7 +107,10 @@ try {
   const history = page.getByRole('dialog', { name: '对话记录', exact: true });
   assert.equal(await history.locator('.history-item').count(), 2);
   assert.equal(await history.locator('.branch-mark').count(), 1);
-  await page.keyboard.press('Escape'); await pane().locator('.title-text').click(); await history.waitFor({ state: 'detached' }).catch(() => {});
+  // 现在 Esc 就能收起对话记录；再点标题反而会重新打开它（以前 Esc 收不起来，要再点一下标题）。只有 Esc 没收起来时才点标题。
+  await page.keyboard.press('Escape');
+  await history.waitFor({ state: 'detached', timeout: 2000 }).catch(() => pane().locator('.title-text').click());
+  await history.waitFor({ state: 'detached' });
   checks.push('Branching copies the conversation up to an answer into a new, marked conversation.');
 
   // Edit the (only) question of the branch: it is replaced and answered again.
@@ -127,7 +129,7 @@ try {
   await ask('JOB_PARALLEL_A');
   await pane().getByRole('button', { name: '新对话', exact: true }).click();
   await until(async () => (await questions().count()) === 0, 'fresh conversation');
-  await pane().getByRole('switch', { name: '当前页上下文与文档检索', exact: true }).uncheck();
+  await pane().getByRole('switch', { name: '文档上下文', exact: true }).uncheck();
   await ask('JOB_PARALLEL_B');
   assert.ok(held.has('JOB_PARALLEL_A') && held.has('JOB_PARALLEL_B'), 'Both conversations run in parallel.');
   checks.push('Two conversations of one document stream at the same time.');

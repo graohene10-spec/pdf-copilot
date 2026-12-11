@@ -9,9 +9,9 @@ import { join, resolve } from 'node:path'
 import { launch, settled, sleep, ROOT } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 
-const VITE_PORT = 1620, MODEL_PORT = 1621
+const VITE_PORT = Number(process.env.UI_CHECK_PORT || 1620), MODEL_PORT = Number(process.env.UI_CHECK_MODEL_PORT || 1621) // 统一入口 ui-check.mjs 用环境变量给端口
 const origin = `http://127.0.0.1:${VITE_PORT}`, modelOrigin = `http://127.0.0.1:${MODEL_PORT}`
-const shots = resolve(process.argv[2] || join(ROOT, 'artifacts', 'assistant-keys'))
+const shots = resolve(process.argv[2] || process.env.UI_CHECK_OUT || join(ROOT, 'artifacts', 'assistant-keys'))
 const results = [], notes = [], errors = [], blocked = []
 let page, browser, vite
 

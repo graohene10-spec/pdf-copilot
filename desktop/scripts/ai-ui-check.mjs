@@ -4,14 +4,19 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
+import { viteOptions, vitePort, outDir, passed, showLibrary, useLocalModel } from './ui-check/lib.mjs';
 
-const server = process.env.PHYDOG_UI_URL ? null : await createServer({ server: { host: '127.0.0.1', port: 1433, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } } });
+const port = vitePort(1433);
+const server = process.env.PHYDOG_UI_URL ? null : await createServer(viteOptions('ai-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } } }));
 await server?.listen();
-const origin = process.env.PHYDOG_UI_URL || 'http://127.0.0.1:1433';
+const origin = process.env.PHYDOG_UI_URL || `http://127.0.0.1:${port}`;
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+// 新手教程（0.10 起）启动 1.4 秒后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」，同 assistant-keys-ui-check。
+await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
 const page = await context.newPage();
-const errors = [], requests = [], report = [];
+const folder = outDir();
+const errors = [], requests = [], report = passed(folder);
 page.on('pageerror', error => errors.push(error.message));
 page.on('requestfailed', request => { if (!request.url().startsWith('https://api.openai.com/')) console.log('requestfailed', request.url(), request.failure()?.errorText); });
 let mode = 'answer', iteration = 0, evidence = null, heldRoute = null;
@@ -22,8 +27,9 @@ await page.route('https://api.openai.com/v1/responses', async route => {
     return;
   }
   const payload = route.request().postDataJSON();
-  // 问题预判是独立的短请求：给一句建议就结束，不计入这里的提问。
-  if (JSON.stringify(payload).includes('请预判这位读者')) { await route.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': origin }, body: response([{ type: 'response.output_text.delta', delta: '预判的问题？' }, { type: 'response.completed', response: { status: 'completed', output: [] } }]) }); return; }
+  // 问题预判（predict.ts「请替这位读者想一个…」）和整理记忆（memory.ts「…维护它对读者的长期记忆」，答完后在后台发）都是后台自己发的短请求。
+  const background = JSON.stringify(payload);
+  if (background.includes('请替这位读者想一个') || background.includes('维护它对读者的长期记忆')) { await route.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': origin }, body: response([{ type: 'response.output_text.delta', delta: background.includes('维护它对读者的长期记忆') ? '无' : '预判的问题？' }, { type: 'response.completed', response: { status: 'completed', output: [] } }]) }); return; }
   requests.push(payload);
   assert.equal(route.request().headers().authorization, 'Bearer fake-ui-key');
   if (mode === 'hold') { heldRoute = route; return; }
@@ -62,11 +68,9 @@ async function open(name) {
   if (!(await page.locator('.ai-pane').isVisible())) await page.getByRole('button', { name: '阅读助手', exact: true }).click();
   await page.locator('.ai-pane').waitFor();
 }
+// 设置面板里已经没有「服务商」下拉：直接写设置，接到 OpenAI（地址仍是 api.openai.com，请求由上面的 page.route 在浏览器里就地应答，不出本机）。
 async function configure() {
-  await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
-  await page.getByLabel('服务商', { exact: true }).selectOption('openai');
-  await page.getByLabel('API Key', { exact: true }).fill('fake-ui-key');
-  await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
+  await useLocalModel(page, 'https://api.openai.com/v1', { provider: 'openai', protocol: 'responses', model: 'gpt-5.4-mini', key: 'fake-ui-key' });
   await page.getByRole('textbox', { name: '向 AI 提问', exact: true }).waitFor();
 }
 async function ask() {
@@ -81,6 +85,7 @@ async function ask() {
 
 try {
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
+  await showLibrary(page); // 0.9.4 起打开应用时文档库是收着的
   await open('阅读工作台指南.md');
   await configure();
   await ask();
@@ -108,7 +113,7 @@ try {
   assert.equal(await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)]))).includes('fake-ui-key')), false);
   report.push('Credentials: API key absent from browser local storage');
   assert.deepEqual(errors, []);
-  const folder = resolve('artifacts'); await mkdir(folder, { recursive: true });
+  await mkdir(folder, { recursive: true });
   await page.screenshot({ path: resolve(folder, 'ai-ui-pdf.png'), fullPage: true, animations: 'disabled' });
   await page.locator('[data-tip="切换深色主题"]').first().click(); await page.waitForFunction(() => !document.documentElement.dataset.themeTransition);
   await page.screenshot({ path: resolve(folder, 'ai-ui-dark.png'), fullPage: true, animations: 'disabled' });

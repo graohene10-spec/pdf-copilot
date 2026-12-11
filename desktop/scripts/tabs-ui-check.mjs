@@ -9,12 +9,14 @@ import { resolve } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, modelPort, outDir, showLibrary, setAppearance, useLocalModel, passed as checklist } from './ui-check/lib.mjs';
 
 const native = !!process.env.PHYDOG_TABS_NATIVE;
-const artifacts = resolve('artifacts'), report = [], errors = [], calls = [], sockets = new Set(), held = new Map(), closed = new Set();
+const artifacts = outDir(), report = checklist(artifacts), errors = [], calls = [], sockets = new Set(), held = new Map(), closed = new Set();
 const names = ['标签验证-A.pdf', '标签验证-B.pdf', '标签验证-C.md'];
 const files = [samplePdf(3, false, true, { lines: { 1: ['ALPHA page one'], 2: ['ALPHA page two evidence'], 3: ['ALPHA final'] } }), samplePdf(2, false, true, { lines: { 1: ['BETA page one'], 2: ['BETA page two evidence'] } }), Buffer.from('# 标签验证 C\n\n' + Array.from({length: 150}, (_, i) => `段落 ${i + 1}：这是用于标签切换和位置恢复的合成内容。\n\n`).join(''))];
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
+const FRESH_SHOT = '.ai-pane .composer-shots img[alt="刚截的图"]';
 let browser, context, page, server, application, fixtureDir, ids = [], oldAi, oldCredential, oldPreferences, backedUp = false, passed = false;
 let modelFailure;
 const model = createServer(async (request, response) => {
@@ -27,6 +29,8 @@ const model = createServer(async (request, response) => {
     let body = ''; for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body);
     // 问题预判是独立的短请求：给一句建议就结束，不计入这里的提问。
+    // 回答之后应用会在后台另发一个短请求整理「长期记忆」（src/ai/memory.ts，写这个检查时还没有）：同样不是这里的提问，回一个空结果就结束。
+    if (body.includes('维护它对读者的长期记忆')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
     if (body.includes('请预判这位读者')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
     const user = payload.input.findLast(item => item.role === 'user');
     const text = user.content.find(item => item.type === 'input_text').text;
@@ -48,7 +52,7 @@ const model = createServer(async (request, response) => {
   } catch (error) { modelFailure = error; if (!response.headersSent) response.writeHead(500); response.end(); }
 });
 model.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const baseUrl = `http://127.0.0.1:${model.address().port}/v1`;
 const wait = ms => new Promise(done => setTimeout(done, ms));
 async function until(condition) { for (let i = 0; i < 150; i++) { if (modelFailure) throw modelFailure; if (await condition()) return; await wait(100); } throw new Error('Synthetic test condition timed out.'); }
@@ -73,16 +77,18 @@ async function capture() {
   const paper = await page.locator('#page-surface').boundingBox(), scroll = await page.locator('.pdf-scroll').boundingBox();
   const x = Math.max(paper.x, scroll.x) + 35, y = Math.max(paper.y, scroll.y) + 55;
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 120, y + 60); await page.mouse.up();
-  const preview = page.locator('.ai-selection-context img'); await preview.waitFor();
+  // 框选的截图现在作为「刚截的图」缩略图放在输入框上方（AiPane.vue .composer-shots），不再放进 .ai-selection-context。
+  const preview = page.locator(FRESH_SHOT); await preview.waitFor();
   return createHash('sha256').update(await preview.getAttribute('src')).digest('hex');
 }
 async function assertCaptureConsumed() {
-  await page.locator('.ai-selection-context').waitFor({ state: 'detached' });
+  await page.locator(FRESH_SHOT).waitFor({ state: 'detached' });
   assert.equal(await page.locator('.ai-message img:not([alt="随问题发送的图片"])').count(), 0, 'Sent screenshots only appear as the thumbnail under the question');
 }
 async function concurrency(value) {
   await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
-  await page.locator('summary').filter({hasText:'多文件提问'}).click();
+  // 「多文件提问」那一栏改叫「同时提问上限」（AiSettings.vue）。
+  await page.locator('summary').filter({hasText:'同时提问上限'}).click();
   await page.getByLabel('同时运行的提问',{exact:true}).fill(String(value));
   await page.getByRole('dialog').getByRole('button',{name:'保存',exact:true}).click();
 }
@@ -110,15 +116,23 @@ try {
     for (const name of names) { await page.getByRole('button',{name:`打开 ${name}`,exact:true}).click(); await page.getByRole('button',{name:'文档库',exact:true}).click(); }
     await select(0);
   } else {
-    server = await viteServer({cacheDir:resolve(artifacts,'vite-tabs-ui'),server:{host:'127.0.0.1',port:1461,strictPort:true,watch:{ignored:['**/src-tauri/**','**/artifacts/**']}}}); await server.listen();
-    browser = await chromium.launch({channel:'msedge',headless:true}); context = await browser.newContext({viewport:{width:1400,height:900}}); page = await context.newPage();
-    await page.goto('http://127.0.0.1:1461'); await useClassicCapture(page);
+    const port = vitePort(1461);
+    server = await viteServer(viteOptions('tabs-ui',{server:{host:'127.0.0.1',port,strictPort:true,watch:{ignored:['**/src-tauri/**','**/artifacts/**']}}})); await server.listen();
+    browser = await chromium.launch({channel:'msedge',headless:true}); context = await browser.newContext({viewport:{width:1400,height:900}});
+    // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+    await context.addInitScript(()=>{try{localStorage.setItem('tour.v2',JSON.stringify({seen:{},hidden:true}));}catch{}});
+    page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${port}`);
+    // 写这个检查时默认风格还是液态玻璃（下面量 48px 的紧凑顶栏）；现在默认是铅笔草稿，打开时文档库也收着。
+    await setAppearance(page,{style:'glass'}); await showLibrary(page);
+    await useClassicCapture(page);
     const chooser = page.waitForEvent('filechooser'); await page.getByRole('button',{name:'加入文档',exact:true}).click();
     await (await chooser).setFiles(names.map((name,index)=>({name,mimeType:index<2?'application/pdf':'text/markdown',buffer:files[index]})));
   }
   page.on('pageerror', error=>errors.push(error.message));
   await readyPdf(1); assert.equal(await page.getByRole('tab').count(),3);
-  await page.locator('[data-tip="适应宽度"]').click(); await readyPdf(1);
+  // 「适应宽度」现在是缩放比例按钮（ZoomChip：单击适应宽度，双击输入比例）。
+  await page.getByRole('button',{name:/^缩放比例，单击适应宽度/}).click(); await readyPdf(1);
   if (native && oldPreferences && JSON.parse(oldPreferences).pdf?.openAssistantOnCapture === false) {
     await page.getByRole('button',{name:'打开设置',exact:true}).click();
     await page.getByRole('dialog').getByRole('button',{name:'阅读',exact:true}).click();
@@ -144,18 +158,17 @@ try {
   await page.locator('[data-tip="框选公式或图表，发给阅读助手"]').click();
   const bounds = await page.locator('#page-surface').boundingBox();
   await page.mouse.move(bounds.x+30,bounds.y+40); await page.mouse.down(); await page.mouse.move(bounds.x+160,bounds.y+100); await page.mouse.up();
-  await page.locator('.ai-selection-context img').waitFor();
+  await page.locator(FRESH_SHOT).waitFor();
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='向 AI 提问');
   assert.equal(calls.length,0);
-  await page.locator('[data-tip="清除选区"]').click();
+  // 刚截的图上自带「移除」（dropShot：清掉这次框选），代替原来选区条上的「清除选区」。
+  await page.locator('.composer-shots .shot:not(.kept) .shot-remove').click(); await page.locator(FRESH_SHOT).waitFor({ state: 'detached' });
   report.push('Text selection never auto-opens; one click carries text and focuses composer; PDF capture auto-opens with no automatic model request');
 
+  // 设置面板里已经没有「服务商」下拉了：服务、地址、Key、模型直接写进 AI 设置（ui-check/lib.mjs useLocalModel）；同时提问的上限仍在设置面板里改。
+  await useLocalModel(page, baseUrl, { provider: 'openai', protocol: 'responses', model: 'tabs-mock-model', key: 'tabs-synthetic-key' });
   await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
-  await page.getByLabel('服务商',{exact:true}).selectOption('openai');
-  await page.getByLabel('API 地址',{exact:true}).fill(baseUrl);
-  await page.getByLabel('API Key',{exact:true}).fill('tabs-synthetic-key');
-  await page.getByLabel('模型',{exact:true}).fill('tabs-mock-model');
-  await page.locator('summary').filter({hasText:'多文件提问'}).click();
+  await page.locator('summary').filter({hasText:'同时提问上限'}).click();
   await page.getByLabel('同时运行的提问',{exact:true}).fill('1');
   await page.getByLabel('最多等待的提问',{exact:true}).fill('1');
   await page.getByRole('dialog').getByRole('button',{name:'保存',exact:true}).click();
@@ -220,7 +233,8 @@ try {
   await page.getByRole('button',{name:'文档库',exact:true}).click();
   await page.getByRole('button',{name:`打开 ${names[1]}`,exact:true}).click(); await readyPdf(1); await ask('JOB_B_3');
   await page.locator('.ai-status').filter({hasText:'队列第 1 位'}).waitFor();
-  await page.locator('.task-summary').filter({hasText:'2 运行'}).waitFor();
+  // 任务计数的字改了：「2 运行」→「2 进行中」（AiPane.vue .task-summary）。
+  await page.locator('.task-summary').filter({hasText:'2 进行中'}).waitFor();
   assert.equal(calls.some(call=>call.job==='JOB_B_3'),false);
   finish('JOB_C_3'); await until(()=>held.has('JOB_B_3'));
   assert.equal(closed.has('JOB_A_3'),false);
@@ -241,6 +255,8 @@ try {
   // Conversations are kept with the document; the cancelled queued question left no running or answered request.
   assert.equal(await page.locator('.ai-pane .thinking.live').count(),0);
   assert.equal(await page.locator('.answer-body').filter({hasText:'JOB_C_2'}).count(),0);
+  // 发送 / 停止按钮现在互换时有一段 0.13 秒的淡出（AiPane.vue Transition send-swap，mode out-in）：等它换完再数。
+  await page.waitForFunction(()=>!document.querySelector('.send-swap-leave-active, .send-swap-enter-active'));
   assert.equal(await page.getByRole('button',{name:'停止',exact:true}).count(),0);
   // DOM dispatch avoids browser-owned Ctrl+W in the preview while exercising the app handler.
   if (native) await page.keyboard.press('Control+Tab');
