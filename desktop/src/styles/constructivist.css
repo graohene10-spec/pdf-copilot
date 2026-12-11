@@ -258,6 +258,8 @@
   & :is(.sum-switch, .page-view-cover i)::after { border-radius: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--cx-hair-strong); }
   & :is(.sum-line[aria-checked='true'] .sum-switch, .page-view-cover input:checked + i) { background: var(--cx-block); }
   & :is(.sum-line[aria-checked='true'] .sum-switch, .page-view-cover input:checked + i)::after { background: var(--cx-red); box-shadow: none; }
+  /* 总结设置、学习设置的卡片和里面的选项、输入框、按钮：直角（同设置对话框）。 */
+  & :is(.sum-card, .learn-card), & :is(.sum-card, .learn-card) :is(button, input, textarea, .learn-seg, .sum-track, .learn-chapters, .sum-chapters, .learn-chapter i, .sum-chapter i) { border-radius: 0; }
   & :is(.settings-save, .settings-footer .primary, .primary-button) { border-radius: 0; background: var(--cx-red); color: #fff; border: 0; font-family: var(--cx-display); letter-spacing: .1em; }
   & .settings-footer button:not(.settings-save):not(.text-action) { border-radius: 0; border: 1px solid var(--cx-rule); background: transparent; }
   & .settings-footer .text-action { color: var(--cx-red); font-family: var(--cx-display); }
