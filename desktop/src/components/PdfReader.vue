@@ -313,15 +313,17 @@ function releaseViewport() {
 let wantedScale: number | null = null
 // 读者定下那个比例时阅读区有多宽：回到这么宽，就原样回到那个比例（哪怕它本来就比页宽大）。
 let wantedRoom = 0
-function overflowScale() {
+// consume：回到原来的比例时把记录作废。面板动画开始时先按最终宽度备好一张（preparePanelLayout）只是预先算，不作废：
+// 动画结束、真正排版时（refreshLayout）还要靠这个记录再回到它一次，否则备好的那张会被当成过时的取消掉，停在缩小后的比例。
+function overflowScale(consume = true) {
   const active = viewer?.active
   if (!active?.ready) return null
   const width = active.slot.getBoundingClientRect().width, room = readingWidth(), now = viewer.displayScale
   if (wantedScale !== null && wantedScale > now * (1 + .000001)) {
-    if (wantedRoom && room >= wantedRoom - 2) { const back = wantedScale; wantedScale = null; return back }
+    if (wantedRoom && room >= wantedRoom - 2) { const back = wantedScale; if (consume) wantedScale = null; return back }
     // 按原来的比例量一遍：放得下就回到原来的，放不下取放得下的最大值。
     const target = shrinkToFitScale(width * wantedScale / now, room, wantedScale) ?? wantedScale
-    if (target >= wantedScale * (1 - .000001)) { const back = wantedScale; wantedScale = null; return back }
+    if (target >= wantedScale * (1 - .000001)) { const back = wantedScale; if (consume) wantedScale = null; return back }
     return Math.abs(target - now) < .000001 ? null : target
   }
   const next = shrinkToFitScale(width, room, now)
@@ -351,6 +353,7 @@ async function renderZoom(value: number | null, deferLayout = false) {
     })
     if (active && revision === renderRevision && current === epoch && document === pdf) {
       scale.value = viewer.displayScale || 1
+      centerAcross()
       // Scrolling can release the staged page. Refit the new active page
       // rather than leaving a canceled resize as the last measured width.
       if (deferLayout && !panelResizeHeld && !outlineResizeHeld && !viewer.active?.failed && Math.abs(target - viewer.displayScale) > .000001) {
@@ -374,6 +377,15 @@ function springFromPrevious(box: DOMRect, previousScale: number) {
   element.style.transformOrigin = '0 0'
   const animation = morph = element.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${ratio})` }, { transform: 'none' }], { duration: 520, easing: spring })
   animation.finished.then(() => { if (morph === animation && container.value) container.value.style.transformOrigin = '' }, () => {})
+}
+// 页宽不一的书适应宽度时：页面栈跟着最宽的一页变宽，各页在栈里居中，横向滚动却停在最左，窄页就被推到右边、一截在屏幕外。
+// 适应宽度是按当前页算的：横向滚到正中，当前页就完整落在阅读区正中，比它宽的页向两边等量伸出（可以横向滚去看）。
+// 每页都在栈里居中，所以翻到哪页哪页居中；读者自己横向滚过，翻页时也回到正中。缩放怎么算不变。
+function centerAcross() {
+  const element = container.value
+  if (!element || !fitMode || presenting.value || panelResizeHeld || outlineResizeHeld) return
+  const extra = element.scrollWidth - element.clientWidth
+  if (extra > 1 && Math.abs(element.scrollLeft - extra / 2) > 1) element.scrollLeft = extra / 2
 }
 async function renderFit() {
   // The desktop viewer computes this once from the current page's measured
@@ -405,7 +417,7 @@ function preparePanelLayout() {
     if (!active || current !== epoch || loading.value || !viewer?.pdf || (!panelResizeHeld && !outlineResizeHeld)) return
     positionFrozenViewport()
     if (!viewer.active?.paintedScale) { viewer.cancelDeferredZoom(); return }
-    const target = fitMode ? viewer.getFitScale(readingWidth()) : pendingPanelFit && props.sidebarFitEnabled ? overflowScale() : null
+    const target = fitMode ? viewer.getFitScale(readingWidth()) : pendingPanelFit && props.sidebarFitEnabled ? overflowScale(false) : null
     // A rapid reverse can restore the already committed width. Cancel the
     // obsolete candidate, while retaining the pin through the remaining pop.
     if (target === null || Math.abs(target - viewer.displayScale) < .000001) { viewer.cancelDeferredZoom(); return }
@@ -456,7 +468,7 @@ async function refreshLayout() {
     try {
       const target = viewer.getFitScale(width)
       if (widthChanged || Math.abs(target - viewer.displayScale) > .000001) await renderZoom(target, true)
-      else { viewer.cancelDeferredZoom(); releaseViewport() }
+      else { viewer.cancelDeferredZoom(); releaseViewport(); centerAcross() }
     } finally { releasePresentSnap() }
     return
   }
@@ -947,6 +959,7 @@ function holdPanelResize(held: boolean, fitOverflow = false) {
     lastAvailableWidth = readingWidth()
     releaseCommitWaiters()
     if (Math.abs(target - viewer.displayScale) > .000001) void renderZoom(target)
+    else centerAcross()
     return
   }
   finishPanelLayout()
@@ -1065,7 +1078,7 @@ onMounted(async () => {
   await nextTick()
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; scale.value = presenting.value ? viewer.pageScale(number) : zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
     async onPageReady(view: any) {
       if (!active) return
       highlightSearch(view)
@@ -1263,6 +1276,8 @@ async function startPresenting() {
     if (!presenting.value || !active) return
     viewer.setSpread(false)
     viewer.setPresent(true)
+    // 适应宽度时横向滚在正中（centerAcross）；放映每页各自占满一屏，横向从最左排起，不带着刚才的横向位置。退出时回到进放映前的位置。
+    if (container.value) container.value.scrollLeft = 0
     presentHeight = viewportHost.value?.clientHeight || 0
     fitMode = true; fitting.value = true; pendingPanelFit = false; wantedScale = null
     lastAvailableWidth = readingWidth()
