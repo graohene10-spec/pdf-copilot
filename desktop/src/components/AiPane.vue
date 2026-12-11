@@ -116,6 +116,7 @@ function whenSettled(done: () => void) {
 const prompt = computed({ get: () => state.value.draft, set: value => { state.value.draft = value } })
 const busy = computed(() => Boolean(state.value.request))
 const errorText = computed(() => state.value.error ? state.value.status : '')
+const taskText = computed(() => `${taskSummary.running} 进行中${taskSummary.queued ? ` · ${taskSummary.queued} 排队` : ''}`)
 // 这个账号的 Antigravity 被停用了：错误后面跟一个「申诉」，在系统浏览器里打开 Google 的申诉页。
 const appealLink = computed(() => errorText.value === ANTIGRAVITY_DISABLED ? state.value.appeal || DEFAULT_APPEAL : '')
 function openAppeal() { void openAppealPage(appealLink.value).catch(() => {}) }
@@ -1392,7 +1393,8 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
           </div>
         </Transition>
       </div>
-      <span v-if="taskSummary.running || taskSummary.queued" class="task-summary" :data-tip="`同时最多 ${taskSummary.limits.concurrent} 个请求，Codex 最多 ${taskSummary.limits.codex} 个`">{{ taskSummary.running }} 进行中<template v-if="taskSummary.queued"> · {{ taskSummary.queued }} 排队</template></span>
+      <!-- 顶栏窄时只留数字（「2 · 1」），完整的说法在读屏文字和悬停提示里。 -->
+      <span v-if="taskSummary.running || taskSummary.queued" class="task-summary" role="status" :aria-label="taskText" :data-tip="`${taskText}（同时最多 ${taskSummary.limits.concurrent} 个请求，Codex 最多 ${taskSummary.limits.codex} 个）`">{{ taskSummary.running }}<span class="task-word"> 进行中</span><template v-if="taskSummary.queued"> · {{ taskSummary.queued }}<span class="task-word"> 排队</span></template></span>
       <button class="header-button side-toggle" :class="{ on: sideOpen, has: hasSideContent && !sideOpen }" :aria-pressed="sideOpen" :aria-label="sideOpen ? '收起附属对话' : '打开附属对话'" :data-tip="sideOpen ? '收起附属对话' : hasSideContent ? '打开附属对话（有内容）' : '打开附属对话'" @click="toggleSide"><AppIcon name="branch" :size="15" /></button>
       <button v-if="state.learning && state.learning.phase !== 'setup' && !side" class="learn-meter" :class="{ on: !outlineHidden }" :aria-pressed="!outlineHidden" :aria-label="outlineHidden ? '打开大纲' : '收起大纲'" :data-tip="learnMeter.tip" @click="outlineHidden = !outlineHidden"><span v-if="learnMeter.total" class="learn-ticks" aria-hidden="true"><i v-for="(mark, at) in learnMeter.marks" :key="at" :class="mark" /></span><span v-else class="learn-ticks waiting" aria-hidden="true"><i /><i /><i /></span><small v-if="learnMeter.total">{{ learnMeter.passed }}/{{ learnMeter.total }}</small></button>
       <button v-if="state.summary?.started" class="header-button draft-toggle" :class="{ on: draftOpen }" :aria-pressed="draftOpen" :aria-label="draftOpen ? '收起总结草稿' : '打开总结草稿'" :data-tip="draftOpen ? '收起总结草稿' : '打开总结草稿'" @click="emit('draft', { conversationId: state.id })"><AppIcon name="doc" :size="16" /></button>
@@ -1619,7 +1621,9 @@ button:disabled{opacity:.4;cursor:default}
 .ai-header.draggable{cursor:grab}
 .drag-grip{display:grid;place-items:center;width:18px;height:30px;margin-right:-2px;border-radius:6px;color:var(--muted);cursor:grab;opacity:.6}
 .drag-grip:hover{background:var(--frost);opacity:1}
-.history-host{position:relative;flex:1;min-width:0}
+/* 顶栏挤的时候：按钮不缩、不被挤出栏外；标题至少留一段（放不下用省略号）；「进行中 / 排队」先收成只留数字，再不够就省略。 */
+.ai-header{container:ai-header / inline-size}
+.history-host{position:relative;flex:1;min-width:64px}
 .conversation-title{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;max-width:100%;height:40px;padding:0 10px;border:0;border-radius:var(--r-control);background:none;box-shadow:none;text-align:left}
 .conversation-title:hover,.conversation-title[aria-expanded='true']{background:var(--frost)}
 .title-text{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:700;letter-spacing:.1px}
@@ -1629,7 +1633,10 @@ button:disabled{opacity:.4;cursor:default}
 .side-toggle.on{background:var(--frost);border-color:var(--hairline);color:var(--ink)}
 .side-toggle.has::after{content:'';position:absolute;right:6px;top:6px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .header-button:hover:not(:disabled){background:var(--frost);border-color:var(--hairline);color:var(--ink)}
-.task-summary{flex:0 0 auto;padding:3px 8px;border-radius:var(--r-xs);background:var(--frost);font-size:10.5px;font-weight:600;color:var(--secondary);white-space:nowrap;font-variant-numeric:tabular-nums}
+.task-summary{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;padding:3px 8px;border-radius:var(--r-xs);background:var(--frost);font-size:10.5px;font-weight:600;color:var(--secondary);white-space:nowrap;font-variant-numeric:tabular-nums}
+@container ai-header (max-width: 360px){.task-word{display:none}}
+@container ai-header (max-width: 300px){.ai-header > :is(.header-button,.task-summary,.learn-meter){margin-left:-2px}.header-button{flex-basis:30px;width:30px}.task-summary{padding:3px 4px}.conversation-title{padding:0 6px}.ai-header:has(.draft-toggle,.learn-meter) .history-host{min-width:44px}}
+@container ai-header (max-width: 240px){.history-host{min-width:60px}.ai-header > .manage-entry{margin-left:-8px}}
 /* 弹出的对话记录与问题预览：更厚的弹层玻璃。 */
 /* 对话记录用实底（和提问预览卡一样），不透出后面的对话文字。 */
 .history-menu{--ink:var(--surface-ink);--control-ink:var(--surface-ink);--secondary:var(--surface-secondary);--muted:var(--surface-muted);background:var(--surface);border:1px solid var(--line-soft);box-shadow:0 18px 44px -18px rgb(0 0 0 / .36),0 2px 6px rgb(0 0 0 / .08);color:var(--ink)}

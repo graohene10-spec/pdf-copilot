@@ -13,14 +13,22 @@ const emit = defineEmits<{
 const strip = ref<any>()
 const stripElement = () => (strip.value?.$el ?? strip.value) as HTMLElement | undefined
 watch(() => props.activeId, async () => { await nextTick(); stripElement()?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
+// 中键关标签靠 auxclick：标签条能横向滚动时，中键按下会先进浏览器的自动滚动，auxclick 就不来了，所以在标签上按下时拦掉默认行为。
 // A closing tab stays only for its exit animation: hide it from tab order and assistive technology at once.
 function retire(element: Element) { element.setAttribute('aria-hidden', 'true'); (element as HTMLElement).inert = true }
 function navigate(event: KeyboardEvent, index: number) {
   const next = event.key === 'ArrowRight' ? (index + 1) % props.tabs.length : event.key === 'ArrowLeft' ? (index + props.tabs.length - 1) % props.tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? props.tabs.length - 1 : -1
   if (next < 0) return
-  event.preventDefault(); emit('select', props.tabs[next].id)
-  void nextTick(() => (stripElement()?.querySelectorAll('[role="tab"]')[next] as HTMLElement)?.focus())
+  const id = props.tabs[next].id
+  event.preventDefault(); emit('select', id)
+  // 按标签的 id 找，不按第几个数：刚关掉的标签还在退场动画里，按位置数会多数一个。选中的那个滚进可见区；
+  // 退场的那个走完、标签往前挪了以后再滚一次（见 revealAfterLeave）。
+  revealing = id; clearTimeout(revealTimer); revealTimer = setTimeout(() => { revealing = '' }, 2000)
+  void nextTick(() => { const tab = tabButton(id); tab?.focus({ preventScroll: true }); tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
 }
+let revealing = '', revealTimer: ReturnType<typeof setTimeout> | undefined
+const tabButton = (id: string) => stripElement()?.querySelector<HTMLElement>(`.file-tab[data-id="${CSS.escape(id)}"]:not([inert]) [role="tab"]`)
+function revealAfterLeave() { if (revealing) tabButton(revealing)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
 const inGroup = (id: string) => (props.group || []).includes(id)
 
 /* 并排的一组标签：用一个圆角框把它们框在一起。 */
@@ -111,9 +119,9 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener
 <template>
   <div class="file-tabs">
     <button class="tab-library" data-glass-interactive @click="emit('library')" :class="{ selected: !activeId && libraryOpen !== false }" :aria-pressed="!activeId && libraryOpen !== false" :data-tip="activeId ? '回到文档库' : libraryOpen !== false ? '收起文档库' : '打开文档库'" aria-label="文档库"><AppIcon name="library" :size="16" /><span>文档库</span></button>
-    <TransitionGroup ref="strip" v-liquid-selection="'.file-tab.selected'" tag="div" name="tab" class="tab-strip" role="tablist" aria-label="打开的文件" @before-leave="retire">
+    <TransitionGroup ref="strip" v-liquid-selection="'.file-tab.selected'" tag="div" name="tab" class="tab-strip" role="tablist" aria-label="打开的文件" @before-leave="retire" @after-leave="revealAfterLeave">
       <div v-if="frame" key="__group-frame" class="group-frame" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }" aria-hidden="true" />
-      <div v-for="(tab, index) in tabs" :key="tab.id" :data-id="tab.id" class="file-tab" data-glass-interactive="tab" :class="{ selected: tab.id === activeId, grouped: inGroup(tab.id), 'on-screen': (visible || []).includes(tab.id) && tab.id !== activeId }" @auxclick.prevent="$event.button === 1 && emit('close', tab.id)" @contextmenu.prevent="emit('menu', { id: tab.id, x: $event.clientX, y: $event.clientY })" @pointerdown="down($event, tab.id)">
+      <div v-for="(tab, index) in tabs" :key="tab.id" :data-id="tab.id" class="file-tab" data-glass-interactive="tab" :class="{ selected: tab.id === activeId, grouped: inGroup(tab.id), 'on-screen': (visible || []).includes(tab.id) && tab.id !== activeId }" @mousedown.middle.prevent @auxclick.prevent="$event.button === 1 && emit('close', tab.id)" @contextmenu.prevent="emit('menu', { id: tab.id, x: $event.clientX, y: $event.clientY })" @pointerdown="down($event, tab.id)">
         <button role="tab" :aria-label="tab.name" :aria-description="[inGroup(tab.id) ? '并排组' : '', tab.phase ? (tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中') : ''].filter(Boolean).join('，') || undefined" :aria-selected="tab.id === activeId" :tabindex="tab.id === activeId || (!activeId && index === 0) ? 0 : -1" :data-tip="`${tab.name}`" @click="click(tab.id)" @keydown="navigate($event, index)"><AppIcon :name="tab.kind === 'pdf' ? 'file' : 'markdown'" :size="14" /><span>{{ tab.name }}</span><i v-if="tab.phase" class="tab-task" :class="tab.phase" :data-tip="tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中'" aria-hidden="true"></i></button>
         <button class="close-tab" :aria-label="`关闭 ${tab.name} 标签`" :data-tip="`关闭 ${tab.name}`" @click="emit('close', tab.id)"><AppIcon name="close" :size="12" /></button>
       </div>
