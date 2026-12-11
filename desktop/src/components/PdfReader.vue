@@ -83,7 +83,12 @@ const presenting = ref(false)
 const pageStack = shallowRef<HTMLElement>()
 watch([isConstructivist, presenting, pageStack], ([on, present, stack], _, onCleanup) => { if (on && !present && stack) onCleanup(attachLeaves(stack)) }, { flush: 'post' })
 let beforePresent: { fit: boolean; scale: number } | undefined
+// 进放映时停在哪：一页没翻就退出，回到这个确切位置（页内的比例、横向滚动），当前章节（刚点的那一条）也照旧亮着。
+// moved：进放映排好版以后页码变过（翻过页、跳过页，翻过去又翻回来也算），退出时照旧回到所在页的页顶。
+let presentReturn: { page: number; fraction: number; left: number; pinned?: number; armed: boolean; moved: boolean } | undefined
 let presentHeight = 0, presentAim = 0
+// 放映中先不让浏览器整页吸附（见 holdPresentSnap）。
+const snapHeld = ref(false)
 // 工具条：鼠标靠近屏幕顶边就滑下来，离开工具条就收回。
 const toolsShown = ref(false)
 const readerRoot = ref<HTMLElement>()
@@ -429,6 +434,11 @@ function requestPanelFit() {
   if (panelResizeHeld || outlineResizeHeld) preparePanelLayout()
   else scheduleLayout()
 }
+// 放映中一屏的高度在变（进放映时顶栏收起、进出全屏、拖窗口）：每页那一行还是旧的高度，浏览器的整页吸附（scroll-snap）
+// 会在这几帧里把滚动位置一路拉到前面别的页上（输 300 再进放映，落在 287）。高度变着的时候先不吸附，
+// 等 refreshLayout 按新高度重排、回到原来那一页之后再吸附。进放映那一下顶栏马上就要收起（第一帧就会拉偏），所以一进放映就先不吸附。
+function holdPresentSnap() { if (presenting.value && Math.abs((viewportHost.value?.clientHeight || 0) - presentHeight) > .5) snapHeld.value = true }
+function releasePresentSnap() { if (!presenting.value || Math.abs((viewportHost.value?.clientHeight || 0) - presentHeight) <= .5) snapHeld.value = false }
 async function refreshLayout() {
   if (!active || loading.value || !viewer?.pdf) return
   // Keep the old screen bounds through a panel's pop/shrink animation.
@@ -441,11 +451,13 @@ async function refreshLayout() {
   // correction after the redraw. Size and bitmap commit together for panels.
   if (fitMode) {
     pendingPanelFit = false
-    // 放映时一屏的高度也算：进出全屏、改窗口大小后，每页那一行跟着重排。
-    if (presenting.value) { const height = viewportHost.value?.clientHeight || 0; if (Math.abs(height - presentHeight) > .5) { presentHeight = height; viewer.refreshPresent() } }
-    const target = viewer.getFitScale(width)
-    if (widthChanged || Math.abs(target - viewer.displayScale) > .000001) await renderZoom(target, true)
-    else { viewer.cancelDeferredZoom(); releaseViewport() }
+    // 放映时一屏的高度、宽度都算：进出全屏、改窗口大小后，每页那一行跟着重排，每页各自的缩放也跟着变（宽度先记进阅读器）。
+    if (presenting.value) { const height = viewportHost.value?.clientHeight || 0; viewer.getFitScale(width); if (widthChanged || Math.abs(height - presentHeight) > .5) { presentHeight = height; viewer.refreshPresent() } }
+    try {
+      const target = viewer.getFitScale(width)
+      if (widthChanged || Math.abs(target - viewer.displayScale) > .000001) await renderZoom(target, true)
+      else { viewer.cancelDeferredZoom(); releaseViewport() }
+    } finally { releasePresentSnap() }
     return
   }
   if (!pendingPanelFit || !props.sidebarFitEnabled) { viewer.cancelDeferredZoom(); releaseViewport(); return }
@@ -799,11 +811,14 @@ function centerOutline() {
 }
 async function toggleOutline() {
   // 焦点在目录里时收起：焦点回到「目录」按钮，不掉到页面外面。
-  const focused = !!outlinePanel.value?.contains(document.activeElement)
+  // 放映中焦点在缩略图栏里时收起：焦点放到书页上（阅读区的滚动层），不去「目录」按钮——放映时工具条藏在屏幕外，
+  // 焦点一到按钮上它就会滑下来、冒出提示。之后方向键照常翻页，再按 Esc 退出放映。
+  const inRail = presenting.value && !!document.activeElement?.closest('.present-rail')
+  const focused = inRail || !!outlinePanel.value?.contains(document.activeElement)
   holdOutlineResize(true)
   outlineOpen.value = !outlineOpen.value
   centerPending = outlineOpen.value
-  if (!outlineOpen.value && focused) outlineButton.value?.focus({ preventScroll: true })
+  if (!outlineOpen.value && focused) (inRail ? container.value : outlineButton.value)?.focus({ preventScroll: true })
   if (outlineOpen.value) { await nextTick(); centerOutline(); if (outlineOpen.value) requestPanelFit() }
 }
 function outlineKeydown(event: KeyboardEvent) {
@@ -811,8 +826,8 @@ function outlineKeydown(event: KeyboardEvent) {
   // 页面上有没钉住的快速解释卡片、划词翻译的小窗：它们更临时，这一下不拦，照焦点在书页时的规矩先关它们。
   if (document.querySelector('.selection-translation:not(.pinned)')) return
   event.preventDefault(); event.stopPropagation()
-  // 按住 Esc：收起以后（栏的离场动画里焦点还在它上面）自动重复的那几下不再把它又打开。
-  if (!event.repeat) void toggleOutline()
+  // 按住 Esc 只算一下：自动重复的那几下到不了这里（ui/escape.ts），收起以后栏不会又被打开。
+  void toggleOutline()
 }
 /** 把目录里的一项滚到面板正中（一下到位）。面板弹出时带着缩放，量出来的距离按比例还原成滚动像素。 */
 function centerInPanel(panel: HTMLElement, item: HTMLElement) {
@@ -1050,7 +1065,7 @@ onMounted(async () => {
   await nextTick()
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; scale.value = zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; scale.value = presenting.value ? viewer.pageScale(number) : zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
     async onPageReady(view: any) {
       if (!active) return
       highlightSearch(view)
@@ -1092,7 +1107,7 @@ onMounted(async () => {
   pageStack.value = viewer.stack
   viewer.secondaryCapture(props.rightCapture)
   viewer.setSpread(props.pageLayout === 'spread', props.coverAlone)
-  observer = new ResizeObserver(() => { if (active) { positionFrozenViewport(); scheduleLayout() } })
+  observer = new ResizeObserver(() => { if (active) { holdPresentSnap(); positionFrozenViewport(); scheduleLayout() } })
   container.value?.addEventListener('scrollend', () => { presentAim = 0 })
   container.value?.addEventListener('pointerover', linkOver)
   container.value?.addEventListener('pointerout', linkOut)
@@ -1225,14 +1240,22 @@ function collectedText() { return [...indexedText.entries()].sort(([a], [b]) => 
 // 全屏、收起顶栏和侧栏由外面（App）跟着 present 事件做。
 async function startPresenting() {
   if (presenting.value || !active || loading.value || !viewer?.pdf) return
+  // 页码框里输了数、还没按回车就按 F5：先照回车那样用上它（不合法、超出页数的照回车时的办法），从那一页开始放映。
+  // 跳页的前半截（滚过去、记下当前页）是同步做完的，不用等那一页画好。
+  if (Number(pageInput.value) !== page.value) void typedPage()
   pageMenu.value = false
   // 悬停的预览收掉；钉住的只是藏起来（PagePeek 的 hidden），退出放映时原样回来。
   clearTimeout(hoverTimer); clearTimeout(hideTimer); hoverLink = null; inPeek = false; dropHoverPeek()
   const number = viewer.currentPage, stack: HTMLElement = viewer.stack
   beforePresent = { fit: fitMode, scale: viewer.displayScale }
+  const view = container.value, index = number - 1
+  presentReturn = view && viewer.offsets?.[index] !== undefined
+    ? { page: number, fraction: (view.scrollTop - stack.offsetTop - viewer.offsets[index]) / Math.max(1, viewer.heights[index]), left: view.scrollLeft, pinned: pinned.value?.index, armed: false, moved: false }
+    : undefined
   // 换排版的这一下先把页面藏起来，按新大小排好、画好再淡入，不让它从旧位置飞过去。
   stack.classList.add('relayout')
   presenting.value = true
+  snapHeld.value = true
   presentListeners(true)
   emit('present', true)
   try {
@@ -1245,14 +1268,18 @@ async function startPresenting() {
     lastAvailableWidth = readingWidth()
     await renderZoom(viewer.getFitScale(lastAvailableWidth))
     if (presenting.value && active) await viewer.goToPage(number)
+    if (presentReturn) presentReturn.armed = true
+    // 窗口大小没再变时也要放开吸附：排一次版（refreshLayout），一屏高度对上了就放开。
+    scheduleLayout()
   } finally { requestAnimationFrame(() => stack.classList.remove('relayout')) }
 }
 async function stopPresenting() {
   if (!presenting.value) return
   presentListeners(false)
-  const before = beforePresent, stack: HTMLElement | undefined = viewer?.stack
-  beforePresent = undefined; presentAim = 0
+  const before = beforePresent, stack: HTMLElement | undefined = viewer?.stack, back = presentReturn
+  beforePresent = undefined; presentAim = 0; presentReturn = undefined
   presenting.value = false
+  snapHeld.value = false
   emit('present', false)
   if (!viewer?.pdf || !stack) return
   const number = viewer.currentPage
@@ -1266,8 +1293,17 @@ async function stopPresenting() {
     lastAvailableWidth = readingWidth()
     await renderZoom(fitMode || !before ? viewer.getFitScale(lastAvailableWidth) : clampPdfScale(before.scale))
     if (active && !presenting.value) await viewer.goToPage(number)
+    // 一页没翻：回到进放映之前的确切位置；刚点过的目录条目照旧亮着（和点目录时一样，记下这个落点，读者滚开才放开）。
+    const view = container.value, index = number - 1
+    if (back && !back.moved && back.page === number && active && !presenting.value && view && viewer.offsets?.[index] !== undefined) {
+      view.scrollTop = stack.offsetTop + viewer.offsets[index] + back.fraction * viewer.heights[index]
+      view.scrollLeft = back.left
+      viewer.explicitPosition = { page: number, top: view.scrollTop }
+      if (back.pinned !== undefined && shownOutline.value[back.pinned]) pinned.value = { index: back.pinned, mark: viewer.explicitPosition }
+    }
   } finally { requestAnimationFrame(() => stack.classList.remove('relayout')) }
 }
+watch(page, value => { if (presentReturn?.armed && value !== presentReturn.page) presentReturn.moved = true })
 /** F5：开始或退出放映（由 App 发给当前那个阅读器）。 */
 function togglePresenting() { return presenting.value ? stopPresenting() : startPresenting() }
 // 放映时目录的位置换成页面缩略图栏（PresentRail），目录面板卸下：退出放映、面板重新挂上时回到原来滚到的地方；放映中才打开的，照打开目录的规矩定位到当前章节。
@@ -1448,7 +1484,7 @@ defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item =
           </template>
         </aside>
       </Transition>
-      <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" :class="{ presenting }" tabindex="0" aria-label="PDF 阅读区域" @mouseup="selectedText" @keyup="selectedText"></div>
+      <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" :class="{ presenting, 'snap-held': snapHeld }" tabindex="0" aria-label="PDF 阅读区域" @mouseup="selectedText" @keyup="selectedText"></div>
         <div v-show="hscroll.bar.visible && !presenting" class="pdf-hscroll" :class="{ dragging: hscroll.bar.dragging }" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-label="左右滚动页面" :aria-valuenow="Math.round(hscroll.bar.left / Math.max(1, 100 - hscroll.bar.width) * 100)" aria-valuemin="0" aria-valuemax="100" @pointerdown="hscroll.down" @pointermove="hscroll.move" @pointerup="hscroll.up" @pointercancel="hscroll.up" @keydown="hscrollKey"><span class="pdf-hscroll-thumb" :style="{ left: `${hscroll.bar.left}%`, width: `${hscroll.bar.width}%` }" /></div>
         <InkPalette v-if="ink.state.enabled" :mode="ink.state.mode" :colors="ink.state.colors" :last-tool="ink.state.lastTool" :can-undo="ink.state.canUndo" :page-has-ink="ink.state.pageHasInk" :selected="ink.state.selected" :status="ink.state.status" @mode="ink.setMode" @color="ink.setColor" @delete-selected="ink.deleteSelection" @undo="ink.undo" @clear="ink.clearPage" @close="ink.exit" />
       </div>
@@ -1495,6 +1531,7 @@ defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item =
 .pdf-reader.presenting > .reader-tools { position: absolute; top: 0; left: 0; right: 0; z-index: 30; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .4); transform: translateY(calc(-100% - 12px)); transition: transform var(--dur-2) var(--ease-soft); }
 .pdf-reader.presenting > .reader-tools.shown, .pdf-reader.presenting > .reader-tools:has(:focus-visible), .pdf-reader.presenting > .reader-tools.pinned { transform: none; }
 .pdf-viewport > .pdf-scroll.presenting { padding: 0; scroll-snap-type: y mandatory; scrollbar-width: none; scrollbar-gutter: auto; }
+.pdf-viewport > .pdf-scroll.presenting.snap-held { scroll-snap-type: none; }
 :deep(.page-stack.present) { display: grid; width: 100%; grid-template-columns: 100%; grid-auto-rows: var(--present-row, 100%); align-items: center; justify-items: center; }
 :deep(.page-stack.present > .page-slot) { margin: 0; scroll-snap-align: center; scroll-snap-stop: always; }
 .pdf-viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

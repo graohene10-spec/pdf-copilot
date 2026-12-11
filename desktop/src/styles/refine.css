@@ -71,9 +71,11 @@
 :root:not([data-style='sketch']) .document-collection.list .document-cover::after { display: none; }
 :root[data-theme='dark']:not([data-style='sketch']) .document-cover::after { background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .14) 50%, transparent 62%); }
 
-/* 收藏：星星弹一下，外面荡开一圈细线。 */
-.card-star.is-starred { animation: star-ring .55s var(--ease-out, ease-out) 1; }
-.card-star.is-starred svg { animation: star-pop .45s var(--spring-snappy, ease-out) 1; }
+/* 收藏：星星弹一下，外面荡开一圈细线。只在点它收藏的那一下（App.vue 挂上 .flash）；回到文档库时重新画出来的已收藏星星不播。
+   motion.css 给所有已收藏的星星挂了 zg-icon-pop（重新画出来也会弹），卡片上的星星不用它。 */
+.card-star.is-starred svg { animation: none; }
+.card-star.is-starred.flash { animation: star-ring .55s var(--ease-out, ease-out) 1; }
+.card-star.is-starred.flash svg { animation: star-pop .45s var(--spring-snappy, ease-out) 1; }
 @keyframes star-pop { 0% { scale: .5; rotate: -24deg; } 100% { scale: 1; rotate: 0deg; } }
 @keyframes star-ring { 0% { outline: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 0; } 100% { outline: 1.5px solid transparent; outline-offset: 9px; } }
 
@@ -94,7 +96,7 @@
 @keyframes title-rule { from { background-size: 0% 1.5px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-star.is-starred, .card-star.is-starred svg, :root:not([data-style='sketch']) .dialog-header h2 { animation: none; }
+  .card-star.is-starred.flash, .card-star.is-starred.flash svg, :root:not([data-style='sketch']) .dialog-header h2 { animation: none; }
   .toast-message::after { display: none; }
 }
 
@@ -140,6 +142,8 @@
 }
 .gesture-hint kbd { display: inline-grid; place-items: center; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); background: color-mix(in srgb, var(--ink) 5%, transparent); font: 600 11px/1 var(--font, inherit); color: var(--ink); }
 .gesture-hint span { color: var(--secondary, var(--muted)); }
+/* 阅读区底下有「已框选…」那条时，手势提醒挪到它上面，不压在那条的上沿。 */
+.app-shell:has(.reading-main > .selection-context) > .gesture-hint { bottom: 66px; }
 .hint-mouse { width: 12px; height: 18px; fill: none; stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 1.3; }
 .hint-mouse line { stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; animation: hint-wheel .9s var(--ease-out, ease-out) .3s 2; }
 @keyframes hint-wheel { 50% { translate: 0 2px; opacity: .45; } }
@@ -241,3 +245,20 @@ body { -webkit-user-select: none; user-select: none; }
 :root { --font-formal: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC', 'Source Han Sans SC', system-ui, sans-serif; }
 /* 总结草稿里划选后要助手改的那一段。 */
 ::highlight(draft-ask) { background-color: color-mix(in srgb, var(--accent) 24%, transparent); }
+
+/* ---- 几处小字的对比度：量出来不到 4.5 的那几处，各自换成现有的深一档颜色，不动全局的配色变量 ---- */
+/* 侧栏分组 / 分类后面的计数：原来跟着按钮字色再调淡到 .62。不再调淡；没选中的用 --secondary，选中的那一项照旧跟着按钮字色。 */
+.workspace-nav button span, .tag-nav button > span:last-child { opacity: 1; }
+.workspace-nav button:not(.selected) span, .tag-nav button:not(.selected) > span:last-child { color: var(--secondary); }
+/* 侧栏「书签 N」的总数：原来跟着小标题的淡色再调淡到 .7。改用 --secondary，不再调淡。 */
+.mark-total { opacity: 1; color: var(--secondary); }
+/* 文档库标题旁的计数：浅色下强调色的字不够深（玻璃、水晶、暖色、铅笔）。改用 --secondary，外圈照旧。构成主义是红底色块，不在此列。 */
+:root[data-theme='light']:not([data-cx]) .heading-count { color: var(--secondary); }
+/* 文档卡片上的标签：玻璃、水晶、暖色的浅色和暖色深色下强调色的字不够深。改用 --secondary，底色照旧（铅笔、构成主义另有样子，本来就够）。 */
+:root[data-theme='light']:not([data-cx]):not([data-style='sketch']) .document-tags span,
+:root[data-style='warm'][data-theme='dark']:not([data-cx]) .document-tags span { color: var(--secondary); }
+/* 「加入文档」上的 Ctrl + O：暖色里原来再调淡到 .66。不再调淡；深色下淡色字改用 --secondary。（构成主义见 constructivist.css） */
+:root[data-style='warm'] .import-button kbd { opacity: 1; }
+:root[data-style='warm'][data-theme='dark']:not([data-cx]) .import-button kbd { color: var(--secondary); }
+/* 底下「已框选第 N 行…」那条的字：水晶、暖色、铅笔浅色下强调色不够深。改用 --secondary，前面的框选图标照旧是强调色。 */
+:root:is([data-material='crystal'], [data-style='warm']:not([data-cx]), [data-style='sketch'][data-theme='light']) .selection-context > span { color: var(--secondary); }

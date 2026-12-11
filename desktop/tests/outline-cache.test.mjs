@@ -35,12 +35,11 @@ test('旧记录没有第 6 个元素：链接照常读出，目录算没认过',
   assert.deepEqual(textless, { links: new Map(), stale: false, textless: true })
 })
 
-test('带目录的记录存了再读回来一样；FORMAT 不变，不亮「规则已更新」', () => {
+test('带目录的记录存了再读回来一样；按现在的规则版本存，读回来不亮「规则已更新」', () => {
   const links = someLinks()
   const raw = serializeReferences(links, BOOK, '6.4', false, OUTLINE)
   const value = JSON.parse(raw)
-  assert.equal(value[0], FORMAT)
-  assert.equal(FORMAT, 3)
+  assert.equal(value[0], FORMAT) // 规则版本随识别规则升（ocr-algo 升到了 4），这里不写死
   assert.equal(value[4], 0)
   assert.deepEqual(value[5], OUTLINE.map(({ title, page, y, depth }) => [title, page, y, depth]))
   assert.deepEqual(deserializeReferences(raw, BOOK, '6.4', PAGES), { links, stale: false, textless: false, outline: OUTLINE })

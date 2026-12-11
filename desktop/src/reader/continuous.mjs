@@ -123,7 +123,7 @@ export class ContinuousPdfViewer extends PageWindow {
     if (enabled === this.present) return false;
     this.present = enabled;
     this.stack.classList.toggle('present', enabled);
-    if (!enabled) this.stack.style.removeProperty('--present-row');
+    if (!enabled) { this.stack.style.removeProperty('--present-row'); this.presentAvailable = 0; }
     this.refreshPresent(true);
     return true;
   }
@@ -139,6 +139,18 @@ export class ContinuousPdfViewer extends PageWindow {
   }
 
   presentRow() { return Math.max(1, Math.floor((this.container.parentElement || this.container).clientHeight)); }
+
+  /**
+   * 这一页画多大：放映时每页各自整页放进一屏（宽、高都不超出），比一屏小的页放大、大的缩小，
+   * 不管进放映时停在哪一页（封面比正文小、横竖混排的书，每页都正好一屏）。不放映时所有页同一个缩放。
+   */
+  pageScale(number) {
+    if (!this.present) return this.displayScale;
+    const size = this.sizes.get(number) || this.defaultSize;
+    let available = this.presentAvailable;
+    if (!(available > 0)) { const style = getComputedStyle(this.container); available = this.container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); }
+    return available > 0 ? clamp(Math.min(available / size.width, this.presentRow() / size.height), .001, 4) : this.displayScale || 1;
+  }
 
   // 双页时跳到右页：滚到这一行，当前页记为左页，但仍返回目标页本身（引用高亮、书签要定位到它）。
   async goToPage(number, options = {}) {
@@ -180,7 +192,7 @@ export class ContinuousPdfViewer extends PageWindow {
     if (previous !== this.currentPage && painting && painting.number !== this.currentPage && !painting.disposed) {
       ++painting.renderVersion;
       this.cancelPending(painting);
-      painting.requestedScale = painting.paintedScale || this.displayScale;
+      painting.requestedScale = painting.paintedScale || this.pageScale(painting.number);
       painting.ready = !!painting.paintedScale;
     }
   }
@@ -249,10 +261,10 @@ export class ContinuousPdfViewer extends PageWindow {
     const style = getComputedStyle(this.container);
     const available = availableWidth ?? this.container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const size = this.sizes.get(this.currentPage) || this.defaultSize;
-    // 放映：整页放进一屏，宽和高都不超出。
+    // 放映：当前这一页整页放进一屏，宽和高都不超出（别的页各按各的，见 pageScale）。记下阅读区的宽度，每页的缩放都按它算。
     if (this.present) {
-      const height = this.presentRow();
-      return available > 0 ? clamp(Math.min(available / size.width, height / size.height), .001, 4) : this.displayScale || 1;
+      if (available > 0) this.presentAvailable = available;
+      return this.pageScale(this.currentPage);
     }
     if (this.spread.enabled) {
       // 适应宽度：当前这一行的两页（单独一页的行按两页宽算）连同中缝一起铺满。
@@ -275,6 +287,14 @@ export class ContinuousPdfViewer extends PageWindow {
     for (const [name, value] of Object.entries({ '--scale-factor': this.displayScale, '--total-scale-factor': this.displayScale, '--user-unit': 1, '--scale-round-x': '1px', '--scale-round-y': '1px' })) host.style.setProperty(name, String(value));
     for (const [index, slot] of this.slots.entries()) {
       const userUnit = this.views.get(index + 1)?.page?.userUnit || 1;
+      // 放映时每页的缩放各不相同：文字层要的缩放变量每页单独写；退出放映时摘掉，回到只写在外层。
+      if (this.present) {
+        const scale = this.pageScale(index + 1);
+        slot.style.setProperty('--scale-factor', String(scale)); slot.style.setProperty('--total-scale-factor', String(scale * userUnit)); slot.style.setProperty('--user-unit', String(userUnit));
+        slot.dataset.presentScale = '';
+        continue;
+      }
+      if ('presentScale' in slot.dataset) { for (const name of ['--scale-factor', '--total-scale-factor', '--user-unit']) slot.style.removeProperty(name); delete slot.dataset.presentScale; delete slot.dataset.userUnit; }
       if (userUnit !== 1) { slot.style.setProperty('--total-scale-factor', String(this.displayScale * userUnit)); slot.style.setProperty('--user-unit', String(userUnit)); slot.dataset.userUnit = '' }
       else if ('userUnit' in slot.dataset) { slot.style.removeProperty('--total-scale-factor'); slot.style.removeProperty('--user-unit'); delete slot.dataset.userUnit }
     }
@@ -285,10 +305,16 @@ export class ContinuousPdfViewer extends PageWindow {
     const count = this.slots.length;
     this.rowFirst = new Array(count + 1);
     if (this.present) {
-      // 放映：位置表按行算，翻到第几页就是滚到第几行。
-      const row = this.presentRow();
+      // 放映：位置表按行算，翻到第几页就是滚到第几行。每页按自己的缩放定大小，在行里居中。
+      const row = this.presentRow(), device = globalThis.devicePixelRatio || 1;
+      for (const [index, slot] of this.slots.entries()) {
+        const size = this.sizes.get(index + 1) || this.defaultSize, scale = this.pageScale(index + 1);
+        const height = snapToDevice(size.height * scale, device);
+        slot.style.width = `${snapToDevice(size.width * scale, device)}px`; slot.style.height = `${height}px`;
+        this.heights[index] = height;
+        slot.style.gridColumn = slot.style.justifySelf = ''; slot.style.marginBottom = '0';
+      }
       this.stack.style.setProperty('--present-row', `${row}px`);
-      for (const slot of this.slots) { slot.style.gridColumn = slot.style.justifySelf = ''; slot.style.marginBottom = '0'; }
       this.offsets = Array.from({ length: count + 1 }, (_, index) => index * row);
       return;
     }
@@ -324,7 +350,7 @@ export class ContinuousPdfViewer extends PageWindow {
     const view = this.views.get(number);
     if (!view) return super.ensure(number);
     if (this.pendingZoom?.view === view) return view;
-    if ((!view.ready && !view.failed && !view.pending && !this.paintJobs.some(job => job.view === view)) || Math.abs(view.requestedScale - this.displayScale) > .000001) {
+    if ((!view.ready && !view.failed && !view.pending && !this.paintJobs.some(job => job.view === view)) || Math.abs(view.requestedScale - this.pageScale(number)) > .000001) {
       view.promise = this.paint(view).catch(error => {
         if (!view.disposed && !canceled(error)) this.onError?.(error);
       });
@@ -343,7 +369,7 @@ export class ContinuousPdfViewer extends PageWindow {
     if (buffer.frame) { cancelAnimationFrame(buffer.frame); buffer.finishFrame?.(); }
   }
 
-  paint(view, scale = this.displayScale, beforeCommit, waitBeforeCommit) {
+  paint(view, scale = this.pageScale(view.number), beforeCommit, waitBeforeCommit) {
     if (this.suspended) return Promise.resolve();
     this.cancelPending(view);
     const version = view.renderVersion = (view.renderVersion || 0) + 1;
@@ -379,6 +405,8 @@ export class ContinuousPdfViewer extends PageWindow {
       if (!valid()) { if (view.disposed && view.page !== page) page.cleanup(); return; }
       view.page = page;
       this.measure(view.number, page);
+      // 放映时这一页刚量出真尺寸（之前按第 1 页的尺寸估的）：按它自己的缩放画，不用等下一轮再重画。
+      if (this.present && !beforeCommit && Math.abs(this.pageScale(view.number) - scale) > .000001) { scale = this.pageScale(view.number); view.requestedScale = scale; }
       const viewport = page.getViewport({ scale });
       buffer = { page, viewport, epoch, disposed: false, canvas: document.createElement('canvas'), text: document.createElement('div'), links: document.createElement('div') };
       view.pending = buffer;
@@ -476,7 +504,7 @@ export class ContinuousPdfViewer extends PageWindow {
     ++view.renderVersion;
     this.cancelPending(view);
     if (!view.disposed) {
-      view.requestedScale = view.paintedScale || this.displayScale;
+      view.requestedScale = view.paintedScale || this.pageScale(view.number);
       view.ready = !!view.paintedScale;
       view.slot.classList.remove('pdf-preview');
       view.text.style.visibility = view.links.style.visibility = '';

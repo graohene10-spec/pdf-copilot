@@ -298,7 +298,7 @@ try {
   await main().getByRole('button', { name: '对话记录', exact: true }).click(); await main().locator('.history-menu').waitFor()
   await page.keyboard.press('Escape'); await sleep(300)
   check('Esc 第 1 级：对话记录弹层开着，Esc 先关弹层，回答接着写', await main().locator('.history-menu').count() === 0 && await busy() && live.size === 1)
-  check('正在回答时「重试」是灰的，提示「正在回答，答完才能重试」', await answers().first().locator('.answer-meta button').nth(1).evaluate(button => button.disabled && button.dataset.tip === '正在回答，答完才能重试'))
+  check('正在回答时「重试」是灰的，提示「正在回答，完成后才能重试」', await answers().first().locator('.answer-meta button').nth(1).evaluate(button => button.disabled && button.dataset.tip === '正在回答，完成后才能重试'))
   // 第 2 级：停回答（焦点在输入框里）
   const abortedBefore = aborted
   await prompt().click(); await page.keyboard.press('Escape')
@@ -395,8 +395,10 @@ try {
   await page.keyboard.press('F11'); await until(fullscreen, '进全屏')
   await page.keyboard.press('Escape'); await sleep(300)
   const translateFirst = { fullscreen: await fullscreen(), translating: await translating(), open: await pane.isVisible() }
-  await page.keyboard.press('Escape'); await until(async () => !(await fullscreen()), '第二下退全屏')
-  check('焦点在正文、全屏中、翻译栏正在翻译：第一下 Esc 只停翻译，第二下才退出全屏', translateFirst.fullscreen && !translateFirst.translating && translateFirst.open, translateFirst)
+  check('焦点在正文、全屏中、翻译栏正在翻译：Esc 不碰翻译（翻译栏没有焦点），第一下就退出全屏', !translateFirst.fullscreen && translateFirst.translating && translateFirst.open, translateFirst)
+  // 点一下翻译栏（焦点掉到 body 也算），Esc 才停翻译
+  await pane.locator('.tp-card').first().click({ position: { x: 8, y: 8 } }); await page.keyboard.press('Escape')
+  check('点一下翻译栏再按 Esc：停下翻译，翻译栏不关', await until(async () => !(await translating()), '翻译停下').then(() => true) && await pane.isVisible())
   await pane.getByRole('button', { name: '关闭翻译栏', exact: true }).click(); await pane.waitFor({ state: 'detached' })
 
   // ---- 截图：两种窗口 × 浅色深色 × 暖色极简、构成主义 -------------------------------------------

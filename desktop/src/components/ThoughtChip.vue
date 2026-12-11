@@ -11,7 +11,7 @@ const seconds = computed(() => {
 </script>
 
 <template>
-  <button v-if="item.status !== 'running' && item.reasoning.trim()" type="button" class="ec-thought" :class="{ on: item.chainOpen }" :aria-expanded="Boolean(item.chainOpen)" :data-tip="item.chainOpen ? '收起思考过程' : '看思考过程'" data-tip-fast @click="item.chainOpen = !item.chainOpen"><span aria-hidden="true">✻</span>{{ seconds }}s</button>
+  <button v-if="item.status !== 'running' && item.reasoning.trim()" type="button" class="ec-thought" :class="{ on: item.chainOpen }" :aria-expanded="Boolean(item.chainOpen)" :data-tip="item.chainOpen ? '收起思考过程' : '查看思考过程'" data-tip-fast @click="item.chainOpen = !item.chainOpen"><span aria-hidden="true">✻</span>{{ seconds }}s</button>
 </template>
 
 <style>

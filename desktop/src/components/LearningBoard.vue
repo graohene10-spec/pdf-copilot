@@ -33,7 +33,7 @@ const menuItems = computed(() => {
   const now = menu.value
   if (!now) return []
   return [
-    { label: '接着学', icon: 'play', action: () => open(now.row), disabled: !now.here },
+    { label: '继续学习', icon: 'play', action: () => open(now.row), disabled: !now.here },
     { label: '改名', icon: 'edit', action: () => startRename(now.row) },
     // separator 是「这一项前面画一道线」：单写一项会多出一行空白可点的菜单项。
     { label: '删除', icon: 'trash', danger: true, separator: true, action: () => { confirming.value = now.row.id } },
@@ -78,7 +78,7 @@ async function remove(row: Row) { confirming.value = ''; await loadConversations
           <div v-else class="board-steps none"><i /></div>
           <p class="board-now"><b>{{ row.total ? `${row.passed} / ${row.total}` : '—' }}</b><span v-if="row.current && row.phase !== 'done'" v-html="renderMarkdown(row.current)" /></p>
           <footer v-if="confirming === row.id" class="board-confirm"><span>删除这段学习？</span><button type="button" class="text-action" @click="confirming = ''">取消</button><button type="button" class="frost-button danger" @click="remove(row)">删除</button></footer>
-          <footer v-else><button type="button" class="frost-button primary" :disabled="!book.here" @click="open(row)">{{ row.phase === 'done' ? '回顾' : '接着学' }}</button></footer>
+          <footer v-else><button type="button" class="frost-button primary" :disabled="!book.here" @click="open(row)">{{ row.phase === 'done' ? '回顾' : '继续学习' }}</button></footer>
         </article>
       </div>
     </div>

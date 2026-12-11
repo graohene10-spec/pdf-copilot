@@ -106,9 +106,17 @@ input::placeholder{color:var(--muted)}
 .learn-chapter i{position:relative;flex:none;width:13px;height:13px;border:1.5px solid color-mix(in srgb,var(--ink) 42%,transparent);border-radius:3px}
 .learn-chapter span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .learn-chapter small{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
-.learn-chapter[aria-checked='true'] i{border-color:var(--accent);background:var(--accent)}
+/* 勾选框和总结设置（SummarySetup）里同一处画法一样：勾上是主色方块里一个白勾，只勾了几节是一道横杠；勾上的那一行字用粗体。 */
+.learn-chapter[aria-checked='true']{font-weight:600}
+.learn-chapter[aria-checked='true'] i{border-color:var(--accent);background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.6 6.2 2.3 2.3 4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/11px no-repeat}
 .learn-chapter[aria-checked='mixed'] i{border-color:var(--accent)}
 .learn-chapter[aria-checked='mixed'] i::after{content:'';position:absolute;left:2px;right:2px;top:calc(50% - 1px);height:2px;border-radius:1px;background:var(--accent)}
+/* 草稿风格：同总结设置，方框是手画的，勾是红铅笔打的，画出框外一点。 */
+:root[data-style='sketch'] .learn-chapter i{width:14px;height:14px;border:1.5px solid var(--pencil);border-radius:3px 5px 4px 6px / 5px 3px 6px 4px;background:none}
+:root[data-style='sketch'] .learn-chapter[aria-checked='true'] i{border-color:var(--pencil);background:none}
+:root[data-style='sketch'] .learn-chapter[aria-checked='true'] i::after{content:'';position:absolute;left:-1px;top:-7px;width:20px;height:19px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 19'%3E%3Cpath d='M3.2 10.6c1.6 1.5 2.7 3 3.6 4.9C9.4 9.6 12.7 5.6 17.6 2.2' fill='none' stroke='%23c8553d' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+:root[data-style='sketch'] .learn-chapter[aria-checked='mixed'] i{border-color:var(--pencil)}
+:root[data-style='sketch'] .learn-chapter[aria-checked='mixed'] i::after{left:1.5px;right:1.5px;background:var(--red-pencil)}
 .learn-seg{display:flex;padding:3px;border-radius:10px;background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .learn-seg.wide button{flex:1}
 .learn-seg button{height:26px;padding:0 16px;border:0;border-radius:7px;background:none;box-shadow:none;color:var(--secondary);font:inherit;font-size:13px}

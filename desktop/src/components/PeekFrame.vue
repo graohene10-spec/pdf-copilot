@@ -3,7 +3,7 @@
 // 钉住以后按住标题栏拖动。下面的滚动区由用的人自己往里放东西（PDF 画好的书页、Markdown 段落的副本），点一下就跳过去。
 // 钉住的小窗默认跟着书页走（和快速解释的卡片一样）：阅读器把它送进书页的滚动层，和书页一起滚、一起缩放；
 // 标题栏上的按钮可以改成停在屏幕上（position: fixed，窗口缩小时收回来）。
-import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { hintLearned, offerHint } from '../ui/hints'
 import { usePeekFollow, type PeekDock } from '../reader/peek-follow'
@@ -12,16 +12,19 @@ import { usePeekFollow, type PeekDock } from '../reader/peek-follow'
  *  hidden：暂时藏起来，里面的东西、滚到的位置、窗口位置都留着，露出来时原样回来。
  *  restored：切走再切回来时重新挂上的，本来就在那儿，不再播弹出动画。
  *  dock：钉住后跟着书页走还是停在屏幕上、相对锚的位置（见 peek-follow）；anchor：它的锚（PDF：链接所在的那一页；Markdown：链接所在的那一块）；
- *  layer：跟着书页走时它被送进去的那个滚动层，没在里面就不给；em：Markdown 正文一个字现在的大小。 */
-const props = defineProps<{ title: string; goLabel: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; restored?: boolean; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number }>()
+ *  layer：跟着书页走时它被送进去的那个滚动层，没在里面就不给；em：Markdown 正文一个字现在的大小。
+ *  followName：切换按钮上「跟着走」那一种的叫法（PDF「跟随书页」，Markdown「跟随正文」）。 */
+const props = defineProps<{ title: string; goLabel: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; restored?: boolean; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number; followName?: string }>()
 const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
 const scroller = ref<HTMLElement>(), followButton = ref<HTMLElement>()
 const { docked, style: place, scale, toggle, grab, dragTo, drop } = usePeekFollow(props)
+// 切换按钮照应用里别的切换按钮：提示写按下去会变成的那一种。
+const followLabel = computed(() => props.followName || '跟随书页')
 
 function pin() {
   emit('pin')
   // 钉住之后能切换「跟着书页走 / 停在屏幕上」：没用过的话提一句（和快速解释的卡片是同一条提示，一共两次）。
-  if (props.dock && props.anchor) offerHint('explain-layer', ['📄'], '切换跟着书页走或停在屏幕上')
+  if (props.dock && props.anchor) offerHint('explain-layer', ['📄'], `切换${followLabel.value} / 固定在屏幕`)
 }
 function toggleFollow() {
   const focused = document.activeElement === followButton.value, stay = toggle()
@@ -38,7 +41,7 @@ const inside = (left: number, top: number) => [Math.max(8 - props.width + 60, Ma
 function dragStart(event: PointerEvent) {
   if (!props.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button')) return
   const bar = event.currentTarget as HTMLElement, onPage = docked.value
-  const from = onPage ? grab({ left: event.clientX, top: event.clientY }) : { x: event.clientX - props.left, y: event.clientY - props.top }
+  const from = onPage ? grab({ left: event.clientX, top: event.clientY }, bar.parentElement!) : { x: event.clientX - props.left, y: event.clientY - props.top }
   bar.setPointerCapture(event.pointerId)
   const move = (next: PointerEvent) => { if (onPage) dragTo({ left: next.clientX - from.x, top: next.clientY - from.y }); else emit('move', ...inside(next.clientX - from.x, next.clientY - from.y)) }
   const end = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', end); bar.removeEventListener('pointercancel', end); if (onPage) drop() }
@@ -51,8 +54,23 @@ function refit() {
   const [left, top] = inside(props.left, props.top)
   if (left !== props.left || top !== props.top) emit('move', left, top)
 }
-onMounted(() => { refit(); window.addEventListener('resize', refit) })
-onBeforeUnmount(() => window.removeEventListener('resize', refit))
+// 底边：内容还没到底时，最下面约一行高渐隐到底色，不露出被切成半截的一行字；已经到底（或本来就放得下）不渐隐。
+// 内容是用的人后放进来的（书页一页页画、段落副本），所以除了滚动，内容变高变矮时也要再看一次。
+const more = ref(false)
+function checkEnd() { const box = scroller.value; more.value = !!box && box.scrollTop + box.clientHeight < box.scrollHeight - 1 }
+let grown: ResizeObserver | undefined, added: MutationObserver | undefined
+onMounted(() => {
+  refit(); window.addEventListener('resize', refit)
+  const box = scroller.value
+  if (!box) return
+  grown = new ResizeObserver(checkEnd)
+  grown.observe(box)
+  added = new MutationObserver(() => { for (const child of box.children) grown!.observe(child); checkEnd() })
+  added.observe(box, { childList: true })
+  for (const child of box.children) grown.observe(child)
+  checkEnd()
+})
+onBeforeUnmount(() => { window.removeEventListener('resize', refit); grown?.disconnect(); added?.disconnect() })
 watch(() => props.hidden, hidden => { if (!hidden) refit() })
 defineExpose({ scroller, scale })
 </script>
@@ -64,11 +82,12 @@ defineExpose({ scroller, scale })
       <span class="peek-title">{{ title }}</span>
       <button v-if="!pinned" type="button" class="peek-button" data-tip="钉住" aria-label="钉住" @click="pin"><AppIcon name="pin" :size="14" /></button>
       <template v-else>
-        <button v-if="dock && anchor" ref="followButton" type="button" class="peek-follow" :aria-label="dock.follow === 'page' ? '跟着书页走' : '停在屏幕上'" :data-tip="dock.follow === 'page' ? '跟着书页走，点击改为停在屏幕上' : '停在屏幕上，点击改为跟着书页走'" @click="toggleFollow"><AppIcon :name="dock.follow === 'page' ? 'doc' : 'fullscreen'" :size="14" /></button>
+        <button v-if="dock && anchor" ref="followButton" type="button" class="peek-follow" :aria-label="dock.follow === 'page' ? '固定在屏幕' : followLabel" :data-tip="dock.follow === 'page' ? '固定在屏幕' : followLabel" @click="toggleFollow"><AppIcon :name="dock.follow === 'page' ? 'doc' : 'fullscreen'" :size="14" /></button>
         <button type="button" class="peek-button" data-tip="关闭" aria-label="关闭" @click="emit('close')"><AppIcon name="close" :size="14" /></button>
       </template>
     </div>
-    <div ref="scroller" class="peek-scroll" :style="{ height: `${height}px` }" role="link" :aria-label="goLabel" @click="emit('go')" @scroll.passive="emit('scroll', ($event.target as HTMLElement).scrollTop)"></div>
+    <div ref="scroller" class="peek-scroll" :style="{ height: `${height}px` }" role="link" :aria-label="goLabel" @click="emit('go')" @scroll.passive="emit('scroll', ($event.target as HTMLElement).scrollTop); checkEnd()"></div>
+    <i class="peek-fade" :class="{ shown: more }" :style="em ? { height: `${Math.round(em * 1.7)}px` } : undefined" aria-hidden="true"></i>
   </div>
 </template>
 
@@ -92,6 +111,9 @@ defineExpose({ scroller, scale })
 /* 两个按钮挨着，中间不留标题栏那么宽的缝。 */
 .peek-follow { margin-right: -6px; }
 .peek-scroll { overflow-y: auto; overscroll-behavior: contain; cursor: pointer; scrollbar-width: thin; scrollbar-gutter: stable; }
+/* 底边渐隐：约一行高，渐到滚动区的底色（PDF 是书页的白纸 / 深色纸，Markdown 是小窗的底色，见 --peek-fade）；滚动条那一条不盖。 */
+.peek-fade { position: absolute; left: 0; right: 10px; bottom: 0; height: 24px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--peek-fade, var(--surface))); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.peek-fade.shown { opacity: 1; }
 /* 暖色的线条很淡：预览窗下沿切在一行字中间时，和底下书页露出的半行连成了「叠字」。描深一点。 */
 :root[data-style='warm'] .page-peek { border-color: var(--line-strong); }
 @keyframes peek-in { from { opacity: 0; transform: translateY(4px); } }

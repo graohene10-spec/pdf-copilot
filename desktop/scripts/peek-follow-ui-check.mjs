@@ -94,7 +94,7 @@ const pdfState = (scrollBy = 0, scrollLeftBy = 0) => page.evaluate(({ scrollBy, 
     return { ...rect, title: peek.querySelector('.peek-title').textContent.trim(), pinned: peek.classList.contains('pinned'), docked: peek.classList.contains('docked'), away: peek.classList.contains('away'),
       inLayer: peek.parentElement === layer, parent: peek.parentElement.className || peek.parentElement.tagName, position: style.position, zIndex: style.zIndex, transform: style.transform, layoutWidth: peek.offsetWidth,
       scroll: peek.querySelector('.peek-scroll').scrollTop, canvases: peek.querySelectorAll('canvas').length,
-      follow: peek.querySelector('.peek-follow')?.getAttribute('aria-label') || null, tip: peek.querySelector('.peek-follow')?.dataset.tip || null }
+      follow: ({ '固定在屏幕': '跟着书页走', '跟随书页': '停在屏幕上', '跟随正文': '停在屏幕上' })[peek.querySelector('.peek-follow')?.getAttribute('aria-label')] || null, tip: peek.querySelector('.peek-follow')?.dataset.tip || null }
   })
   const view = box(layer)
   return { view, scrollTop: layer.scrollTop, scrollLeft: layer.scrollLeft, scrollWidth: layer.scrollWidth, scrollHeight: layer.scrollHeight, clientWidth: layer.clientWidth, peeks, slots: Object.fromEntries([1, 2, 3, 12].map(number => [number, slot(number) ? box(slot(number)) : null])), hscroll: !!pane.querySelector('.pdf-hscroll') && getComputedStyle(pane.querySelector('.pdf-hscroll')).display !== 'none' }
@@ -171,7 +171,7 @@ try {
     assert.equal(peek.inLayer, true, `钉住后父元素应该是书页滚动层，现在是 ${peek.parent}`)
     assert.equal(peek.position, 'absolute'); assert.equal(peek.docked, true)
     near(peek.left, before.left, 1, '钉住那一下横向不跳'); near(peek.top, before.top, 1, '钉住那一下纵向不跳')
-    assert.equal(peek.follow, '跟着书页走'); assert.equal(peek.tip, '跟着书页走，点击改为停在屏幕上')
+    assert.equal(peek.follow, '跟着书页走'); assert.equal(peek.tip, '固定在屏幕')
     assert.ok(peek.canvases >= 1, '画好的书页还在')
     const rel = relTo(peek, state.slots[1])
     report.numbers.pin = { jump: [round(peek.left - before.left), round(peek.top - before.top)], rel: [round(rel.x * 1000) / 1000, round(rel.y * 1000) / 1000], zIndex: peek.zIndex, scrollWidthGrew: state.scrollWidth - state.clientWidth }
@@ -226,7 +226,7 @@ try {
     const docked = (await pdfState()).peeks[0]
     await page.locator('.page-peek .peek-follow').click(); await page.mouse.move(5, 5); await wait(200)
     let onScreen = (await pdfState()).peeks[0]
-    assert.equal(onScreen.position, 'fixed'); assert.equal(onScreen.inLayer, false); assert.equal(onScreen.follow, '停在屏幕上'); assert.equal(onScreen.tip, '停在屏幕上，点击改为跟着书页走')
+    assert.equal(onScreen.position, 'fixed'); assert.equal(onScreen.inLayer, false); assert.equal(onScreen.follow, '停在屏幕上'); assert.equal(onScreen.tip, '跟随书页')
     near(onScreen.left, docked.left, 1, '切到屏幕那一下横向不跳'); near(onScreen.top, docked.top, 1, '切到屏幕那一下纵向不跳')
     near(onScreen.scroll, 77, 1, '切到屏幕后里面滚到的位置'); assert.equal(onScreen.canvases, docked.canvases)
     near(onScreen.width, 420, .5, '停在屏幕上时是原来的宽度')
@@ -262,11 +262,12 @@ try {
     const afterZoom = await pdfState()
     near(offBy(afterZoom.peeks[0], afterZoom.slots[1], rel2), 0, 1, '拖动后缩放，仍在新位置')
     await setZoom(120)
-    // 拖到页的右边外面（页边的空白处）。
-    const here = await pdfState(), slotRight = here.slots[1].left + here.slots[1].width
+    // 拖到页的右边外面（页边的空白处）。空白处放不下整个小窗时，靠到滚动范围的右边上为止：不把阅读区撑出左右滚动。
+    const here = await pdfState(), slotRight = here.slots[1].left + here.slots[1].width, rightLimit = here.view.left - here.scrollLeft + here.scrollWidth
     await drag(slotRight + 12 - here.peeks[0].left, 40)
     dropped = await pdfState()
-    assert.ok(dropped.peeks[0].left >= slotRight, '小窗应该整个在页的右边外面')
+    assert.ok(dropped.peeks[0].left >= Math.min(slotRight, rightLimit - dropped.peeks[0].width) - 1.5, '小窗应该在页的右边外面（空白处放不下整个时靠到滚动范围的右边上）')
+    assert.ok(dropped.scrollWidth <= here.scrollWidth + 1, `拖到页边不该撑出左右滚动：${here.scrollWidth} → ${dropped.scrollWidth}`)
     rel2 = relTo(dropped.peeks[0], dropped.slots[1])
     await shot('pdf-拖到页边')
     const marginScroll = await pdfState(160)
@@ -473,7 +474,7 @@ try {
         const block = link?.closest('[data-source-line]')
         return [title, { ...box(peek), pinned: peek.classList.contains('pinned'), docked: peek.classList.contains('docked'), away: peek.classList.contains('away'), inLayer: peek.parentElement === layer, parent: peek.parentElement.className || peek.parentElement.tagName,
           position: computed.position, zIndex: computed.zIndex, layoutWidth: peek.offsetWidth, scroll: peek.querySelector('.peek-scroll').scrollTop, font: parseFloat(getComputedStyle(peek.querySelector('.md-peek-paper') || peek).fontSize),
-          follow: peek.querySelector('.peek-follow')?.getAttribute('aria-label') || null, tip: peek.querySelector('.peek-follow')?.dataset.tip || null, block: block ? { ...box(block), tag: block.tagName } : null }]
+          follow: ({ '固定在屏幕': '跟着书页走', '跟随书页': '停在屏幕上', '跟随正文': '停在屏幕上' })[peek.querySelector('.peek-follow')?.getAttribute('aria-label')] || null, tip: peek.querySelector('.peek-follow')?.dataset.tip || null, block: block ? { ...box(block), tag: block.tagName } : null }]
       }))
       return { view: box(layer), paper: box(paper), heavy: paper.classList.contains('heavy'), scrollTop: layer.scrollTop, scrollLeft: layer.scrollLeft, scrollHeight: layer.scrollHeight, clientHeight: layer.clientHeight, em, zoom: Number(paper.style.zoom) || 1, fontSize: parseFloat(style.fontSize), peeks }
     }, { anchors, scrollBy })
@@ -506,7 +507,7 @@ try {
     md = await mdState(A)
     let first = md.peeks['定理 2.3']
     assert.equal(first.inLayer, true, `钉住后应在正文的滚动层里，实际在 ${first.parent}`); assert.equal(first.position, 'absolute'); assert.equal(first.zIndex, '3'); assert.equal(first.block.tag, 'P')
-    assert.equal(first.follow, '跟着书页走'); assert.equal(first.tip, '跟着书页走，点击改为停在屏幕上')
+    assert.equal(first.follow, '跟着书页走'); assert.equal(first.tip, '固定在屏幕')
     near(first.left, mdBefore.left, 1, 'Markdown 钉住那一下横向'); near(first.top, mdBefore.top, 1, 'Markdown 钉住那一下纵向')
     const baseEm = md.em
     let rel = emRel(first, md.em)
@@ -557,7 +558,7 @@ try {
     const mdFollowing = (await mdState(A)).peeks['定理 2.3']
     await mdToggle()
     const mdScreen = (await mdState(A)).peeks['定理 2.3']
-    assert.equal(mdScreen.position, 'fixed'); assert.equal(mdScreen.inLayer, false); assert.equal(mdScreen.follow, '停在屏幕上'); assert.equal(mdScreen.tip, '停在屏幕上，点击改为跟着书页走')
+    assert.equal(mdScreen.position, 'fixed'); assert.equal(mdScreen.inLayer, false); assert.equal(mdScreen.follow, '停在屏幕上'); assert.equal(mdScreen.tip, '跟随正文')
     near(mdScreen.left, mdFollowing.left, 1, 'Markdown 切到屏幕那一下横向'); near(mdScreen.top, mdFollowing.top, 1, 'Markdown 切到屏幕那一下纵向')
     const mdStay = (await mdState(A, 150)).peeks['定理 2.3']
     near(mdStay.top, mdScreen.top, .01, 'Markdown 停在屏幕上时滚动不动'); near(mdStay.block.top - mdScreen.block.top, -150, 1, 'Markdown 那一段滚走了')
@@ -708,12 +709,12 @@ try {
       if (scrollBy) layer.scrollTop += scrollBy
       const box = element => { const rect = element.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height } }
       const card = document.querySelector('.explain-card'), style = getComputedStyle(card), button = card.querySelector('.ec-head .ec-tool:not(.ec-pin)')
-      return { card: { ...box(card), inLayer: card.parentElement === layer, position: style.position, zIndex: style.zIndex, layoutWidth: card.offsetWidth, follow: button?.getAttribute('aria-label'), tip: button?.dataset.tip, icon: button?.querySelector('svg')?.outerHTML.length }, slot: box(layer.querySelector('.page-slot[data-page="1"]')), scrollTop: layer.scrollTop }
+      return { card: { ...box(card), inLayer: card.parentElement === layer, position: style.position, zIndex: style.zIndex, layoutWidth: card.offsetWidth, follow: ({ '固定在屏幕': '跟着书页走', '跟随书页': '停在屏幕上', '跟随正文': '停在屏幕上' })[button?.getAttribute('aria-label')], tip: button?.dataset.tip, icon: button?.querySelector('svg')?.outerHTML.length }, slot: box(layer.querySelector('.page-slot[data-page="1"]')), scrollTop: layer.scrollTop }
     }, scrollBy)
     const numbers = report.numbers.explain = {}
     let now = await cardState()
     assert.equal(now.card.inLayer, true); assert.equal(now.card.position, 'absolute'); assert.equal(now.card.zIndex, '3')
-    assert.equal(now.card.follow, '跟着书页走'); assert.equal(now.card.tip, '跟着书页走，点击改为停在屏幕上')
+    assert.equal(now.card.follow, '跟着书页走'); assert.equal(now.card.tip, '固定在屏幕')
     const cardRel = { x: .3, y: .2 }
     near(offBy(now.card, now.slot, cardRel), 0, 1, '放回来的卡片在第 1 页的 (0.3, 0.2) 处')
     numbers.restored = round(offBy(now.card, now.slot, cardRel))
@@ -734,7 +735,7 @@ try {
     const beforeToggle = await cardState()
     await toggleCard()
     const cardOnScreen = await cardState()
-    assert.equal(cardOnScreen.card.position, 'fixed'); assert.equal(cardOnScreen.card.inLayer, false); assert.equal(cardOnScreen.card.follow, '停在屏幕上'); assert.equal(cardOnScreen.card.tip, '停在屏幕上，点击改为跟着书页走')
+    assert.equal(cardOnScreen.card.position, 'fixed'); assert.equal(cardOnScreen.card.inLayer, false); assert.equal(cardOnScreen.card.follow, '停在屏幕上'); assert.equal(cardOnScreen.card.tip, '跟随书页')
     near(cardOnScreen.card.left, beforeToggle.card.left, 1, '卡片：切到屏幕那一下横向'); near(cardOnScreen.card.top, beforeToggle.card.top, 1, '卡片：切到屏幕那一下纵向')
     const cardStay = await cardState(140)
     near(cardStay.card.top, cardOnScreen.card.top, .01, '卡片：停在屏幕上时滚动不动')
@@ -775,7 +776,7 @@ try {
     assert.deepEqual(pair.layers, ['pdf-scroll', 'pdf-scroll'])
     await page.locator('.page-peek .peek-follow').hover(); await wait(900)
     const tipText = await page.locator('.glass-tooltip').textContent()
-    assert.ok(tipText.includes('跟着书页走，点击改为停在屏幕上'), tipText)
+    assert.ok(tipText.includes('固定在屏幕'), tipText)
     await shot('pdf-卡片和小窗同屏-按钮提示')
     await page.mouse.move(5, 5)
     check('快速解释的卡片和预览小窗同屏：都在书页的滚动层里，切换按钮的读屏文字、提示、图标一样；悬停提示出来', { label: pair.peek.label, tip: tipText.trim() })

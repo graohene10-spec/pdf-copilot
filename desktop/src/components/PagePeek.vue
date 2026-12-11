@@ -124,6 +124,9 @@ onBeforeUnmount(() => { gone = true; clearTimeout(sharpTimer); sharpTask?.cancel
 /* 外框的样子在 PeekFrame 里；这里只管书页：白纸底，画布铺满，两页之间隔一道，深色主题下和正文一样反相。 */
 /* 滚动区是 PeekFrame 画的，从外框的根（也是这个组件的根）往里找。 */
 .page-peek :deep(.peek-scroll) { background: #fff; }
+/* 底边渐隐渐到书页的纸色（同上面滚动区的底色）。 */
+.page-peek { --peek-fade: #fff; }
+:root[data-theme=dark] .page-peek { --peek-fade: #1d1f22; }
 .page-peek :deep(.peek-page) { position: relative; }
 .page-peek :deep(.peek-page > canvas) { display: block; width: 100%; height: 100%; }
 .page-peek :deep(.peek-page + .peek-page) { border-top: 6px solid var(--canvas, #e9e9e9); box-sizing: content-box; }

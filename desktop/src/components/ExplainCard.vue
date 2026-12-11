@@ -11,6 +11,7 @@ import ExplainBody from './ExplainBody.vue'
 import ExplainTitle from './ExplainTitle.vue'
 import { askExplain, rerunExplain, type ExplainCardState } from '../ai/explain'
 import { pointAt, relOf, toLayer, toScreen, type Layer } from '../reader/follow-geometry'
+import { contentExtent, footprint } from '../reader/peek-follow'
 
 const props = defineProps<{ card: ExplainCardState }>()
 const emit = defineEmits<{ close: [] }>()
@@ -46,29 +47,42 @@ function remember() {
 // 也会被工具栏、别的栏目正常遮住。位置按那一页的比例换算，页面尺寸变了（缩放、重排）再算一次。
 const host = computed(() => following.value ? props.card.anchor!.closest<HTMLElement>('.pdf-scroll') : null)
 const inPage = ref({ left: 0, top: 0 })
-/** 滚动层眼下在屏幕上的位置、滚到哪了（换算在 follow-geometry 里，和书内链接的预览小窗共用）。 */
-const layerNow = (layer: HTMLElement): Layer => { const base = layer.getBoundingClientRect(); return { left: base.left, top: base.top, clientLeft: layer.clientLeft, clientTop: layer.clientTop, scrollLeft: layer.scrollLeft, scrollTop: layer.scrollTop } }
+// 滚动层排版时的宽（ResizeObserver 报的，不含 transform）。栏目开合时滚动层带着一段弹性缩放的动画，这期间量到的屏幕坐标都乘了动画的倍数：
+// 拿量到的宽比一下排版的宽就知道是几倍，除回去（和书内链接的预览小窗 peek-follow 一样）。不除的话，打开目录栏那一下按动画起点的大小算，卡片偏出去、也不跟着缩。
+let layerWidth = 0
+/** 滚动层眼下在屏幕上的位置、滚到哪了、正被放大几倍（换算在 follow-geometry 里，和书内链接的预览小窗共用）。 */
+const layerNow = (layer: HTMLElement): Layer => {
+  const base = layer.getBoundingClientRect(), ratio = layerWidth ? base.width / layerWidth : 1
+  return { left: base.left, top: base.top, clientLeft: layer.clientLeft, clientTop: layer.clientTop, scrollLeft: layer.scrollLeft, scrollTop: layer.scrollTop, zoom: Math.abs(ratio - 1) < .0001 ? 1 : ratio }
+}
 function locate() {
   const anchor = props.card.anchor, layer = host.value
   if (!anchor?.isConnected || !layer) return
   const slot = anchor.getBoundingClientRect()
   if (!slot.width) return
+  // 都换成滚动层里的坐标再算：那一页的左上角、排版时的宽和高。
+  const now = layerNow(layer), zoom = now.zoom || 1, page = toLayer(slot, now), unit = { x: slot.width / zoom, y: slot.height / zoom }
   // 以前钉下的卡片没记过宽度：按现在的大小算起。
-  if (!props.card.base) props.card.base = slot.width
-  scale.value = slot.width / props.card.base
-  inPage.value = toLayer(pointAt(relative(), slot, { x: slot.width, y: slot.height }), layerNow(layer))
+  if (!props.card.base) props.card.base = unit.x
+  scale.value = unit.x / props.card.base
+  inPage.value = pointAt(relative(), page, unit)
 }
 let observer: ResizeObserver | undefined, first = true
 watch(host, (layer, previous) => {
-  observer?.disconnect(); observer = undefined
+  observer?.disconnect(); observer = undefined; layerWidth = 0
   // 从记录里放回来的便签已经带着位置，不用再量。
   const restored = first && Boolean(props.card.rel)
   first = false
   if (layer) {
     if (!restored) remember()
     locate()
-    observer = new ResizeObserver(() => { if (!dragging.value) locate() })
-    observer.observe(props.card.anchor!); if (props.card.anchor!.parentElement) observer.observe(props.card.anchor!.parentElement)
+    // 锚和它到滚动层之间的每一层、滚动层自己：谁的大小变了（缩放、重排、窗口和栏目的宽窄），那一页都可能挪地方（同预览小窗）。
+    observer = new ResizeObserver(entries => {
+      for (const entry of entries) if (entry.target === layer) layerWidth = entry.borderBoxSize[0]!.inlineSize
+      if (!dragging.value) locate()
+    })
+    for (let node: HTMLElement | null = props.card.anchor!; node && node !== layer; node = node.parentElement) observer.observe(node)
+    observer.observe(layer)
   } else if (previous && box.value) {
     // 回到屏幕上：停在眼下看到的位置。
     place.value = toScreen(inPage.value, layerNow(previous))
@@ -94,7 +108,7 @@ const position = computed(() => ({
 function togglePin() {
   props.card.pinned = !props.card.pinned
   // 钉住之后能切换「跟着书页走 / 停在屏幕上」：没用过的话提一句（一共两次）。
-  if (props.card.pinned && props.card.anchor) offerHint('explain-layer', ['📄'], '切换跟着书页走或停在屏幕上')
+  if (props.card.pinned && props.card.anchor) offerHint('explain-layer', ['📄'], '切换跟随书页 / 固定在屏幕')
 }
 function toggleFollow() { props.card.follow = props.card.follow === 'page' ? 'screen' : 'page'; hintLearned('explain-layer') }
 // 右键：交给应用的菜单（复制、换个讲法、钉住、图层、关闭），不弹浏览器自带的那个。
@@ -105,10 +119,17 @@ function startDrag(event: PointerEvent) {
   const handle = event.currentTarget as HTMLElement
   let x = event.clientX, y = event.clientY
   handle.setPointerCapture(event.pointerId); dragging.value = true; event.preventDefault()
+  // 跟着书页时：右边、下边不出书页撑出来的范围，不把阅读区撑出多余的左右 / 上下滚动（左边、上边留一截标题栏，同预览小窗）。
+  const layer = host.value, zoom = layer ? layerNow(layer).zoom : 1, extent = layer ? contentExtent(layer, zoom) : undefined
+  const { width: w, height: h } = box.value ? footprint(box.value, zoom) : { width: 0, height: 0 }
+  let at = { ...inPage.value }
   const move = (next: PointerEvent) => {
     const dx = next.clientX - x, dy = next.clientY - y
     x = next.clientX; y = next.clientY
-    if (host.value) inPage.value = { left: inPage.value.left + dx, top: inPage.value.top + dy }
+    if (host.value) {
+      at = { left: at.left + dx, top: at.top + dy }
+      inPage.value = extent ? { left: Math.max(60 - w, Math.min(extent.width - w, at.left)), top: Math.max(0, Math.min(extent.height - h, at.top)) } : at
+    }
     else place.value = { left: Math.min(innerWidth - 40, Math.max(48 - (box.value?.offsetWidth || 0), place.value.left + dx)), top: Math.min(innerHeight - 30, Math.max(4, place.value.top + dy)) }
   }
   const end = () => {
@@ -167,8 +188,8 @@ watch(() => props.card.item.status, (status, previous) => { if (previous === 'ru
         <div class="ec-head" @pointerdown.stop="startDrag" @dblclick.stop="startAsk">
           <AppIcon class="ec-spark" name="sparkle" :size="13" />
           <ExplainTitle ref="title" :item="card.item" :limit="48" @ask="askExplain(card.item, $event)" />
-          <button v-if="card.pinned && card.anchor" type="button" class="ec-tool" :aria-label="card.follow === 'page' ? '跟着书页走' : '停在屏幕上'" :data-tip="card.follow === 'page' ? '跟着书页走，点击改为停在屏幕上' : '停在屏幕上，点击改为跟着书页走'" @click="toggleFollow"><AppIcon :name="card.follow === 'page' ? 'doc' : 'fullscreen'" :size="13" /></button>
-          <button type="button" class="ec-tool ec-pin" :class="{ on: card.pinned }" :aria-pressed="card.pinned" :aria-label="card.pinned ? '取消钉住' : '钉住'" :data-tip="card.pinned ? '取消钉住，点别处会关闭' : '钉住，点别处不关闭'" @click="togglePin"><AppIcon name="pin" :size="13" /></button>
+          <button v-if="card.pinned && card.anchor" type="button" class="ec-tool" :aria-label="card.follow === 'page' ? '固定在屏幕' : '跟随书页'" :data-tip="card.follow === 'page' ? '固定在屏幕' : '跟随书页'" @click="toggleFollow"><AppIcon :name="card.follow === 'page' ? 'doc' : 'fullscreen'" :size="13" /></button>
+          <button type="button" class="ec-tool ec-pin" :class="{ on: card.pinned }" :aria-pressed="card.pinned" :aria-label="card.pinned ? '取消钉住' : '钉住'" :data-tip="card.pinned ? '取消钉住（单击别处即关闭）' : '钉住（单击别处不关闭）'" @click="togglePin"><AppIcon name="pin" :size="13" /></button>
         </div>
         <!-- 标题下面一道细线；解释还在写的时候有一点光顺着它滑过去。 -->
         <i class="ec-rule" :class="{ running: card.item.status === 'running' }" aria-hidden="true"></i>

@@ -1,3 +1,4 @@
+import { aiErrorText } from './unreachable'
 import { reactive, ref, shallowReactive, markRaw } from 'vue'
 import { loadAiSettings, loadApiKey } from './settings.mjs'
 import { RequestScheduler } from './request-scheduler.mjs'
@@ -791,7 +792,7 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
     if (answer && disabled) answer.content = ''
     if (state.request === request && entry.list.includes(state)) {
       state.error = !signal.aborted
-      state.status = signal.aborted ? '' : error?.message || String(error)
+      state.status = signal.aborted ? '' : aiErrorText(error)
       state.appeal = disabled && !signal.aborted ? error.appeal : undefined
     }
   } finally {

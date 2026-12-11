@@ -76,8 +76,8 @@ function restore() { if (undo.value) restoreMemory(undo.value.id, undo.value.ent
       <ul v-if="!folded.has(book.key)">
         <li v-for="row in book.rows" :key="keyOf(row)">
           <textarea v-if="editing === keyOf(row)" ref="field" v-model="text" rows="1" maxlength="80" aria-label="修改这条记忆" @input="grow($event.target as HTMLTextAreaElement)" @keydown="editKey($event, row)" @blur="save(row)"></textarea>
-          <button v-else type="button" class="mem-text" :data-mem="keyOf(row)" :data-tip="`点一下修改 · 来自「${row.talk}」`" @click="edit(row)">{{ row.text }}</button>
-          <button type="button" class="mem-x" aria-label="忘掉这一条" data-tip="忘掉这一条" @click="forget(row)"><AppIcon name="close" :size="12" /></button>
+          <button v-else type="button" class="mem-text" :data-mem="keyOf(row)" :data-tip="`修改这条记忆 · 来自「${row.talk}」`" @click="edit(row)">{{ row.text }}</button>
+          <button type="button" class="mem-x" aria-label="删除这条记忆" data-tip="删除这条记忆" @click="forget(row)"><AppIcon name="close" :size="12" /></button>
         </li>
       </ul>
       <template v-if="!folded.has(book.key) && book.points.length">
@@ -85,12 +85,12 @@ function restore() { if (undo.value) restoreMemory(undo.value.id, undo.value.ent
         <ul>
           <li v-for="point in book.points" :key="point.id">
             <span class="mem-point" :data-tip="point.sources[0]?.text.slice(0, 300)"><b v-html="renderMarkdown(point.title)" /><span v-if="point.statement !== point.title" v-html="renderMarkdown(point.statement)" /></span>
-            <button type="button" class="mem-x" aria-label="忘掉这个要点" data-tip="忘掉这个要点" @click="forgetPoint(book.key, point.id)"><AppIcon name="close" :size="12" /></button>
+            <button type="button" class="mem-x" aria-label="删除这个要点" data-tip="删除这个要点" @click="forgetPoint(book.key, point.id)"><AppIcon name="close" :size="12" /></button>
           </li>
         </ul>
       </template>
     </div>
-    <p v-if="undo" class="mem-undo" role="status">已忘掉一条。<button type="button" class="text-action" @click="restore">撤销</button></p>
+    <p v-if="undo" class="mem-undo" role="status">已删除一条记忆。<button type="button" class="text-action" @click="restore">撤销</button></p>
   </section>
 </template>
 

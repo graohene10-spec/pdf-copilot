@@ -128,12 +128,12 @@ defineExpose({ focus })
 
 <template>
   <aside class="ai-pane translate-pane" role="complementary" aria-label="翻译" @pointerenter="keepWarm" @focusin="keepWarm">
-    <header class="tp-header" data-tip="拖动可换到另一侧" @pointerdown="grab">
+    <header class="tp-header" data-tip="拖动换到另一侧" @pointerdown="grab">
       <span class="tp-title"><AppIcon name="translate" :size="17" /><span>翻译</span></span>
       <div class="tp-targets" role="radiogroup" aria-label="译成">
         <button v-for="item in TARGETS" :key="item.value" type="button" role="radio" :aria-checked="translator.target === item.value" :class="{ on: translator.target === item.value }" @click="translator.target = item.value">{{ item.label }}</button>
       </div>
-      <button type="button" class="tp-icon tp-clear" :class="{ armed: clearArmed }" :disabled="!translator.items.length" :aria-label="clearArmed ? '再点一次，清空翻译记录' : '清空翻译记录'" :data-tip="clearArmed ? '再点一次清空，无法恢复' : '清空翻译记录'" @click="clearAll"><template v-if="clearArmed">再点一次</template><AppIcon v-else name="trash" :size="15" /></button>
+      <button type="button" class="tp-icon tp-clear" :class="{ armed: clearArmed }" :disabled="!translator.items.length" :aria-label="clearArmed ? '再次单击以清空翻译记录' : '清空翻译记录'" :data-tip="clearArmed ? '再次单击清空（无法恢复）' : '清空翻译记录'" @click="clearAll"><template v-if="clearArmed">再次单击</template><AppIcon v-else name="trash" :size="15" /></button>
       <button type="button" class="tp-icon" aria-label="关闭翻译栏" data-tip="关闭翻译栏" :data-tip-key="shortcut" @click="emit('close')"><AppIcon name="close" :size="15" /></button>
     </header>
 
