@@ -46,29 +46,42 @@ function remember() {
 // 也会被工具栏、别的栏目正常遮住。位置按那一页的比例换算，页面尺寸变了（缩放、重排）再算一次。
 const host = computed(() => following.value ? props.card.anchor!.closest<HTMLElement>('.pdf-scroll') : null)
 const inPage = ref({ left: 0, top: 0 })
-/** 滚动层眼下在屏幕上的位置、滚到哪了（换算在 follow-geometry 里，和书内链接的预览小窗共用）。 */
-const layerNow = (layer: HTMLElement): Layer => { const base = layer.getBoundingClientRect(); return { left: base.left, top: base.top, clientLeft: layer.clientLeft, clientTop: layer.clientTop, scrollLeft: layer.scrollLeft, scrollTop: layer.scrollTop } }
+// 滚动层排版时的宽（ResizeObserver 报的，不含 transform）。栏目开合时滚动层带着一段弹性缩放的动画，这期间量到的屏幕坐标都乘了动画的倍数：
+// 拿量到的宽比一下排版的宽就知道是几倍，除回去（和书内链接的预览小窗 peek-follow 一样）。不除的话，打开目录栏那一下按动画起点的大小算，卡片偏出去、也不跟着缩。
+let layerWidth = 0
+/** 滚动层眼下在屏幕上的位置、滚到哪了、正被放大几倍（换算在 follow-geometry 里，和书内链接的预览小窗共用）。 */
+const layerNow = (layer: HTMLElement): Layer => {
+  const base = layer.getBoundingClientRect(), ratio = layerWidth ? base.width / layerWidth : 1
+  return { left: base.left, top: base.top, clientLeft: layer.clientLeft, clientTop: layer.clientTop, scrollLeft: layer.scrollLeft, scrollTop: layer.scrollTop, zoom: Math.abs(ratio - 1) < .0001 ? 1 : ratio }
+}
 function locate() {
   const anchor = props.card.anchor, layer = host.value
   if (!anchor?.isConnected || !layer) return
   const slot = anchor.getBoundingClientRect()
   if (!slot.width) return
+  // 都换成滚动层里的坐标再算：那一页的左上角、排版时的宽和高。
+  const now = layerNow(layer), zoom = now.zoom || 1, page = toLayer(slot, now), unit = { x: slot.width / zoom, y: slot.height / zoom }
   // 以前钉下的卡片没记过宽度：按现在的大小算起。
-  if (!props.card.base) props.card.base = slot.width
-  scale.value = slot.width / props.card.base
-  inPage.value = toLayer(pointAt(relative(), slot, { x: slot.width, y: slot.height }), layerNow(layer))
+  if (!props.card.base) props.card.base = unit.x
+  scale.value = unit.x / props.card.base
+  inPage.value = pointAt(relative(), page, unit)
 }
 let observer: ResizeObserver | undefined, first = true
 watch(host, (layer, previous) => {
-  observer?.disconnect(); observer = undefined
+  observer?.disconnect(); observer = undefined; layerWidth = 0
   // 从记录里放回来的便签已经带着位置，不用再量。
   const restored = first && Boolean(props.card.rel)
   first = false
   if (layer) {
     if (!restored) remember()
     locate()
-    observer = new ResizeObserver(() => { if (!dragging.value) locate() })
-    observer.observe(props.card.anchor!); if (props.card.anchor!.parentElement) observer.observe(props.card.anchor!.parentElement)
+    // 锚和它到滚动层之间的每一层、滚动层自己：谁的大小变了（缩放、重排、窗口和栏目的宽窄），那一页都可能挪地方（同预览小窗）。
+    observer = new ResizeObserver(entries => {
+      for (const entry of entries) if (entry.target === layer) layerWidth = entry.borderBoxSize[0]!.inlineSize
+      if (!dragging.value) locate()
+    })
+    for (let node: HTMLElement | null = props.card.anchor!; node && node !== layer; node = node.parentElement) observer.observe(node)
+    observer.observe(layer)
   } else if (previous && box.value) {
     // 回到屏幕上：停在眼下看到的位置。
     place.value = toScreen(inPage.value, layerNow(previous))
