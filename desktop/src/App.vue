@@ -541,7 +541,7 @@ async function commitGroup(keyboard = false) {
   groupEditing.value = ''; groupPending = []
   if (!name) { if (keyboard && id !== 'new') focusGroup(id); return }
   try {
-    if (id === 'new') { const group = await createGroup(name); if (group && pending.length) { await assignGroup(pending, group.id); notify(`已把 ${pending.length} 份文档放进「${group.name}」。`) } if (group && keyboard) focusGroup(group.id) }
+    if (id === 'new') { const group = await createGroup(name); if (group && pending.length) { await assignGroup(pending, group.id); notify(`已将 ${pending.length} 份文档放入「${group.name}」。`) } if (group && keyboard) focusGroup(group.id) }
     else { await renameGroup(id, name); if (keyboard) focusGroup(id) }
   } catch (error) { notify(reason(error)) }
 }
@@ -558,7 +558,7 @@ let groupAddShut = false
 function groupAddDown() { groupAddShut = groupEditing.value === 'new' }
 function toggleNewGroup() { if (groupAddShut) { groupAddShut = false; return } editGroup('new') }
 function groupCount(id: string) { return documents.value.filter(doc => members.value[doc.id] === id).length }
-function moveToGroup(ids: string[], group: string) { void assignGroup(ids, group).then(() => { const name = groups.value.find(item => item.id === group)?.name; notify(name ? `已把 ${ids.length} 份文档放进「${name}」。` : `已把 ${ids.length} 份文档移出分组。`) }).catch(error => notify(reason(error))) }
+function moveToGroup(ids: string[], group: string) { void assignGroup(ids, group).then(() => { const name = groups.value.find(item => item.id === group)?.name; notify(name ? `已将 ${ids.length} 份文档放入「${name}」。` : `已把 ${ids.length} 份文档移出分组。`) }).catch(error => notify(reason(error))) }
 function groupMenuItems(ids: string[]) {
   const single = ids.length === 1 ? members.value[ids[0]] : undefined, items: any[] = []
   groups.value.forEach((group, index) => items.push({ label: `放入「${group.name}」`, icon: 'folder', hint: single === group.id ? '当前' : undefined, disabled: single === group.id, separator: index === 0, action: () => moveToGroup(ids, group.id) }))
