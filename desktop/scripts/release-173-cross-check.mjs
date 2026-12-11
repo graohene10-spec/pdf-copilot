@@ -385,7 +385,7 @@ try {
     held = await hold('放映 + 栏（不在回答），焦点在栏里，按住 Esc')
     note('A3 放映按住 Esc（焦点在栏里、不在回答）', { state: brief(held), railFlips: held.railFlips })
     check('A3 放映按住 Esc（焦点在栏里、不在回答）：栏收起以后，自动重复的那几下没有把它又打开', !held.railFlips.includes('挂上'), held.railFlips)
-    note('A3 放映按住 Esc（焦点在栏里、不在回答）：按住之后还在不在放映（只记录）', held.presenting)
+    check('A3 放映按住 Esc（焦点在栏里、不在回答）：按住只算一下，栏收起、还在放映', !held.rail && held.presenting, brief(held))
   })
 
   // A4：没有回答在生成

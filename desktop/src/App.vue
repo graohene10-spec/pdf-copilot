@@ -2208,17 +2208,14 @@ function answerStopper(target: EventTarget | null): (() => void) | null {
   for (const focused of [true, false]) for (const pane of panes) { const stop = pane.escapeStop?.(element, focused); if (stop) return stop }
   return stopTranslating
 }
-let escapeStopped = false
-/** Esc 的第二级（在关菜单、弹层、改名、取消框选这些之后，退出放映、全屏之前）：停正在生成的回答。返回 true 表示这一下 Esc 到此为止。 */
+/** Esc 的第二级（在关菜单、弹层、改名、取消框选这些之后，退出放映、全屏之前）：停正在生成的回答。返回 true 表示这一下 Esc 到此为止。
+ *  按住 Esc 时自动重复的那几下到不了这里（ui/escape.ts 的 installEscapeRepeatGuard 先拦下了），停下之后一直按着也不会去退出放映、全屏。 */
 function escapeAnswer(event: KeyboardEvent) {
-  // 停下之后一直按着 Esc：自动重复的那几下不去退出放映、全屏，松开再按才算第二下。
-  if (event.repeat && escapeStopped) { event.preventDefault(); return true }
-  escapeStopped = false
   // 快速解释卡片、划词翻译的小窗更临时：这一下留给它们自己收起（它们在后面接 Esc），回答接着写；没在回答时也不去退出放映、全屏。
   if (hoverTranslation.value || explainCards.some(card => !card.pinned)) return true
   const stop = answerStopper(event.target)
   if (!stop) return false
-  event.preventDefault(); stop(); escapeStopped = true
+  event.preventDefault(); stop()
   return true
 }
 function keydown(event: KeyboardEvent) {

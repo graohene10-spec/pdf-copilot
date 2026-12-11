@@ -820,8 +820,8 @@ function outlineKeydown(event: KeyboardEvent) {
   // 页面上有没钉住的快速解释卡片、划词翻译的小窗：它们更临时，这一下不拦，照焦点在书页时的规矩先关它们。
   if (document.querySelector('.selection-translation:not(.pinned)')) return
   event.preventDefault(); event.stopPropagation()
-  // 按住 Esc：收起以后（栏的离场动画里焦点还在它上面）自动重复的那几下不再把它又打开。
-  if (!event.repeat) void toggleOutline()
+  // 按住 Esc 只算一下：自动重复的那几下到不了这里（ui/escape.ts），收起以后栏不会又被打开。
+  void toggleOutline()
 }
 /** 把目录里的一项滚到面板正中（一下到位）。面板弹出时带着缩放，量出来的距离按比例还原成滚动像素。 */
 function centerInPanel(panel: HTMLElement, item: HTMLElement) {
