@@ -49,7 +49,9 @@ const damagedNumber = new RegExp('\\( *(?:(?:\\d[\\dlIOo]*|[lIOo])' + sep + '|' 
   glyphs + '[a-z]?|' + glyphs + sep + splitLast + ')' + primes + ' *\\)|' +
   '(?:\\d+' + sep + '|' + appendixPrefix + ')(?:(?:' + glyphs + '|\\d +\\d)' + sep + ')*[lIOo]*\\d[\\dlIOo]*[a-z]?' +
   primes + "(?![A-Za-z0-9_'″‴]| *[./·-][ .·-]*\\d)", 'y')
-const endsWithLabel = new RegExp('(?!结论)' + keyword + ' *$', 'i')
+// 完整西文词后的句点已收句，只有缩写的点号能随标签跨行。
+const fullLabel = Object.keys(aliases).map(w => w.endsWith('y') ? w.slice(0, -1) + '(?:y|ies)' : w + 's?').join('|')
+const endsWithLabel = new RegExp('(?!结论|(?:' + fullLabel + ')\\.)' + keyword + ' *$', 'i')
 const sharedCounter = new Set<RefKind>(['theorem', 'lemma', 'proposition', 'corollary'])
 const simple = (number: string) => !number.includes('.')
 /** 汉字、假名、中文标点和全角符号：这类字和数字、西文常是两套字体。 */

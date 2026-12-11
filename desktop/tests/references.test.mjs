@@ -191,6 +191,35 @@ test('双栏同基线独立找栏首、栏尾与跨行关键词', () => {
   assert.deepEqual(ll[1].segments, [{ item: 4, start: p.items[4].str.indexOf('Thm.'), end: p.items[4].str.length }, { item: 6, start: 0, end: 3 }])
 })
 
+test('行末完整西文标签后的句点截断跨行引用，同行的句点仍可接编号', () => {
+  const defs = page(1, item('Theorem 3. Each tray holds an even number of cups.', 40, 680),
+    item('c = 2r', 120, 650), item('(14)', 510, 650), item('Property 5. The trays stack evenly.', 40, 620))
+  const refs = page(2, item('Both counts follow from packing theorems.', 40, 680), item('3. Show that each cup fits.', 40, 660),
+    item('The tray count satisfies a balance equation.', 40, 630), item('14. See the packing notes for details.', 40, 610),
+    item('The taller trays have similar properties.', 40, 580), item('5 List the sizes of the trays.', 40, 560),
+    item('Compare Theorem. 3 with Eq. 14 and Property 5.', 40, 530))
+  const { links } = read([defs, refs])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target.label]), [
+    ['Theorem. 3', 'Theorem 3'], ['Eq. 14', '(14)'], ['Property 5', 'Property 5'],
+  ])
+})
+
+test('带点缩写、无句点的完整词和中文标签仍可接下一行的编号', () => {
+  const defs = page(1, item('Figure 3. The upper hinge', 40, 680), item('Figure 2. The lower hinge', 40, 650),
+    item('Theorem 21. Both hinges carry the same load.', 40, 620))
+  const refs = page(2, item('Locate the upper pin in Fig.', 40, 680), item('3 before lifting the lid.', 40, 660),
+    item('For the base, see figure', 40, 630), item('2. Mark its outline.', 40, 610),
+    item('By Theorem', 40, 580), item('21 the lid stays level.', 40, 560),
+    item('两处销钉的位置见图', 40, 530), item('3 的上半部分。', 40, 510))
+  const { links } = read([defs, refs])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target.label]), [
+    ['Fig. 3', 'Figure 3'], ['figure 2', 'Figure 2'], ['Theorem 21', 'Theorem 21'], ['图 3', 'Figure 3'],
+  ])
+  for (const { label, segments } of links.get(2)) {
+    assert.equal(segments.map(s => refs.items[s.item].str.slice(s.start, s.end)).join(''), label.replace(/ /g, ''))
+  }
+})
+
 test('目标带上所在那一栏的横向范围：双栏以栏缝为界，单栏是整页的字', () => {
   const two = page(1, item('Theorem 1.1. A left statement.', 36, 680, 190), item('Lemma 1.2. A right statement.', 316, 680, 188),
     item('This is the left column of the article.', 36, 655, 225), item('This is the right column of the article.', 316, 655, 230),
