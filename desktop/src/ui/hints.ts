@@ -2,7 +2,8 @@
 // 每条一共只提两次，一次会话里每条最多一次，两条之间至少隔 45 秒；用过一次就不再提。
 import { ref } from 'vue'
 
-export type Hint = { id: string; keys: string[]; text: string }
+/** above：说的是某一处（比如助手的输入框）时，显示在它的正上方，不压在书页底部的正文和页码上；不给就在窗口底部正中。 */
+export type Hint = { id: string; keys: string[]; text: string; above?: () => Element | null | undefined }
 const KEY = 'kaizhi.hints.v1', MAX = 2, GAP = 45000, STAY = 6500, LEARNED = 99
 const counts: Record<string, number> = (() => { try { const value = JSON.parse(localStorage.getItem(KEY) || '{}'); return value && typeof value === 'object' ? value : {} } catch { return {} } })()
 const seen = new Set<string>()
@@ -22,13 +23,13 @@ export function offerHint(id: string, keys: string[], text: string) {
  */
 const TRIES = 'kaizhi.hints.tries.v1', WHEN = [1, 4, 9]
 const tries: Record<string, number> = (() => { try { const value = JSON.parse(localStorage.getItem(TRIES) || '{}'); return value && typeof value === 'object' ? value : {} } catch { return {} } })()
-export function offerSpaced(id: string, keys: string[], text: string) {
+export function offerSpaced(id: string, keys: string[], text: string, above?: Hint['above']) {
   if (counts[id] === LEARNED) return
   tries[id] = (tries[id] || 0) + 1
   try { localStorage.setItem(TRIES, JSON.stringify(tries)) } catch { /* 存不了就算了 */ }
   if (!WHEN.includes(tries[id]!) || currentHint.value) return
   lastAt = Date.now()
-  currentHint.value = { id, keys, text }
+  currentHint.value = { id, keys, text, above }
   clearTimeout(timer); timer = window.setTimeout(dismissHint, STAY)
 }
 export function dismissHint() { clearTimeout(timer); currentHint.value = null }
