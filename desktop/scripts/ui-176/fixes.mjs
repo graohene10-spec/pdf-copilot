@@ -158,6 +158,22 @@ const RUN = {
     const lb = await page.locator('.bookmark-label').first().boundingBox().catch(() => null); if (lb) await page.screenshot({ path: join(out, `cxai-bookmark-${tag(c)}.png`), clip: { x: lb.x - 80, y: lb.y - 20, width: lb.width + 100, height: lb.height + 40 } })
     check(`${tag(c)} 构成主义：斜杠命令菜单当前项是直角墨黑块，回答里的代码块、页边书签名字条是直角`, m.menuOn && parseFloat(m.menuOn.radius) === 0 && parseFloat(m.code) === 0 && (m.label === undefined || parseFloat(m.label) === 0), m)
   },
+  async barhint(page, c) {
+    // 拍图后修的：底下有「已框选…」那条时，手势提醒不压在那条上
+    const NAME = '框选示例.md', TEXT = `# 框选示例\n\n${Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 段正文，用来撑起篇幅。`).join('\n\n')}`
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: NAME, type: 'text/markdown', data: TEXT }] })
+    await openDoc(page, NAME, { outline: false, assistant: false })
+    const target = page.locator('.markdown-paper p').nth(2); await target.evaluate(e => e.scrollIntoView({ block: 'center' })); await sleep(500)
+    const f = await target.boundingBox()
+    await page.locator('.markdown-reader').getByRole('button', { name: '框选', exact: true }).click(); await sleep(200)
+    await page.mouse.move(f.x - 6, f.y - 6); await page.mouse.down(); await page.mouse.move(f.x + f.width + 6, f.y + f.height + 6, { steps: 10 }); await page.mouse.up()
+    await page.getByRole('dialog', { name: '框选快捷提问', exact: true }).waitFor(); await sleep(500)
+    await page.getByRole('button', { name: '取消框选提问', exact: true }).click(); await page.locator('.selection-context').waitFor(); await sleep(400)
+    await page.evaluate(async () => { const h = await import('/src/ui/hints.ts'); h.dismissHint(); localStorage.removeItem('kaizhi.hints.tries.v1'); h.offerSpaced('ui-check', ['Shift'], '按住后框选，保留上一张截图') }); await sleep(900); await page.locator('.gesture-hint:not(.hint-leave-active)').waitFor()
+    const m = await page.evaluate(() => { const r = s => { const b = document.querySelector(s === '.gesture-hint' ? '.gesture-hint:not(.hint-leave-active)' : s).getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) } }; return { hint: r('.gesture-hint'), bar: r('.selection-context') } })
+    await page.screenshot({ path: join(out, `barhint-${tag(c)}.png`), clip: { x: 0, y: m.hint.top - 30, width: c.width, height: c.height - m.hint.top + 30 } })
+    check(`${tag(c)} 底下有「已框选…」那条时，手势提醒在那条上面、不重叠`, m.hint.bottom <= m.bar.top, m)
+  },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
     await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })
