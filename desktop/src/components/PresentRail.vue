@@ -1,6 +1,9 @@
 <script lang="ts">
 // 每本书画好的缩略图（按 pdf.js 的文档对象记）：关了栏再打开不用重画，书关掉跟着释放。
-const shelves = new WeakMap<object, Map<number, Blob>>()
+// width：画的时候的像素宽（栏变宽变窄后按新宽度重画）；photos：彩色照片在小图上的位置（按小图的比例），深色主题下另铺一层原色。
+type Photo = { x: number; y: number; w: number; h: number }
+type Thumb = { blob: Blob; width: number; photos: Photo[] }
+const shelves = new WeakMap<object, Map<number, Thumb>>()
 let railCount = 0
 </script>
 
@@ -10,6 +13,8 @@ let railCount = 0
 // 只画栏里看得见的和上下各一屏的页，一次画一张；阅读器自己在画页时先等它，不和正在放映的那一页抢。
 // 键盘：焦点在栏里时 ↑↓ 照样由放映翻页（PdfReader 的 presentKey），栏只跟着当前页走；Esc 收起栏由外面接（outlineKeydown）。
 import { nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { OPS } from 'pdfjs-dist'
+import { imageUnits, classifyImages } from '../reader/dark-pages.mjs'
 
 const props = defineProps<{ viewer: any; page: number }>()
 const emit = defineEmits<{ go: [page: number] }>()
@@ -20,13 +25,14 @@ const TALL = 280
 const id = `present-rail-${++railCount}`
 const pdf = props.viewer.pdf
 const count: number = pdf?.numPages || 0
-const shelf = shelves.get(pdf) ?? new Map<number, Blob>()
+const shelf = shelves.get(pdf) ?? new Map<number, Thumb>()
 shelves.set(pdf, shelf)
 const root = ref<HTMLElement>()
 const list = ref<HTMLElement>()
 // 已知的页面宽高比（含旋转）；没画过的页先借阅读器量过的尺寸，再不知道就按第 1 页。
 const ratios = reactive(new Map<number, number>())
 const urls = reactive(new Map<number, string>())
+const photos = reactive(new Map<number, Photo[]>())
 function ratio(number: number) {
   const known = ratios.get(number)
   if (known) return known
@@ -36,10 +42,15 @@ function ratio(number: number) {
 // 栏里看得见的和上下各一屏的页；画不出来的页不再试。
 const near = new Set<number>()
 const failed = new Set<number>()
-let observer: IntersectionObserver | undefined
+let observer: IntersectionObserver | undefined, resize: ResizeObserver | undefined
 let drawing = 0, task: any, idle = 0, timer: ReturnType<typeof setTimeout> | undefined, lastScroll = 0, asleep = false, gone = false
 
 function item(number: number) { return list.value?.children[number - 1] as HTMLElement | undefined }
+/** 画好的小图和现在的框宽对不上了（栏变宽变窄）：要按新宽度重画，不然会糊（拉大）或者白白多占（缩小）。 */
+function stale(number: number) {
+  const thumb = shelf.get(number), frame = item(number)?.querySelector<HTMLElement>('.rail-frame')
+  return !!thumb && !!frame?.clientWidth && Math.abs(thumb.width - Math.round(frame.clientWidth * (window.devicePixelRatio || 1))) > 1
+}
 function scrolled() { lastScroll = performance.now() }
 /** 排下一张：空闲时再看，阅读器在画页、栏刚滚过就过一会儿再来。挑离栏中间最近的一张。 */
 function pump() {
@@ -53,7 +64,7 @@ function pump() {
     let next = 0, distance = Infinity
     for (const number of near) {
       const element = item(number)
-      if (urls.has(number) || failed.has(number) || !element) continue
+      if ((urls.has(number) && !stale(number)) || failed.has(number) || !element) continue
       const gap = Math.abs(element.offsetTop + element.offsetHeight / 2 - middle)
       if (gap < distance) { next = number; distance = gap }
     }
@@ -79,9 +90,20 @@ async function draw(number: number) {
     canvas.width = Math.max(1, Math.round(viewport.width)); canvas.height = Math.max(1, Math.round(viewport.height))
     task = page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport, background: 'white' })
     await task.promise
+    // 彩色照片的位置（和阅读区、预览小窗一样从这次渲染的操作列表里取，再看一眼是照片还是白底黑字的扫描）：
+    // 深色主题下小图整张反相，这几块另铺一层原色，和阅读区里同一页一样。
+    const operators = task._internalRenderTask?.operatorList
+    const units = operators ? imageUnits(operators, viewport, OPS) : []
+    const flags = units.length ? await classifyImages(canvas, viewport, units).catch(() => null) : []
+    const clamp = (value: number) => Math.max(0, Math.min(1, value))
+    const shown = units.filter((_: any, index: number) => flags?.[index]).map((unit: any) => {
+      const x = clamp(unit.x * viewport.scale / viewport.width), y = clamp(unit.y * viewport.scale / viewport.height)
+      return { x, y, w: clamp((unit.x + unit.width) * viewport.scale / viewport.width) - x, h: clamp((unit.y + unit.height) * viewport.scale / viewport.height) - y }
+    }).filter((photo: Photo) => photo.w > 0 && photo.h > 0)
+    const width = canvas.width
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', .9))
     canvas.width = canvas.height = 0
-    if (blob) keep(number, blob)
+    if (blob) keep(number, { blob, width, photos: shown })
   } catch (reason: any) {
     // 滚出范围、关了栏是取消；别的是这一页画不出来，留着空框。
     if (reason?.name !== 'RenderingCancelledException') failed.add(number)
@@ -93,13 +115,22 @@ async function draw(number: number) {
     pump()
   }
 }
-function keep(number: number, blob: Blob) {
-  shelf.set(number, blob)
-  if (!gone) urls.set(number, URL.createObjectURL(blob))
+function keep(number: number, thumb: Thumb) {
+  shelf.set(number, thumb)
+  if (!gone) { show(number, thumb) }
   if (shelf.size <= KEEP) return
   const far = [...shelf.keys()].filter(page => !near.has(page)).sort((a, b) => Math.abs(b - number) - Math.abs(a - number)).slice(0, shelf.size - KEEP)
-  for (const page of far) { shelf.delete(page); const url = urls.get(page); if (url) URL.revokeObjectURL(url); urls.delete(page) }
+  for (const page of far) { shelf.delete(page); const url = urls.get(page); if (url) URL.revokeObjectURL(url); urls.delete(page); photos.delete(page) }
 }
+/** 换上一张小图（重画的那张顶掉旧的）。 */
+function show(number: number, thumb: Thumb) {
+  const old = urls.get(number)
+  urls.set(number, URL.createObjectURL(thumb.blob)); photos.set(number, thumb.photos)
+  if (old) URL.revokeObjectURL(old)
+}
+const percent = (value: number) => `${value * 100}%`
+const photoBox = (photo: Photo) => ({ left: percent(photo.x), top: percent(photo.y), width: percent(photo.w), height: percent(photo.h) })
+const photoImage = (photo: Photo) => ({ width: percent(1 / photo.w), height: percent(1 / photo.h), left: percent(-photo.x / photo.w), top: percent(-photo.y / photo.h) })
 function stop() {
   cancelIdleCallback(idle); idle = 0
   clearTimeout(timer)
@@ -119,7 +150,7 @@ function reveal(smooth: boolean) {
 watch(() => props.page, () => reveal(true), { flush: 'post' })
 
 onMounted(() => {
-  for (const [number, blob] of shelf) urls.set(number, URL.createObjectURL(blob))
+  for (const [number, thumb] of shelf) show(number, thumb)
   reveal(false)
   observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -130,12 +161,15 @@ onMounted(() => {
     pump()
   }, { root: root.value, rootMargin: '100% 0px' })
   for (const element of list.value?.children || []) observer.observe(element)
+  // 栏变宽变窄（窗口大小、并排）：画好的按新宽度重画。
+  resize = new ResizeObserver(() => pump())
+  if (root.value) resize.observe(root.value)
 })
 // 阅读器切走（缓存起来）时停下，切回来接着画。
 onDeactivated(() => { asleep = true; stop() })
 onActivated(() => { asleep = false; pump() })
 onBeforeUnmount(() => {
-  gone = true; stop(); observer?.disconnect()
+  gone = true; stop(); observer?.disconnect(); resize?.disconnect()
   for (const url of urls.values()) URL.revokeObjectURL(url)
 })
 </script>
@@ -145,7 +179,7 @@ onBeforeUnmount(() => {
     <div ref="list" class="rail-list" :style="{ '--tall': `${TALL}px` }">
       <div v-for="number in count" :id="`${id}-${number}`" :key="number" class="rail-item" role="option" :aria-selected="number === page" :aria-label="`第 ${number} 页`" :data-page="number" @click="emit('go', number)">
         <span class="rail-no" aria-hidden="true">{{ number }}</span>
-        <span class="rail-cell"><span class="rail-frame" :style="{ '--ratio': ratio(number) }"><img v-if="urls.get(number)" :src="urls.get(number)" alt="" decoding="async" draggable="false" /></span></span>
+        <span class="rail-cell"><span class="rail-frame" :style="{ '--ratio': ratio(number) }"><img v-if="urls.get(number)" :src="urls.get(number)" alt="" decoding="async" draggable="false" /><span v-for="(photo, index) in (urls.get(number) && photos.get(number)) || []" :key="index" class="rail-photo" :style="photoBox(photo)" aria-hidden="true"><img :src="urls.get(number)" alt="" decoding="async" draggable="false" :style="photoImage(photo)" /></span></span></span>
       </div>
     </div>
   </aside>
@@ -170,4 +204,8 @@ onBeforeUnmount(() => {
 /* 深色主题：和放映的页面一样用反相滤镜（见 reader/dark-pages.mjs），空白纸是深色纸面。 */
 :root[data-theme=dark] .rail-frame { background: #1d1d1e; }
 :root[data-theme=dark] .rail-frame > img { filter: url(#kaizhi-pdf-dark); }
+/* 彩色照片不跟着反相：从同一张小图上原样取出那一块盖在上面，只略微压暗（同阅读区的 .pdf-photos）。浅色主题不用。 */
+.rail-photo { position: absolute; display: none; overflow: hidden; pointer-events: none; }
+.rail-photo > img { position: absolute; display: block; max-width: none; }
+:root[data-theme=dark] .rail-photo { display: block; filter: brightness(.86) saturate(.96); }
 </style>
