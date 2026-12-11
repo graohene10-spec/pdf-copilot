@@ -203,19 +203,16 @@ try {
     await ask('那特征值是负数时呢？', { slow: true })
     await present(); await focusPage()
     const rows = await escSeq('放映 + 栏 + 正在回答，焦点在书页')
-    check('A1 焦点在书页：第一下只停回答，栏和放映都还在', rows[1] && rows[1].live === 0 && !rows[1].stopKey && rows[1].presenting && rows[1].rail, rows[1] && brief(rows[1]))
-    note('A1 焦点在书页：第二下', rows[2] ? brief(rows[2]) : null)
-    check('A1 焦点在书页：最后放映退出', !rows.at(-1).presenting && !rows.at(-1).fullscreen)
+    // 助手没有焦点：Esc 不碰回答，只做书页自己的事（和加「Esc 停回答」之前一样）
+    check('A1 焦点在书页：Esc 不碰回答，第一下就退出放映，回答接着写', rows[1] && !rows[1].presenting && !rows[1].fullscreen && rows[1].live === 1, rows[1] && brief(rows[1]))
   })
   await scenario('A1-焦点在栏里', async () => {
     await reset(); await lectureWithAssistant()
     await ask('那特征值是负数时呢？', { slow: true })
     await present(); await focusRail()
     const rows = await escSeq('放映 + 栏 + 正在回答，焦点在缩略图栏里')
-    note('A1 焦点在栏里：第一下', rows[1] && brief(rows[1]))
-    note('A1 焦点在栏里：第二下', rows[2] && brief(rows[2]))
-    check('A1 焦点在栏里：没有一下既停回答又退放映', rows.every((row, i) => !i || !(rows[i - 1].live && !row.live && rows[i - 1].presenting && !row.presenting)))
-    check('A1 焦点在栏里：最后回答停了、放映退出', rows.at(-1).live === 0 && !rows.at(-1).presenting)
+    check('A1 焦点在栏里：第一下收栏、还在放映，回答接着写', rows[1] && !rows[1].rail && rows[1].presenting && rows[1].live === 1, rows[1] && brief(rows[1]))
+    check('A1 焦点在栏里：第二下退出放映，回答一直在写', rows[2] && !rows[2].presenting && rows[2].live === 1, rows[2] && brief(rows[2]))
   })
   await scenario('A1-焦点在助手输入框', async () => {
     await reset(); await lectureWithAssistant()
@@ -236,7 +233,7 @@ try {
     await page.locator('.explain-card').first().waitFor(); await sleep(600)
     const rows = await escSeq('放映 + 栏 + 正在回答 + 没钉住的解释卡片，焦点在书页')
     check('A2 解释卡片：第一下先收起卡片，回答接着写、栏和放映都在', rows[1] && rows[1].explain === 0 && rows[1].live === 1 && rows[1].presenting && rows[1].rail, rows[1] && brief(rows[1]))
-    check('A2 解释卡片：第二下才停回答，还在放映', rows[2] && rows[2].live === 0 && rows[2].presenting, rows[2] && brief(rows[2]))
+    check('A2 解释卡片：第二下退出放映，回答接着写（焦点在书页，Esc 不碰回答）', rows[2] && !rows[2].presenting && rows[2].live === 1, rows[2] && brief(rows[2]))
   })
   await scenario('A2-解释卡片-焦点在栏里', async () => {
     await reset(); await lectureWithAssistant()
@@ -279,7 +276,7 @@ try {
     const rows = await escSeq('PDF（不放映）+ 正在回答 + 悬着一张没钉住的预览卡片，焦点在书页，鼠标停在链接上', { keepMouse: true })
     check('A2 PDF 预览卡片：第一下先收起没钉住的卡片，回答接着写', rows[1] && rows[1].peek === 0 && rows[1].live === 1, rows[1] && brief(rows[1]))
     note('A2 PDF 预览卡片：第一下实际', rows[1] && brief(rows[1]))
-    check('A2 PDF 预览卡片：第二下才停回答，鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 0, rows[2] && brief(rows[2]))
+    check('A2 PDF 预览卡片：第二下不碰回答（焦点在书页），鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 1, rows[2] && brief(rows[2]))
   })
   await scenario('A2-预览卡片-Markdown', async () => {
     await reset(); await openDoc(MD)
@@ -294,7 +291,7 @@ try {
     const rows = await escSeq('Markdown + 正在回答 + 悬着一张没钉住的预览卡片，焦点在正文，鼠标停在引用上', { keepMouse: true })
     check('A2 Markdown 预览卡片：第一下先收起没钉住的卡片，回答接着写', rows[1] && rows[1].peek === 0 && rows[1].live === 1, rows[1] && brief(rows[1]))
     note('A2 Markdown 预览卡片：第一下实际', rows[1] && brief(rows[1]))
-    check('A2 Markdown 预览卡片：第二下才停回答，鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 0, rows[2] && brief(rows[2]))
+    check('A2 Markdown 预览卡片：第二下不碰回答（焦点在正文），鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 1, rows[2] && brief(rows[2]))
   })
   await scenario('A2-预览卡片-钉住的不动', async () => {
     // 钉住一张，再悬停出另一张没钉住的：Esc 只收没钉住的那张，钉住的一直在（不在回答）。
@@ -343,8 +340,7 @@ try {
     await ask('那特征值是负数时呢？', { slow: true })
     await focusPage(); await page.keyboard.press('F11'); await until(() => page.evaluate(() => !!document.fullscreenElement), '进全屏'); await sleep(600)
     const rows = await escSeq('全屏（不放映，目录面板开着）+ 正在回答，焦点在书页')
-    check('A3 全屏：第一下只停回答、还在全屏', rows[1] && rows[1].live === 0 && rows[1].fullscreen, rows[1] && brief(rows[1]))
-    check('A3 全屏：第二下退出全屏', rows[2] && !rows[2].fullscreen, rows[2] && brief(rows[2]))
+    check('A3 全屏（焦点在书页）：Esc 不碰回答，第一下就退出全屏，回答接着写', rows[1] && !rows[1].fullscreen && rows[1].live === 1, rows[1] && brief(rows[1]))
   })
   await scenario('A3-按住Esc', async () => {
     await reset(); await lectureWithAssistant()
@@ -362,21 +358,19 @@ try {
     await ask('那特征值是负数时呢？', { slow: true })
     await focusPage(); await page.keyboard.press('F11'); await until(() => page.evaluate(() => !!document.fullscreenElement), '进全屏'); await sleep(600); await park()
     let held = await hold('全屏 + 正在回答，按住 Esc（一下 + 三下自动重复）')
-    check('A3 全屏按住 Esc：回答停了，自动重复的几下没退全屏', held.live === 0 && held.fullscreen, brief(held))
-    await page.keyboard.press('Escape'); await sleep(900)
-    check('A3 松开再按一下才退全屏', !(await snap()).fullscreen)
+    check('A3 全屏按住 Esc（焦点在书页）：只算一下，退出全屏，回答接着写', !held.fullscreen && held.live === 1, brief(held))
+    model.finishAll(); await sleep(600) // 上一段的回答没停（焦点在书页，Esc 不碰回答），先让它写完
     await ask('那特征值是负数时呢？', { slow: true })
     await present(); await focusPage()
     held = await hold('放映 + 栏 + 正在回答，焦点在书页，按住 Esc')
-    check('A3 放映按住 Esc（焦点在书页）：回答停了，栏和放映都还在', held.live === 0 && held.presenting && held.rail, brief(held))
-    await page.keyboard.press('Escape'); await sleep(1200)
-    note('A3 放映：松开再按一下', brief(await snap()))
+    check('A3 放映按住 Esc（焦点在书页）：只算一下，退出放映，回答接着写', !held.presenting && held.live === 1, brief(held))
     await unpresent(); await ensureOutline(true)
+    model.finishAll(); await sleep(600) // 上一段的回答没停（焦点在书页，Esc 不碰回答），先让它写完
     await ask('那特征值是负数时呢？', { slow: true })
     await present(); await focusRail()
     held = await hold('放映 + 栏 + 正在回答，焦点在栏里，按住 Esc')
     note('A3 放映按住 Esc（焦点在栏里）', { state: brief(held), railFlips: held.railFlips })
-    check('A3 放映按住 Esc（焦点在栏里）：没有一路退出放映', held.presenting, brief(held))
+    check('A3 放映按住 Esc（焦点在栏里）：只算一下，栏收起、还在放映，回答接着写', !held.rail && held.presenting && held.live === 1, brief(held))
     check('A3 放映按住 Esc（焦点在栏里）：栏收起以后，自动重复的那几下没有把它又打开', !held.rail && !held.railFlips.includes('挂上'), held.railFlips)
     note('A3 放映按住 Esc（焦点在栏里）：按完焦点在哪（问题 5 待定，只记录）', held.focus)
     await page.keyboard.press('Escape'); await sleep(1200)
@@ -420,8 +414,11 @@ try {
     check('A5 助手收起：第一下直接退出放映，后台的回答不停', rows[1] && !rows[1].presenting && rows[1].live === 1, rows[1] && brief(rows[1]))
     await openAssistant()
     check('A5 重新打开助手：回答还在写', await busy() && live() === 1)
-    await park(); await page.keyboard.press('Escape'); await sleep(800)
-    check('A5 打开后看得见了，Esc 才停它', live() === 0)
+    // 看得见了也要助手有焦点才停：焦点在书页时 Esc 不碰它；点一下助手（输入框）再按才停
+    await focusPage(); await park(); await page.keyboard.press('Escape'); await sleep(800)
+    check('A5 打开后焦点在书页：Esc 不碰回答', live() === 1)
+    await prompt().click(); await page.keyboard.press('Escape'); await sleep(800)
+    check('A5 点一下助手再按 Esc：停下回答', live() === 0)
   })
 
   // A6：翻译栏正在翻译 + 放映
@@ -447,8 +444,7 @@ try {
       await translate('The determinant is the product of the eigenvalues.')
       await present(); await focusPage()
       rows = await escSeq('放映 + 栏 + 翻译栏正在翻译，焦点在书页')
-      check('A6 焦点在书页：第一下只停翻译，还在放映', rows[1] && !rows[1].translating && rows[1].presenting && rows[1].rail, rows[1] && brief(rows[1]))
-      check('A6 焦点在书页：第二下才退出放映', rows[2] && !rows[2].presenting, rows[2] && brief(rows[2]))
+      check('A6 焦点在书页：Esc 不碰翻译，第一下就退出放映，翻译接着翻', rows[1] && rows[1].translating && !rows[1].presenting, rows[1] && brief(rows[1]))
     } else {
       await focusPage()
       const rows = await escSeq('放映 + 栏 + 翻译栏在翻译（看不见），焦点在书页')

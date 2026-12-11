@@ -874,15 +874,16 @@ watch([() => props.context?.selection, () => Boolean(props.context?.selection?.i
 function focusPrompt() { void nextTick(() => input.value?.focus()) }
 function stop() { stopChat(props.document.id, state.value.id) }
 // ---- Esc 停止回答 ----
-// App 在关完临时的东西（菜单、弹层、改名……）之后、退出放映 / 全屏之前来问：这个窗口看得见、又正在生成，就交出停它的办法（和点「停止」一样）。
-// focused：只认焦点在这个窗口里的，焦点在附属对话里时先停附属对话。已经停了、还没收尾的那一段不算：紧接着的第二下 Esc 才能去退出放映、全屏。
+// App 在关完临时的东西（菜单、弹层、改名……）之后、退出放映 / 全屏之前来问，只在这一下 Esc 算在助手栏头上时才问
+// （焦点在它里面，或最近一次点的是它）：target 在这个窗口里、窗口看得见、又正在生成，就交出停它的办法（和点「停止」一样）。
+// target 在附属对话里时先停附属对话；附属对话没在写，再停主对话。已经停了、还没收尾的那一段不算：紧接着的第二下 Esc 才能去退出放映、全屏。
 const sidePane = ref<{ escapeStop: typeof escapeStop; applySettings: typeof applySettings }>()
-function escapeStop(target: Element | null, focused: boolean): (() => void) | null {
+function escapeStop(target: Element | null): (() => void) | null {
   const element = pane.value
-  if (!element?.offsetParent || (focused && !(target && element.contains(target)))) return null
-  if (focused) { const own = sidePane.value?.escapeStop(target, true); if (own) return own }
+  if (!element?.offsetParent || !(target && element.contains(target))) return null
+  const own = sidePane.value?.escapeStop(target); if (own) return own
   if (state.value.request && !state.value.request.controller.signal.aborted) return stop
-  return focused ? null : sidePane.value?.escapeStop(null, false) || null
+  return null
 }
 function applySettings(value: any) { settings.value = value; configureRequests(value); sidePane.value?.applySettings(value) }
 /** 附属对话里换了模型：主对话重读存着的设置（再带上附属对话自己）。 */
