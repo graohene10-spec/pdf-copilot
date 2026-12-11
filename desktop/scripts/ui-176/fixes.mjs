@@ -174,6 +174,21 @@ const RUN = {
     await page.screenshot({ path: join(out, `barhint-${tag(c)}.png`), clip: { x: 0, y: m.hint.top - 30, width: c.width, height: c.height - m.hint.top + 30 } })
     check(`${tag(c)} 底下有「已框选…」那条时，手势提醒在那条上面、不重叠`, m.hint.bottom <= m.bar.top, m)
   },
+  async switches(page, c) {
+    // 拍图后修的（构成主义）：总结设置、PDF「页面视图」里画出来的开关同设置里的开关，方轨方钮
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '书内链接示例.pdf', type: 'application/pdf', data: followPdf(30) }] }); await configureAi(page, model.origin, 'deepseek-flash')
+    await openDoc(page, '书内链接示例.pdf', { outline: false, assistant: true })
+    const pane = page.locator('.ai-pane').first()
+    await pane.getByRole('button', { name: '总结这份文档', exact: true }).click(); await pane.locator('.sum-card').waitFor(); await sleep(500)
+    await pane.locator('.sum-line[role="switch"]').first().click(); await sleep(400)
+    const sum = await pane.locator('.sum-switch').evaluateAll(list => list.map(el => ({ radius: getComputedStyle(el).borderTopLeftRadius, knob: getComputedStyle(el, '::after').borderTopLeftRadius, bg: getComputedStyle(el).backgroundColor })))
+    const sb = await pane.locator('.sum-line[role="switch"]').first().boundingBox(); await page.screenshot({ path: join(out, `switch-sum-${tag(c)}.png`), clip: { x: sb.x - 10, y: sb.y - 10, width: sb.width + 20, height: sb.height * 3 + 20 } })
+    await page.locator('.reader-pane:visible .reader-tools button[aria-label="页面视图"], .reader-pane:visible .reader-tools button[data-tip="页面视图"]').first().click(); await page.locator('.page-view-menu').waitFor(); await sleep(400)
+    const cover = await page.locator('.page-view-cover i').evaluate(el => ({ radius: getComputedStyle(el).borderTopLeftRadius, knob: getComputedStyle(el, '::after').borderTopLeftRadius }))
+    const mb = await page.locator('.page-view-menu').boundingBox(); await page.screenshot({ path: join(out, `switch-view-${tag(c)}.png`), clip: { x: mb.x - 10, y: mb.y - 10, width: mb.width + 20, height: mb.height + 20 } })
+    const zero = v => parseFloat(v) === 0
+    check(`${tag(c)} 构成主义：总结设置、页面视图菜单里的开关是方轨方钮（同设置里的开关）`, sum.every(x => zero(x.radius) && zero(x.knob)) && zero(cover.radius) && zero(cover.knob), { sum, cover })
+  },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
     await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })

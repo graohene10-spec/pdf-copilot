@@ -253,6 +253,11 @@
   & input[type='checkbox']::before { border-radius: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--cx-hair-strong); }
   & input[type='checkbox']:checked { background-color: var(--cx-block); }
   & input[type='checkbox']:checked::before { background: var(--cx-red); box-shadow: none; }
+  /* 总结设置、PDF「页面视图」里画出来的开关同设置里的开关：方轨方钮，开着是墨黑轨、朱红钮。 */
+  & :is(.sum-switch, .page-view-cover i) { border-radius: 0; background: var(--fill-1); }
+  & :is(.sum-switch, .page-view-cover i)::after { border-radius: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--cx-hair-strong); }
+  & :is(.sum-line[aria-checked='true'] .sum-switch, .page-view-cover input:checked + i) { background: var(--cx-block); }
+  & :is(.sum-line[aria-checked='true'] .sum-switch, .page-view-cover input:checked + i)::after { background: var(--cx-red); box-shadow: none; }
   & :is(.settings-save, .settings-footer .primary, .primary-button) { border-radius: 0; background: var(--cx-red); color: #fff; border: 0; font-family: var(--cx-display); letter-spacing: .1em; }
   & .settings-footer button:not(.settings-save):not(.text-action) { border-radius: 0; border: 1px solid var(--cx-rule); background: transparent; }
   & .settings-footer .text-action { color: var(--cx-red); font-family: var(--cx-display); }
