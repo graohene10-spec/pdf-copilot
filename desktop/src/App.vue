@@ -645,9 +645,40 @@ async function addDocuments(load: () => Promise<Doc[]>) {
 }
 function importDocuments() { return addDocuments(() => library.importDocuments()) }
 function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; return addDocuments(() => importDroppedDocuments(files)) }
+// Markdown 回到上次读到的地方：库里只存了比例，比例要按当时阅读区的高度折算——关掉时下面多一条「已框选…」、窗口高矮不同，
+// 再开就差出几十像素。所以另记下标记线那一行的第一个字（和书签、再开一份一样按字落位），和比例一起存；再开时比例对得上就按字落位。
+const MD_ANCHOR_KEY = 'markdown.anchor.v1'
+type MarkdownAnchor = { line: number; part?: number; offset: number; dy?: number; progress: number }
+let markdownAnchors: Record<string, MarkdownAnchor> = {}
+const markdownAnchorsReady = library.getSetting(MD_ANCHOR_KEY).then(value => {
+  try { const parsed = JSON.parse(value || '{}'); if (parsed && typeof parsed === 'object') markdownAnchors = parsed } catch { /* 没有记录 */ }
+}).catch(() => {})
+/** 记下这一份 Markdown 现在读到的那个字（阅读器还在时；查看源码时量不出来就忘掉，回到按比例）。返回记录有没有变。 */
+function keepMarkdownAnchor(id: string, progress: number | undefined) {
+  const instance = readerInstances.get(id)
+  if (!instance?.getViewState || progress === undefined || documents.value.find(doc => doc.id === id)?.kind !== 'markdown') return false
+  const view = instance.getViewState()
+  if (view?.line && view.offset !== undefined) markdownAnchors[id] = { line: view.line, part: view.part, offset: view.offset, dy: view.dy, progress }
+  else if (markdownAnchors[id]) delete markdownAnchors[id]
+  else return false
+  return true
+}
+/** 打开时用的起点：比例和记下这个字时一样（期间没在别处改过位置），就带上这个字。 */
+function markdownStart(doc: Doc) {
+  const anchor = doc.kind === 'markdown' ? markdownAnchors[doc.id] : undefined
+  return anchor && Math.abs(anchor.progress - (doc.progress || 0)) < 1e-6 ? { line: anchor.line, part: anchor.part, offset: anchor.offset, dy: anchor.dy, progress: anchor.progress } : undefined
+}
 async function flushProgress() {
   clearTimeout(progressTimer)
   const pending = [...pendingProgress]; pendingProgress.clear()
+  // 趁阅读器还在（关标签时随后就拆掉）先记下读到的那个字。
+  let anchored = false
+  for (const [id, patch] of pending) if (keepMarkdownAnchor(id, patch.progress)) anchored = true
+  if (anchored) {
+    const known = new Set(documents.value.map(doc => doc.id))
+    for (const id of Object.keys(markdownAnchors)) if (!known.has(id)) delete markdownAnchors[id]
+    void library.setSetting(MD_ANCHOR_KEY, JSON.stringify(markdownAnchors)).catch(() => {})
+  }
   await Promise.all(pending.map(([id, patch]) => writeReadingUpdate(id, patch, '阅读位置保存失败')))
 }
 function writeReadingUpdate(id: string, patch: Partial<Doc>, message: string) {
@@ -754,9 +785,9 @@ async function showDocument(doc: Doc, reload = false) {
     const cached = readerCache.value.find(entry => entry.id === doc.id)
     if (cached) retainReaders(readerCache.value, doc.id)
     else {
-      const bytes = await readDocument(doc.id)
+      const [bytes] = await Promise.all([readDocument(doc.id), markdownAnchorsReady])
       if (epoch !== openEpoch || !tabs.value.includes(tab)) return
-      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view)], doc.id)
+      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view || markdownStart(tab.doc))], doc.id)
     }
     await nextTick()
     if (epoch !== openEpoch) return
@@ -781,7 +812,7 @@ async function loadGroupReaders(epoch: number) {
     try {
       const bytes = await readDocument(id)
       if (epoch !== openEpoch || !paneVisible(id) || readerCache.value.some(entry => entry.id === id) || !active.value) return
-      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view)], active.value.id)
+      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view || markdownStart(tab.doc))], active.value.id)
     } catch (error) { notify(`无法打开 ${tab.doc.name}：${reason(error)}`); removeFromGroup(id) }
   }
 }
