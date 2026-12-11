@@ -31,7 +31,8 @@ const model = createServer(async (request, response) => {
     // 问题预判是独立的短请求：给一句建议就结束，不计入这里的提问。
     // 回答之后应用会在后台另发一个短请求整理「长期记忆」（src/ai/memory.ts，写这个检查时还没有）：同样不是这里的提问，回一个空结果就结束。
     if (body.includes('维护它对读者的长期记忆')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
-    if (body.includes('请预判这位读者')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
+    // 「猜你想问」的提示词改过（src/ai/predict.ts：「请替这位读者想一个……」），两种都认。
+    if (body.includes('请预判这位读者') || body.includes('请替这位读者想一个')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
     const user = payload.input.findLast(item => item.role === 'user');
     const text = user.content.find(item => item.type === 'input_text').text;
     const job = text.match(/JOB_[A-Z]_\d+/)?.[0]; assert.ok(job);

@@ -310,9 +310,11 @@ try {
     await page.waitForFunction(() => document.querySelector('[aria-label="页码"]').value === '2');
     await waitReady();
     await page.locator('[data-tip="框选公式或图表，发给阅读助手"]').click();
-    const bounds = await page.locator('#page-surface').boundingBox();
-    await page.mouse.move(bounds.x + 25, bounds.y + 35); await page.mouse.down();
-    await page.mouse.move(bounds.x + 160, bounds.y + 100); await page.mouse.up();
+    // 第 2 页比别的页宽：适应宽度时它居中、向两边等量伸出阅读区（fix-178，PdfReader.vue），左边一截在屏幕外。框选从看得见的那一部分起。
+    const bounds = await page.locator('#page-surface').boundingBox(), view = await page.locator('.pdf-scroll:visible').first().boundingBox();
+    const left = Math.max(bounds.x, view.x), top = Math.max(bounds.y, view.y);
+    await page.mouse.move(left + 25, top + 35); await page.mouse.down();
+    await page.mouse.move(left + 160, top + 100); await page.mouse.up();
     // 0.10.52 起框选的截图不再放进「所选内容」条（.ai-selection-context 只给文字选区用，AiPane.vue 里 v-if="hasSelection && !selected.image"），
     // 而是作为「刚截的图」缩略图放在输入框上方（.composer-shots）；那里不写第几页。所以改查截图出现在输入框上方，
     // 原来「条上写着第 2 页」那一句没有对应的显示了，删掉。清掉这张图也从「清除选区」换成缩略图上的「移除第 1 张图片」。

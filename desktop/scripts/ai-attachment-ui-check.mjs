@@ -65,12 +65,15 @@ async function readyPdf() {
 async function select(index) { await page.getByRole('tab', { name: names[index], exact: true }).click(); await readyPdf(); await prompt().waitFor(); }
 async function crop(index = 0) {
   await readyPdf();
+  const before = await preview().getAttribute('src', { timeout: 500 }).catch(() => null);
   await page.locator('[data-tip="框选公式或图表，发给阅读助手"]').click();
   const bounds = await page.locator('#page-surface').boundingBox();
   const x = bounds.x + 35 + index * 8, y = bounds.y + 50 + index * 14;
   await page.mouse.move(x, y); await page.mouse.down();
   await page.mouse.move(x + 145 + index * 6, y + 85 + index * 4, { steps: 5 }); await page.mouse.up();
   await preview().waitFor();
+  // 已经有一张截图时，新截的那张要等它编码好、替换上去：等缩略图换掉再读（最多 3 秒；同一块截两次就是一样的图）。
+  if (before) await page.waitForFunction(([selector, before]) => document.querySelector(selector)?.getAttribute('src') !== before, ['.ai-pane .composer-shots .shot:not(.shot-leave-active) img[alt="刚截的图"]', before], { timeout: 3000 }).catch(() => {});
   await readyPdf();
   return preview().getAttribute('src');
 }
