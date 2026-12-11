@@ -1979,6 +1979,8 @@ textarea:hover:not(:focus),textarea:focus{background:transparent;border:0;box-sh
 /* 占位的句子长了会被输入框的高度拦腰截断：空着的时候让最下面一行淡出去。 */
 textarea:placeholder-shown{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 26px),transparent calc(100% - 4px));mask-image:linear-gradient(180deg,#000 calc(100% - 26px),transparent calc(100% - 4px))}
 textarea::placeholder{color:var(--muted);font-family:'Anthropic Serif','Source Han Serif SC','Noto Serif CJK SC','Songti SC','SimSun',var(--font-ui);letter-spacing:.02em}
+/* 占位的那句话只占一行，栏窄放不下就以「…」结尾（不折成几行、最后一行被切掉）。打了字以后照常换行。 */
+textarea:placeholder-shown,textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prompt-box{position:relative}
 /* 预判的问题：与占位语同位置的一行淡字，末尾是按键提示。 */
 .prompt-ghost{position:absolute;left:14px;right:14px;top:12px;margin:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;font-size:13.5px;line-height:1.65;color:var(--muted);pointer-events:none;animation:zg-fade-in var(--dur-2) var(--ease-out)}
@@ -2070,7 +2072,8 @@ textarea::placeholder{color:var(--muted);font-family:'Anthropic Serif','Source H
 .model-picker-host{position:relative;min-width:0;display:flex}
 .model-picker{display:flex;align-items:center;gap:6px;min-width:64px;max-width:190px;flex-shrink:1;height:30px;padding:0 9px 0 11px;border:1px solid transparent;border-radius:var(--r-control);background:none;box-shadow:none;font-size:12px;color:var(--secondary)}
 .model-picker:hover:not(:disabled),.model-picker[aria-expanded='true']{background:var(--frost);border-color:var(--hairline);color:var(--ink)}
-.picker-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+/* 栏很窄时模型名至少露出前 6 个字左右再省略（不缩成「d…」）。 */
+.picker-model{min-width:4.6em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .picker-effort{flex:0 0 auto;font-weight:500;color:var(--muted)}
 .picker-fast{display:inline-flex;align-items:center;flex:none;margin-left:-2px;color:var(--accent)}
 .picker-fast.twin svg+svg{margin-left:-5px}
