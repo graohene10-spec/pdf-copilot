@@ -400,8 +400,9 @@
   scale: none !important;
 }
 
-/* The indicator's translate is its selected-item position, not a hover effect. */
-:root:is([data-glass='solid'], [data-contrast='high']) button {
+/* The indicator's translate is its selected-item position, not a hover effect.
+   底部的手势提醒（.gesture-hint，也是个按钮）靠 translate: -50% 居中，同理不算悬停效果，不去掉。 */
+:root:is([data-glass='solid'], [data-contrast='high']) button:not(.gesture-hint) {
   translate: none !important;
 }
 
