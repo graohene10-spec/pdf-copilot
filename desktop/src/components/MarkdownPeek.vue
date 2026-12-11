@@ -59,7 +59,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PeekFrame ref="frame" class="md-peek" :title="label" :go-label="`跳到${label}`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" :dock="dock" :anchor="anchor" :layer="layer" :em="em" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
+  <PeekFrame ref="frame" class="md-peek" :title="label" :go-label="`跳到${label}`" :left="left" :top="top" :width="width" :height="height" :pinned="pinned" :hidden="hidden" :restored="restored" :dock="dock" :anchor="anchor" :layer="layer" :em="em" follow-name="跟随正文" @go="emit('go')" @pin="emit('pin')" @close="emit('close')" @enter="emit('enter')" @leave="emit('leave')" @move="(x, y) => emit('move', x, y)" @scroll="value => emit('scroll', value)" />
 </template>
 
 <style scoped>

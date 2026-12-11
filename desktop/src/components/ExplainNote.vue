@@ -61,7 +61,7 @@ function discard() {
     <div class="ec-head" @dblclick.stop="startAsk">
       <AppIcon class="ec-spark" name="sparkle" :size="13" />
       <ExplainTitle ref="title" :item="item" :limit="60" @ask="askExplain(item, $event)" />
-      <button type="button" class="ec-tool en-keep" :class="{ on: saved }" :disabled="item.status !== 'done'" :aria-pressed="saved" :aria-label="saved ? '已记入文档' : '记入文档'" :data-tip="saved ? '已记入文档，点击取消' : '记入文档'" @click="keep"><AppIcon name="bookmark" :size="13" /></button>
+      <button type="button" class="ec-tool en-keep" :class="{ on: saved }" :disabled="item.status !== 'done'" :aria-pressed="saved" :aria-label="saved ? '已记入文档' : '记入文档'" :data-tip="saved ? '已记入文档（单击取消）' : '记入文档'" @click="keep"><AppIcon name="bookmark" :size="13" /></button>
       <button type="button" class="ec-tool" aria-label="关闭" data-tip="关闭" @click="discard"><AppIcon name="close" :size="12" /></button>
     </div>
     <i class="ec-rule" :class="{ running: item.status === 'running' }" aria-hidden="true"></i>

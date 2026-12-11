@@ -130,7 +130,31 @@ function progress() {
   emit('progress', { page: currentLine, pageCount: totalLines, progress: max > 0 ? Math.min(1, view.scrollTop / max) : 1 })
   // 目录开着才跟着找当前章节；收着的时候滚动不多做一点事。
   if (outlineOpen.value) currentHeading.value = readCurrentHeading()
+  markCrowded()
 }
+// 构成主义：每个二级标题在页边有一个很高的大号节号（h2::before）。两个标题挨得近时两个数字会叠在一起：后一个不画（data-sec-crowded），
+// 跟上一个画出来的数字比。长文分组排版时只看已经排出来的那几组（屏外的组不排版，滚到了再看），所以滚动时也看一遍（最多 200ms 一次）。
+let crowdTimer: ReturnType<typeof setTimeout> | undefined
+function markCrowded() {
+  if (crowdTimer) return
+  crowdTimer = setTimeout(() => {
+    crowdTimer = undefined
+    const article = body.value
+    if (!article || !active) return
+    const headings = [...article.querySelectorAll<HTMLElement>('h2')]
+    if (!isConstructivist.value) { for (const heading of headings) heading.removeAttribute('data-sec-crowded'); return }
+    const scale = zoom.value || 1
+    let last = -Infinity
+    for (const heading of headings) {
+      if (heading.checkVisibility && !heading.checkVisibility({ contentVisibilityAuto: true } as any)) { last = -Infinity; continue }
+      const top = heading.getBoundingClientRect().top / scale, tall = parseFloat(getComputedStyle(heading, '::before').height) || 0
+      const crowded = top - last < tall
+      heading.toggleAttribute('data-sec-crowded', crowded)
+      if (!crowded) last = top
+    }
+  }, 200)
+}
+watch(isConstructivist, () => markCrowded())
 /** `around`: the screen point that stays put (the cursor for Ctrl + wheel); otherwise the top of the view. */
 async function setZoom(value: number, around?: { x: number; y: number }) {
   const next = clampMarkdownZoom(value)

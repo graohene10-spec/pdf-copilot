@@ -34,7 +34,7 @@ const state = () => page.evaluate(() => {
   const layer = reader.querySelector('.pdf-scroll'), view = layer.getBoundingClientRect()
   const box = element => { const rect = element.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height } }
   const slot = reader.querySelector('.page-slot[data-page="12"]')
-  const peeks = [...document.querySelectorAll('.page-peek.pinned')].map(peek => ({ ...box(peek), title: peek.querySelector('.peek-title').textContent.trim(), follow: peek.querySelector('.peek-follow')?.getAttribute('aria-label') || null,
+  const peeks = [...document.querySelectorAll('.page-peek.pinned')].map(peek => ({ ...box(peek), title: peek.querySelector('.peek-title').textContent.trim(), follow: ({ '固定在屏幕': '跟着书页走', '跟随书页': '停在屏幕上', '跟随正文': '停在屏幕上' })[peek.querySelector('.peek-follow')?.getAttribute('aria-label')] || null,
     inLayer: peek.parentElement === layer, away: peek.classList.contains('away'), shown: peek.getClientRects().length > 0 && getComputedStyle(peek).visibility !== 'hidden' && getComputedStyle(peek).display !== 'none',
     onScreen: (() => { const r = peek.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom && r.right > view.left && r.left < view.right })() }))
   return { presenting: reader.classList.contains('presenting'), rail: !!document.querySelector('.present-rail'), panel: !!reader.querySelector('.document-outline:not(.present-rail)'),

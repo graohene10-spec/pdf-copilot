@@ -225,12 +225,17 @@
   & .document-card .card-star { top: 10px; right: 10px; }
 
   /* ---- 弹出菜单：方角，一道 1.5px 墨线框；当前项是墨黑块 ---- */
-  & :is(.context-menu, .history-menu, .split-picker, .command-menu, .quote-pop, .usage-card) { border-radius: 0; background: var(--surface); border: 1.5px solid var(--cx-rule); box-shadow: 0 18px 36px -22px rgb(22 20 18 / .45); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  & :is(.context-menu, .history-menu, .split-picker, .command-menu, .quote-pop, .usage-card, .page-view-menu) { border-radius: 0; background: var(--surface); border: 1.5px solid var(--cx-rule); box-shadow: 0 18px 36px -22px rgb(22 20 18 / .45); -webkit-backdrop-filter: none; backdrop-filter: none; }
   & .context-menu > .liquid-indicator { background: var(--cx-block); border-radius: 0; box-shadow: inset 4px 0 0 var(--cx-red); }
   & .context-menu button { border-radius: 0; }
   & .context-menu button.current { color: var(--cx-block-ink); }
   & .context-menu hr { border-color: var(--cx-hair); }
   & .context-menu .danger { color: var(--cx-red); }
+  /* 助手的斜杠命令菜单同右键菜单：方角，当前项是墨黑块。 */
+  & .command-menu button { border-radius: 0; }
+  & .command-menu button.on { background: var(--cx-block); color: var(--cx-block-ink); box-shadow: inset 4px 0 0 var(--cx-red); }
+  & .command-menu button.on :is(b, .command-args, .command-label) { color: var(--cx-block-ink); }
+  & .command-menu button.on small { color: color-mix(in srgb, var(--cx-block-ink) 74%, transparent); }
 
   /* ---- 设置 ---- */
   & :is(.settings-dialog, .confirm-dialog) { border-radius: 0; border: 2px solid var(--cx-rule); box-shadow: 0 30px 60px -30px rgb(22 20 18 / .5); background: var(--surface); }
@@ -248,6 +253,20 @@
   & input[type='checkbox']::before { border-radius: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--cx-hair-strong); }
   & input[type='checkbox']:checked { background-color: var(--cx-block); }
   & input[type='checkbox']:checked::before { background: var(--cx-red); box-shadow: none; }
+  /* 总结设置、PDF「页面视图」里画出来的开关同设置里的开关：方轨方钮，开着是墨黑轨、朱红钮。 */
+  & :is(.sum-switch, .page-view-cover i) { border-radius: 0; background: var(--fill-1); }
+  & :is(.sum-switch, .page-view-cover i)::after { border-radius: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--cx-hair-strong); }
+  & :is(.sum-line[aria-checked='true'] .sum-switch, .page-view-cover input:checked + i) { background: var(--cx-block); }
+  & :is(.sum-line[aria-checked='true'] .sum-switch, .page-view-cover input:checked + i)::after { background: var(--cx-red); box-shadow: none; }
+  /* 总结设置、学习设置的卡片和里面的选项、输入框、按钮：直角（同设置对话框）。 */
+  & :is(.sum-card, .learn-card), & :is(.sum-card, .learn-card) :is(button, input, textarea, .learn-seg, .sum-track, .learn-chapters, .sum-chapters, .learn-chapter i, .sum-chapter i) { border-radius: 0; }
+  /* 翻译栏底部的输入框和发送钮：直角（同阅读助手的输入框）。 */
+  & .translate-pane :is(.tp-composer, .tp-send) { border-radius: 0; }
+  & .tp-auto i, & .tp-auto i::after { border-radius: 0; }
+  & .tp-auto.on i { background: var(--cx-block); }
+  & .tp-auto.on i::after { background: var(--cx-red); box-shadow: none; }
+  /* 设置「更新」页的「检查更新」按钮：直角。 */
+  & .update-check { border-radius: 0; }
   & :is(.settings-save, .settings-footer .primary, .primary-button) { border-radius: 0; background: var(--cx-red); color: #fff; border: 0; font-family: var(--cx-display); letter-spacing: .1em; }
   & .settings-footer button:not(.settings-save):not(.text-action) { border-radius: 0; border: 1px solid var(--cx-rule); background: transparent; }
   & .settings-footer .text-action { color: var(--cx-red); font-family: var(--cx-display); }
@@ -554,6 +573,20 @@
   & .toast-message::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; pointer-events: none;
     background: linear-gradient(var(--cx-red), var(--cx-red)) 0 0 / 6px 12px no-repeat, var(--cx-block); }
   & .toast-message::after { height: 2px; border-radius: 0; left: 6px; right: 0; bottom: 0; background: var(--cx-red); }
+  /* 底部的手势提醒同浮动提示：直角墨线框、左边一道朱红短杠，按键框也是直角。 */
+  & .gesture-hint { border-radius: 0; border: 1.5px solid var(--cx-rule); background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: inset 3px 0 0 var(--cx-red), 3px 3px 0 rgb(22 20 18 / .12); }
+  & .gesture-hint kbd { border-radius: 0; font-family: var(--cx-display); }
+  /* 学习进度卡片上的刻度：直角，同文档卡片上的学习进度。 */
+  & .board-steps i { border-radius: 0; }
+  /* 阅读助手回答里的代码块：直角，同 Markdown 正文里的代码块。 */
+  & .answer-body .answer-code-block { border-radius: 0; }
+  /* 页边书签的名字条：直角墨线框、纸色底（铅笔草稿另有自己的便签样子）。 */
+  & .bookmark-label { border-radius: 0; border-color: var(--cx-rule); background: var(--surface); }
+  /* 划词翻译 / 快速解释的卡片：直角（其余沿用暖色的细线框、左边强调色竖线）。 */
+  & .selection-translation { border-radius: 0; }
+  /* 附属对话标题旁的「附属对话」小牌子：直角。 */
+  & .side-badge { border-radius: 0; }
 
   /* ---- G10 阅读助手的空对话：头像上方一道半圆弧，弧的一端一个朱红点 ---- */
   & .ai-welcome { position: relative; }

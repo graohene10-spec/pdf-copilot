@@ -1088,6 +1088,8 @@ kbd {
 .library-search input {
   min-width: 0;
   flex: 1;
+  /* 搜索框窄（窗口小、旁边按钮多）时占位文字放不下：以「…」结尾，不切半个字。 */
+  text-overflow: ellipsis;
   border: 0;
   border-radius: 0;
   background: none;
@@ -4306,7 +4308,8 @@ kbd {
 .group-chip { position: absolute; left: 0; top: -15px; font-size: 10.5px; line-height: 1; letter-spacing: .04em; color: var(--muted); white-space: nowrap; pointer-events: none; }
 .document-collection.list .document-card.group-start { margin-top: 18px; }
 .document-collection.list .document-card.group-end { margin-bottom: 8px; }
-.document-collection.grid .document-card.group-start { margin-top: 6px; }
+/* 卡片视图：组名在卡片上方的行间空隙里，带组名的卡片不往下挪，和同一排别的卡片顶边对齐（构成主义原来就是这样）。 */
+.document-collection.grid .document-card.group-start { margin-top: 0; }
 /* 卡片视图的卡片自己是 overflow: hidden，组名在它上方会被裁掉：带组名的那张只在左右方向裁切，上下放开。
    左右照旧裁：左边的细线（left: -9px）在卡片视图里一直是被裁掉的，样子不变；很长的组名在卡片右沿截住，不伸到旁边那张卡上方。 */
 .document-collection.grid .document-card.group-start { overflow-x: clip; overflow-y: visible; }

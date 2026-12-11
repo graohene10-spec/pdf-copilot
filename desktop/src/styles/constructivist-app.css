@@ -7,6 +7,8 @@
    改为：组的裁剪边界放宽到配件够得着的地方；节号和五种配件轮换按渲染时写在标题上的节序号取（MarkdownReader 的 data-sec）。 */
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper.heavy > div { overflow-clip-margin: 800px; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec]::before { content: attr(data-sec); }
+/* 两个二级标题挨得太近、两个大号节号会叠在一起：后一个不画（MarkdownReader 量了以后挂 data-sec-crowded）。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-crowded]::before { visibility: hidden; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='0']::after { background-image: url(../assets/typo/md-sec-0-l-light.svg), url(../assets/typo/md-sec-0-r-light.svg); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='1']::after { background-image: url(../assets/typo/md-sec-1-l-light.svg), url(../assets/typo/md-sec-1-r-light.svg); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='2']::after { background-image: url(../assets/typo/md-sec-2-l-light.svg), url(../assets/typo/md-sec-2-r-light.svg); }
@@ -84,7 +86,8 @@
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid .document-cover.has-image { margin: 0; height: 150px; border-radius: 0; box-shadow: inset 0 -1px 0 var(--cx-hair); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid > .document-card.group-start { margin-top: 0; overflow: hidden; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid .group-thread { left: 0; top: 0; bottom: 0; z-index: 2; width: 4px; border-radius: 0; background: var(--cx-rule); }
-:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid .group-chip { left: 0; top: 0; z-index: 2; height: 22px; padding: 0 10px 0 12px; background: var(--cx-block); color: var(--cx-block-ink); font: 600 11.5px/22px var(--cx-display); letter-spacing: .08em; }
+/* 组名黑带右端不伸到星标（右上角 10px 起、32px 宽）下面：放不下的组名以「…」结尾。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid .group-chip { left: 0; top: 0; z-index: 2; max-width: calc(100% - 48px); height: 22px; padding: 0 10px 0 12px; background: var(--cx-block); color: var(--cx-block-ink); font: 600 11.5px/22px var(--cx-display); letter-spacing: .08em; }
 
 /* 标签：两种视图里都是直角、细框，不用圆角粉底。 */
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-tags span { border-radius: 0; background: none; box-shadow: inset 0 0 0 1px var(--cx-hair-strong); color: var(--secondary); font-family: var(--cx-display); letter-spacing: .04em; }

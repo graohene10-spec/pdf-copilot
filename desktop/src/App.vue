@@ -32,6 +32,11 @@ import { loadTour } from './tour/lessons'
 import { explainCards, closeCard, closeLooseCards, explainTarget, runExplain, rerunExplain, shownNotes, type Explain } from './ai/explain'
 import { looksMathy, selectionImage } from './reader/selection-image'
 import { currentHint, dismissHint, hintLearned, offerHint, offerSpaced } from './ui/hints'
+// 说的是某一处的提醒（见 Hint.above）：出现那一刻量一下那一处，放在它正上方。
+const hintPlace = computed(() => {
+  const rect = currentHint.value?.above?.()?.getBoundingClientRect()
+  return rect?.width ? { left: `${Math.round(rect.left + rect.width / 2)}px`, bottom: `${Math.round(window.innerHeight - rect.top + 12)}px` } : undefined
+})
 import ExplainCard from './components/ExplainCard.vue'
 import SelectionTranslation from './components/SelectionTranslation.vue'
 import { startAutoCheck, stopAutoCheck } from './ui/updater'
@@ -537,7 +542,7 @@ async function commitGroup(keyboard = false) {
   groupEditing.value = ''; groupPending = []
   if (!name) { if (keyboard && id !== 'new') focusGroup(id); return }
   try {
-    if (id === 'new') { const group = await createGroup(name); if (group && pending.length) { await assignGroup(pending, group.id); notify(`已把 ${pending.length} 份文档放进「${group.name}」。`) } if (group && keyboard) focusGroup(group.id) }
+    if (id === 'new') { const group = await createGroup(name); if (group && pending.length) { await assignGroup(pending, group.id); notify(`已将 ${pending.length} 份文档放入「${group.name}」。`) } if (group && keyboard) focusGroup(group.id) }
     else { await renameGroup(id, name); if (keyboard) focusGroup(id) }
   } catch (error) { notify(reason(error)) }
 }
@@ -554,10 +559,10 @@ let groupAddShut = false
 function groupAddDown() { groupAddShut = groupEditing.value === 'new' }
 function toggleNewGroup() { if (groupAddShut) { groupAddShut = false; return } editGroup('new') }
 function groupCount(id: string) { return documents.value.filter(doc => members.value[doc.id] === id).length }
-function moveToGroup(ids: string[], group: string) { void assignGroup(ids, group).then(() => { const name = groups.value.find(item => item.id === group)?.name; notify(name ? `已把 ${ids.length} 份文档放进「${name}」。` : `已把 ${ids.length} 份文档移出分组。`) }).catch(error => notify(reason(error))) }
+function moveToGroup(ids: string[], group: string) { void assignGroup(ids, group).then(() => { const name = groups.value.find(item => item.id === group)?.name; notify(name ? `已将 ${ids.length} 份文档放入「${name}」。` : `已把 ${ids.length} 份文档移出分组。`) }).catch(error => notify(reason(error))) }
 function groupMenuItems(ids: string[]) {
   const single = ids.length === 1 ? members.value[ids[0]] : undefined, items: any[] = []
-  groups.value.forEach((group, index) => items.push({ label: `放进「${group.name}」`, icon: 'folder', hint: single === group.id ? '当前' : undefined, disabled: single === group.id, separator: index === 0, action: () => moveToGroup(ids, group.id) }))
+  groups.value.forEach((group, index) => items.push({ label: `放入「${group.name}」`, icon: 'folder', hint: single === group.id ? '当前' : undefined, disabled: single === group.id, separator: index === 0, action: () => moveToGroup(ids, group.id) }))
   items.push({ label: '新建分组…', icon: 'plus', separator: !groups.value.length, action: () => editGroup('new', '', ids) })
   if (ids.some(id => members.value[id])) items.push({ label: '移出分组', icon: 'close', action: () => moveToGroup(ids, '') })
   return items
@@ -646,9 +651,40 @@ async function addDocuments(load: () => Promise<Doc[]>) {
 }
 function importDocuments() { return addDocuments(() => library.importDocuments()) }
 function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; return addDocuments(() => importDroppedDocuments(files)) }
+// Markdown 回到上次读到的地方：库里只存了比例，比例要按当时阅读区的高度折算——关掉时下面多一条「已框选…」、窗口高矮不同，
+// 再开就差出几十像素。所以另记下标记线那一行的第一个字（和书签、再开一份一样按字落位），和比例一起存；再开时比例对得上就按字落位。
+const MD_ANCHOR_KEY = 'markdown.anchor.v1'
+type MarkdownAnchor = { line: number; part?: number; offset: number; dy?: number; progress: number }
+let markdownAnchors: Record<string, MarkdownAnchor> = {}
+const markdownAnchorsReady = library.getSetting(MD_ANCHOR_KEY).then(value => {
+  try { const parsed = JSON.parse(value || '{}'); if (parsed && typeof parsed === 'object') markdownAnchors = parsed } catch { /* 没有记录 */ }
+}).catch(() => {})
+/** 记下这一份 Markdown 现在读到的那个字（阅读器还在时；查看源码时量不出来就忘掉，回到按比例）。返回记录有没有变。 */
+function keepMarkdownAnchor(id: string, progress: number | undefined) {
+  const instance = readerInstances.get(id)
+  if (!instance?.getViewState || progress === undefined || documents.value.find(doc => doc.id === id)?.kind !== 'markdown') return false
+  const view = instance.getViewState()
+  if (view?.line && view.offset !== undefined) markdownAnchors[id] = { line: view.line, part: view.part, offset: view.offset, dy: view.dy, progress }
+  else if (markdownAnchors[id]) delete markdownAnchors[id]
+  else return false
+  return true
+}
+/** 打开时用的起点：比例和记下这个字时一样（期间没在别处改过位置），就带上这个字。 */
+function markdownStart(doc: Doc) {
+  const anchor = doc.kind === 'markdown' ? markdownAnchors[doc.id] : undefined
+  return anchor && Math.abs(anchor.progress - (doc.progress || 0)) < 1e-6 ? { line: anchor.line, part: anchor.part, offset: anchor.offset, dy: anchor.dy, progress: anchor.progress } : undefined
+}
 async function flushProgress() {
   clearTimeout(progressTimer)
   const pending = [...pendingProgress]; pendingProgress.clear()
+  // 趁阅读器还在（关标签时随后就拆掉）先记下读到的那个字。
+  let anchored = false
+  for (const [id, patch] of pending) if (keepMarkdownAnchor(id, patch.progress)) anchored = true
+  if (anchored) {
+    const known = new Set(documents.value.map(doc => doc.id))
+    for (const id of Object.keys(markdownAnchors)) if (!known.has(id)) delete markdownAnchors[id]
+    void library.setSetting(MD_ANCHOR_KEY, JSON.stringify(markdownAnchors)).catch(() => {})
+  }
   await Promise.all(pending.map(([id, patch]) => writeReadingUpdate(id, patch, '阅读位置保存失败')))
 }
 function writeReadingUpdate(id: string, patch: Partial<Doc>, message: string) {
@@ -755,9 +791,9 @@ async function showDocument(doc: Doc, reload = false) {
     const cached = readerCache.value.find(entry => entry.id === doc.id)
     if (cached) retainReaders(readerCache.value, doc.id)
     else {
-      const bytes = await readDocument(doc.id)
+      const [bytes] = await Promise.all([readDocument(doc.id), markdownAnchorsReady])
       if (epoch !== openEpoch || !tabs.value.includes(tab)) return
-      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view)], doc.id)
+      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view || markdownStart(tab.doc))], doc.id)
     }
     await nextTick()
     if (epoch !== openEpoch) return
@@ -782,7 +818,7 @@ async function loadGroupReaders(epoch: number) {
     try {
       const bytes = await readDocument(id)
       if (epoch !== openEpoch || !paneVisible(id) || readerCache.value.some(entry => entry.id === id) || !active.value) return
-      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view)], active.value.id)
+      retainReaders([...readerCache.value, cacheReader(tab.doc, bytes, tab.view || markdownStart(tab.doc))], active.value.id)
     } catch (error) { notify(`无法打开 ${tab.doc.name}：${reason(error)}`); removeFromGroup(id) }
   }
 }
@@ -928,7 +964,7 @@ function middleClick(event: MouseEvent) {
   // Shift + 中键：直接用图解讲。没用过的话，普通中键解释时提一句（一共两次）。
   const visual = event.shiftKey
   if (visual) hintLearned('visual-explain')
-  else if (!preferences.value.assistant.explainVisual) setTimeout(() => offerHint('visual-explain', ['Shift', '中键'], '直接用图解释'), 1200)
+  else if (!preferences.value.assistant.explainVisual) setTimeout(() => offerHint('visual-explain', ['Shift', '中键'], '用图解释'), 1200)
   // 翻译卡片正开着：解释卡片出现在同一个位置，内容从译文换成解释。
   const shown = hoverTranslation.value
   if (shown) { runExplain(target, shown.x, shown.y, shown.item.result || undefined, visual); closeHoverTranslation() }
@@ -1197,7 +1233,7 @@ function groupClick(id: string, event: MouseEvent) {
   if (event.ctrlKey || event.metaKey) { const next = new Set(pickedGroups.value); if (next.has(id)) next.delete(id); else next.add(id); pickedGroups.value = next; sidebarEl.value?.focus({ preventScroll: true }); return }
   clearSidePicks()
   chooseGroup(id)
-  offerSpaced('group-rename', ['F2'], '给分组改名，双击也可以')
+  offerSpaced('group-rename', ['F2'], '重命名分组（也可双击）')
 }
 function removeGroups(ids: string[]) {
   pickedGroups.value = new Set()
@@ -1394,12 +1430,19 @@ function assistantFor(element: EventTarget | null) {
   const key = element instanceof Element ? element.closest<HTMLElement>('[data-panel-key^="ai:"]')?.dataset.panelKey : undefined
   return key ? aiInstances.get(key) : focusedAssistant()
 }
+// 阅读助手的宽度：拖过就记住，关掉再开、重启以后都按上次的宽度开（存法同翻译栏的宽度）；双击恢复默认时忘掉。
+const AI_WIDTH_KEY = 'kaizhi.assistant.width'
+function aiWidth() {
+  let saved = 0
+  try { saved = Number(localStorage.getItem(AI_WIDTH_KEY)) || 0 } catch { /* 读不到就用默认宽度 */ }
+  return saved >= 300 ? Math.round(Math.min(saved, Math.max(300, window.innerWidth * .6))) : Math.min(420, Math.max(320, Math.round(window.innerWidth * .27)))
+}
 function openAssistant(focus = false, pinned: string | null = null) {
   if (!active.value) return
   let panel = pinned ? visibleAi.value.find(item => item.doc === pinned) : visibleAi.value.find(item => !item.doc) || visibleAi.value.find(item => item.doc === active.value?.id)
   if (!panel) {
     if (aiPanels.value.length >= MAX_AI_PANELS) { notify(`最多同时打开 ${MAX_AI_PANELS} 个阅读助手。`); return }
-    panel = { key: `ai:${crypto.randomUUID()}`, doc: pinned, width: Math.min(420, Math.max(320, Math.round(window.innerWidth * .27))) }
+    panel = { key: `ai:${crypto.randomUUID()}`, doc: pinned, width: aiWidth() }
     aiPanels.value = [...aiPanels.value, panel]
   }
   if (focus) {
@@ -1463,12 +1506,14 @@ function resetPanelWidth(panel: AiPanel) {
     setTimeout(() => { element.classList.remove('width-springing'); if (!resizingPanels.size) for (const instance of visibleReaders()) instance.holdPanelResize?.(false, true) }, 520)
   }
   panel.width = 380
+  try { localStorage.removeItem(AI_WIDTH_KEY) } catch { /* 忽略 */ }
 }
 function endWidthDrag() {
   if (!widthDrag) return
   const drag = widthDrag, panel = aiPanels.value.find(item => item.key === drag.key)
   cancelAnimationFrame(drag.frame)
   if (panel) panel.width = drag.next
+  try { localStorage.setItem(AI_WIDTH_KEY, String(drag.next)) } catch { /* 只在这次有效 */ }
   // 行内宽度留着：它就是最终值，Vue 随后按 panel.width 写的也是同一个数（数没变时 Vue 不会重写，删掉反而会丢宽度）。
   if (drag.element) { const total = `${drag.next + (panel?.side || 0)}px`; drag.element.style.width = total; drag.element.style.setProperty('--panel-width', total) }
   widthDrag = undefined; document.documentElement.classList.remove('resizing-panels'); delete document.documentElement.dataset.panelDrag
@@ -1779,7 +1824,7 @@ function selectedContext(value: typeof selection.value) {
   if (active.value && (value?.image || value?.imagePending)) {
     if (shiftCapture) hintLearned('shift-capture')
     else if (!rightCaptureDocs.value.has(sourceId(active.value.id))) offerHint('right-capture', ['右键菜单'], '可开启「右键拖动截图」')
-    else offerHint('shift-capture', ['Shift'], '按住再框选，可保留上一张截图')
+    else offerHint('shift-capture', ['Shift'], '按住后框选，保留上一张截图')
   }
   if (shiftCapture && active.value && previous && (value?.image || value?.imagePending) && toRaw(previous) !== toRaw(value)) {
     const key = sourceId(active.value.id)
@@ -2493,7 +2538,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <button v-else :class="{ selected: groupFilter === group.id, picked: pickedGroups.has(group.id) }" :data-group-id="group.id" @click="groupClick(group.id, $event)" @dblclick="editGroup(group.id, group.name)" @keydown.f2.prevent="editGroup(group.id, group.name)"><AppIcon name="folder" :size="16" />{{ group.name }}<span>{{ groupCount(group.id) }}</span></button>
         </template>
         <form v-if="groupEditing === 'new'" class="group-edit" @submit.prevent="commitGroup(true)"><input v-model="groupName" maxlength="40" placeholder="分组名称" aria-label="新分组的名称" @vue:mounted="({ el }: any) => el.focus()" @blur="blurGroup" @keydown.esc.stop="cancelGroup" /></form>
-        <p v-else-if="!groups.length" class="tag-empty" data-tip="点 + 新建，右键文档放进分组">还没有分组</p>
+        <p v-else-if="!groups.length" class="tag-empty" data-tip="单击 + 新建分组，右键文档放入分组">还没有分组</p>
       </nav>
       <div class="tag-heading"><p class="sidebar-label">书签<span v-if="bookmarkTotal" class="mark-total">{{ bookmarkTotal }}</span></p><AppIcon name="bookmark" :size="14" /></div>
       <nav ref="markNav" class="mark-nav" aria-label="全部书签">
@@ -2537,7 +2582,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <div class="library-heading"><h1>{{ currentTitle }}<span class="heading-count">{{ category === 'learn' ? Object.keys(sessions).length : visibleDocuments.length }}</span></h1></div>
           <div class="library-tools">
             <div class="library-search"><AppIcon name="search" :size="17" /><input ref="search" v-model="query" @input="searchDocuments" placeholder="搜索标题、标签或打开过的正文" aria-label="搜索文档" /><button v-if="query" @click="query = ''; refresh()" data-tip="清除搜索" aria-label="清除搜索"><AppIcon name="close" :size="14" /></button><kbd v-else-if="preferences.shortcuts.search">{{ shortcut('search') }}</kbd></div>
-            <button v-if="libraryOrder.length && canArrange" class="icon-button arrange-reset" @click="resetLibraryOrder" data-tip="恢复按最近阅读排列" aria-label="恢复按最近阅读排列"><AppIcon name="clock" :size="16" /></button><button class="library-sort" data-tip="排序方式（再选一次切换升降序）" aria-label="排序方式" aria-haspopup="menu" @click="openSortMenu($event)"><AppIcon name="list" :size="15" /><span>{{ SORTS.find(item => item.key === librarySort.key)?.label }}</span><AppIcon name="down" :size="12" /></button><button v-if="librarySort.key !== 'default'" class="icon-button sort-direction" :data-tip="librarySort.descending ? '降序（点一下改为升序）' : '升序（点一下改为降序）'" :aria-label="librarySort.descending ? '降序' : '升序'" @click="chooseSort(librarySort.key)"><span aria-hidden="true">{{ librarySort.descending ? '↓' : '↑' }}</span></button><div v-liquid-selection class="view-switch"><button :class="{ selected: display === 'grid' }" @click="setDisplay('grid')" data-tip="卡片视图" aria-label="卡片视图"><AppIcon name="grid" :size="16" /></button><button :class="{ selected: display === 'list' }" @click="setDisplay('list')" data-tip="列表视图" aria-label="列表视图"><AppIcon name="list" :size="17" /></button></div>
+            <button v-if="libraryOrder.length && canArrange" class="icon-button arrange-reset" @click="resetLibraryOrder" data-tip="恢复按最近阅读排列" aria-label="恢复按最近阅读排列"><AppIcon name="clock" :size="16" /></button><button class="library-sort" data-tip="排序方式（再选一次切换升降序）" aria-label="排序方式" aria-haspopup="menu" @click="openSortMenu($event)"><AppIcon name="list" :size="15" /><span>{{ SORTS.find(item => item.key === librarySort.key)?.label }}</span><AppIcon name="down" :size="12" /></button><button v-if="librarySort.key !== 'default'" class="icon-button sort-direction" :data-tip="librarySort.descending ? '降序（单击改为升序）' : '升序（单击改为降序）'" :aria-label="librarySort.descending ? '降序' : '升序'" @click="chooseSort(librarySort.key)"><span aria-hidden="true">{{ librarySort.descending ? '↓' : '↑' }}</span></button><div v-liquid-selection class="view-switch"><button :class="{ selected: display === 'grid' }" @click="setDisplay('grid')" data-tip="卡片视图" aria-label="卡片视图"><AppIcon name="grid" :size="16" /></button><button :class="{ selected: display === 'list' }" @click="setDisplay('list')" data-tip="列表视图" aria-label="列表视图"><AppIcon name="list" :size="17" /></button></div>
           </div>
         </header>
         <div class="library-summary"><div><AppIcon name="book" :size="15" /><strong>{{ documents.length }}</strong><span>份文档</span></div><span class="summary-divider"></span><div><AppIcon name="star" :size="15" /><strong>{{ starredCount }}</strong><span>份收藏</span></div><span class="summary-divider"></span><div><AppIcon name="file" :size="15" /><strong>{{ totalPages }}</strong><span>页 · 打开过的 PDF</span></div><span v-if="!isDesktop" class="summary-note">浏览器预览</span></div>
@@ -2560,7 +2605,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <div v-if="picked.size" class="batch-bar" role="toolbar" aria-label="批量操作">
             <span class="batch-count">已选 <b>{{ picked.size }}</b> 份</span>
             <span class="batch-divider" aria-hidden="true"></span>
-            <button @click="openPicked" data-tip="第一份打开，其余放进标签页"><AppIcon name="book" :size="15" />打开</button>
+            <button @click="openPicked" data-tip="打开第一份，其余放入标签页"><AppIcon name="book" :size="15" />打开</button>
             <button @click="starPicked"><AppIcon name="star" :size="15" />{{ pickedDocs.some(doc => !doc.starred) ? '收藏' : '取消收藏' }}</button>
             <form v-if="batchTag !== null" class="batch-tag" @submit.prevent="tagPicked"><input v-model="batchTag" placeholder="标签名" maxlength="40" aria-label="批量添加的标签" @vue:mounted="({ el }: any) => el.focus()" @blur="blurBatchTag" /></form>
             <button v-else @click="batchTag = ''"><AppIcon name="tag" :size="15" />加标签</button>
@@ -2627,7 +2672,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         <button class="notice-close" aria-label="关闭提示" @click="dismissNotice(notice.id)"><AppIcon name="close" :size="12" /></button>
       </div>
     </TransitionGroup>
-    <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" type="button" class="gesture-hint" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
+    <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" type="button" class="gesture-hint" :style="hintPlace" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
     <Transition name="toast"><div v-if="toast" class="toast-message" role="status"><span>{{ toast }}</span><button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = undefined">{{ toastAction.label }}</button><button @click="toast = ''" data-tip="关闭提示" aria-label="关闭提示"><AppIcon name="close" :size="15" /></button></div></Transition>
     <Transition name="dialog">
       <div v-if="detailsDoc" class="dialog-backdrop" @click.self="detailsId = ''"><aside v-trap="'.add-tag input'" class="document-details as-dialog" role="dialog" aria-modal="true" aria-label="文档详情" tabindex="-1"><div class="details-heading"><h3>文档详情</h3><button class="icon-button" @click="detailsId = ''" data-tip="关闭" aria-label="关闭文档详情"><AppIcon name="close" :size="17" /></button></div><div class="detail-icon"><AppIcon :name="detailsDoc.kind === 'pdf' ? 'file' : 'markdown'" :size="30" /></div><h4>{{ detailsDoc.name }}</h4><dl><dt>格式</dt><dd>{{ detailsDoc.kind === 'pdf' ? 'PDF' : 'Markdown' }}</dd><dt>文件大小</dt><dd>{{ size(detailsDoc.size) }}</dd><dt>加入时间</dt><dd>{{ date(detailsDoc.addedAt) }}</dd><dt>文件位置</dt><dd class="detail-path">{{ detailsDoc.path }}</dd></dl><p class="eyebrow">标签</p><div class="editable-tags"><span v-for="tag in detailsDoc.tags" :key="tag">{{ tag }}<button @click="removeTag(tag)" :data-tip="`移除标签 ${tag}`" :aria-label="`移除标签 ${tag}`"><AppIcon name="close" :size="12" /></button></span></div><form class="add-tag" @submit.prevent="addTag"><input v-model="tagInput" placeholder="添加标签" maxlength="40" /><button :disabled="!tagInput.trim()" data-tip="添加标签" aria-label="添加标签"><AppIcon name="plus" :size="16" /></button></form><button class="remove-document" @click="removeTarget = detailsDoc; detailsId = ''"><AppIcon name="trash" :size="16" />从文档库移除</button></aside></div>

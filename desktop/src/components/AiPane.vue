@@ -1055,10 +1055,10 @@ function pickImages(event: Event) {
 }
 // ---- 斜杠命令：/btw 顺便问、/compress 压缩对话、/usage 用量 ------------------------------
 const COMMANDS = [
-  { name: '/btw', args: '问题', label: '顺便问一句', hint: '问一个旁支问题，不写进对话记录' },
+  { name: '/btw', args: '问题', label: '顺便问一句', hint: '问一个旁支问题，不写入对话记录' },
   { name: '/compress', args: '要求（可选）', label: '压缩对话', hint: '立即压缩对话，腾出上下文' },
   { name: '/usage', args: '', label: '查看用量', hint: '本次会话的 token 用量与上下文占用' },
-  { name: '/summary', args: '', label: '总结文档', hint: '为这份文档写一份总结，可存进文档库' },
+  { name: '/summary', args: '', label: '总结文档', hint: '为这份文档写一份总结，可存入文档库' },
   { name: '/learn', args: '', label: '学习', hint: '一步步带你读懂一段内容' },
   { name: '/outline', args: '', label: '调整大纲', hint: '拖动换次序，右键安排每个节点' },
 ]
@@ -1295,7 +1295,7 @@ function predictContext() {
 // 总结对话里不猜下一问：输入框是用来写怎么改的，冒出一个不相干的问题只会添乱。
 const predictable = computed(() => !props.side && !state.value.summary && !state.value.learning && preferences.value.assistant.predictQuestions && !busy.value && !prompt.value && (Boolean(selected.value.text) || messages.value.some(item => item.content && !item.failed)))
 // 「Tab 采用」交给隔几次才冒一回的提醒气泡；输入框里只留淡色的问题本身。采用过一次就不再提。
-watch(prediction, (value, previous) => { if (value && !previous) offerSpaced('predict-accept', ['Tab'], '采用猜到的下一问') })
+watch(prediction, (value, previous) => { if (value && !previous) offerSpaced('predict-accept', ['Tab'], '采用预测的问题') })
 watch(() => [predictable.value, state.value.id, props.document.id, props.context?.page, selected.value.text, messages.value.length, messages.value.at(-1)?.finishedAt] as const, () => {
   clearTimeout(predictTimer); predicting?.abort(); predicting = undefined
   const context = predictContext(), key = predictionKey(context)
@@ -1384,7 +1384,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
             <div v-else class="history-list">
               <div v-for="item in history" :key="item.id" class="history-item" :class="{ current: item.id === conversationId }">
                 <button v-marquee class="history-open" @click="useConversation(item.id)"><span><AppIcon v-if="item.branchOf" name="branch" :size="12" class="branch-mark" /><i v-if="item.learning" class="kind-tag">学习</i><i v-else-if="item.summary" class="kind-tag">总结</i><span class="marquee-text">{{ item.title || '新对话' }}</span></span><small>{{ relative(item.updatedAt) }} · {{ Math.ceil(item.messages.length / 2) }} 问<template v-if="item.request"> · 回答中</template></small></button>
-                <button v-if="item.messages.length" class="history-delete" :class="{ armed: deleteArmed === item.id }" :aria-label="deleteArmed === item.id ? `再点一次，删除对话 ${item.title}` : `删除对话 ${item.title}`" :data-tip="deleteArmed === item.id ? '再点一次删除，无法恢复' : '删除这段对话'" @click.stop="removeConversation(item.id)"><template v-if="deleteArmed === item.id">再点一次</template><AppIcon v-else name="trash" :size="13" /></button>
+                <button v-if="item.messages.length" class="history-delete" :class="{ armed: deleteArmed === item.id }" :aria-label="deleteArmed === item.id ? `再次单击以删除对话 ${item.title}` : `删除对话 ${item.title}`" :data-tip="deleteArmed === item.id ? '再次单击删除（无法恢复）' : '删除这段对话'" @click.stop="removeConversation(item.id)"><template v-if="deleteArmed === item.id">再次单击</template><AppIcon v-else name="trash" :size="13" /></button>
               </div>
               <p v-if="!history.length" class="history-empty">还没有对话。</p>
             </div>
@@ -1442,7 +1442,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
               <div v-else class="user-question" @mousedown="questionPress($event, message)" @dblclick="questionDblclick($event, message)">{{ message.content }}</div>
               <!-- 问题下面只占一行：左边是指上去才出现的「编辑」「复制」，右边是随问题发出的引文、图片、页码。 -->
               <div class="question-foot">
-                <div class="question-actions"><button v-if="editShown(message)" class="meta-button" :disabled="editLocked(message)" aria-label="编辑问题" :data-tip="editLocked(message) ? '正在回答，答完才能编辑' : '编辑后重新回答；不是最后一问时另开分支'" @click="startEdit(message)"><AppIcon name="edit" :size="13" /></button><button class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制问题'" :data-tip="copiedId === message.id ? '已复制' : '复制问题'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button></div>
+                <div class="question-actions"><button v-if="editShown(message)" class="meta-button" :disabled="editLocked(message)" aria-label="编辑问题" :data-tip="editLocked(message) ? '正在回答，完成后才能编辑' : '编辑后重新回答；不是最后一问时另开分支'" @click="startEdit(message)"><AppIcon name="edit" :size="13" /></button><button class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制问题'" :data-tip="copiedId === message.id ? '已复制' : '复制问题'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button></div>
                 <div v-if="message.ask?.text || message.images?.length || message.ask?.includeDocument || message.excerpts?.length" class="sent-context" aria-label="随问题发送的上下文">
                   <span v-for="item in message.excerpts || []" :key="item.id" class="sent-quote sent-excerpt" :data-tip="`${excerptLabel(item.from)}：${item.text.slice(0, 300)}`"><AppIcon :name="item.from === 'self' ? 'pin' : 'branch'" :size="10" />{{ item.text.slice(0, 40) }}{{ item.text.length > 40 ? '…' : '' }}</span>
                   <img v-for="(image, index) in (message.images || []).slice(0, 5)" :key="index" :src="image" alt="随问题发送的图片" data-tip="双击放大" @dblclick="viewSent(image, $event)" />
@@ -1475,7 +1475,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
             <div v-if="quizzesOf(message).length > 1 && !answerOf(message, quizzesOf(message)[0]!)" class="quiz-all"><span>{{ filledOf(message).length }} / {{ quizzesOf(message).length }}</span><button type="button" :disabled="busy || filledOf(message).length < quizzesOf(message).length" @click="submitQuiz(message, filledOf(message))">一起提交</button></div>
             <div v-if="!live(message)" class="answer-meta">
               <button v-if="message.content" class="meta-button" :aria-label="copiedId === message.id ? '已复制' : '复制'" :data-tip="copiedId === message.id ? '已复制' : '复制'" @click="copyMessage(message)"><AppIcon :name="copiedId === message.id ? 'check' : 'copy'" :size="13" /></button>
-              <button v-if="(!side || isLastAnswer(message)) && (!state.learning || message.failed)" class="meta-button" :disabled="busy" :aria-label="retryLabel" :data-tip="busy ? '正在回答，答完才能重试' : retryLabel" @click="regenerate(message)"><AppIcon name="retry" :size="13" /></button>
+              <button v-if="(!side || isLastAnswer(message)) && (!state.learning || message.failed)" class="meta-button" :disabled="busy" :aria-label="retryLabel" :data-tip="busy ? '正在回答，完成后才能重试' : retryLabel" @click="regenerate(message)"><AppIcon name="retry" :size="13" /></button>
               <button v-if="!side && !state.learning" class="meta-button" aria-label="分支" data-tip="分支" @click="branchFrom(message)"><AppIcon name="branch" :size="13" /></button>
               <span v-if="message.stopped" class="meta-flag">已停止</span>
 
@@ -1512,9 +1512,9 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
           </template>
           <p v-if="btw.error" class="ai-error">{{ btw.error }}</p>
         </div>
-        <form v-if="btwReply" class="btw-reply" @submit.prevent="sendBtwReply"><input ref="btwInput" v-model="btwDraft" type="text" placeholder="接着问…" aria-label="接着问" @keydown.esc.stop.prevent="replyBtw" /><button type="submit" class="meta-button" :disabled="!btwDraft.trim() || btw.running" aria-label="发送" data-tip="发送" data-tip-key="Enter"><AppIcon name="arrow-up" :size="13" /></button></form>
+        <form v-if="btwReply" class="btw-reply" @submit.prevent="sendBtwReply"><input ref="btwInput" v-model="btwDraft" type="text" placeholder="继续提问…" aria-label="继续提问" @keydown.esc.stop.prevent="replyBtw" /><button type="submit" class="meta-button" :disabled="!btwDraft.trim() || btw.running" aria-label="发送" data-tip="发送" data-tip-key="Enter"><AppIcon name="arrow-up" :size="13" /></button></form>
         <p class="btw-tools">
-          <button type="button" class="meta-button" :class="{ on: btwReply }" :aria-pressed="btwReply" aria-label="接着问" data-tip="接着问" @click="replyBtw"><AppIcon name="chat-more" :size="14" /></button>
+          <button type="button" class="meta-button" :class="{ on: btwReply }" :aria-pressed="btwReply" aria-label="继续提问" data-tip="继续提问" @click="replyBtw"><AppIcon name="chat-more" :size="14" /></button>
           <i aria-hidden="true"></i>
           <button type="button" class="meta-button" :disabled="!btwDone.length" aria-label="移到新的主对话" data-tip="移到新的主对话" @click="adoptBtw('new')"><AppIcon name="chat-new" :size="14" /></button>
           <button type="button" class="meta-button" :disabled="!btwDone.length" :aria-label="side ? '移到这段附属对话' : '移到当前主对话'" :data-tip="side ? '移到这段附属对话' : '移到当前主对话'" @click="adoptBtw('append')"><AppIcon name="append" :size="14" /></button>
@@ -1534,7 +1534,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
         <i v-if="settled" class="composer-wave" aria-hidden="true"></i>
         <div class="composer-resize" role="separator" aria-orientation="horizontal" aria-label="拖动调整输入框高度" data-tip="拖动调整高度，双击恢复" @pointerdown="startResize" @pointermove="resize" @pointerup="endResize" @pointercancel="endResize" @dblclick="resetResize" />
         <div v-if="hasSelection && !selected.image" class="ai-selection-context">
-          <label class="selection-chip" :class="{ off: !includeSelection }" :data-tip="busy ? '正在回答，答完才能切换' : undefined"><input v-model="includeSelection" type="checkbox" :disabled="busy" aria-label="使用所选文字" /><span class="selection-text">{{ selected.text.slice(0, 80) }}</span><small>{{ selected.rect?.space === 'markdown' ? '框选区域的文字' : '所选文字' }}</small></label>
+          <label class="selection-chip" :class="{ off: !includeSelection }" :data-tip="busy ? '正在回答，完成后才能切换' : undefined"><input v-model="includeSelection" type="checkbox" :disabled="busy" aria-label="使用所选文字" /><span class="selection-text">{{ selected.text.slice(0, 80) }}</span><small>{{ selected.rect?.space === 'markdown' ? '框选区域的文字' : '所选文字' }}</small></label>
           <button class="chip-remove" data-tip="清除选区" aria-label="清除选区" @click="emit('clearSelection')"><AppIcon name="close" :size="11" /></button>
         </div>
         <TransitionGroup v-if="excerpts.length" tag="div" name="excerpt" class="ai-excerpts" aria-label="随下一个问题发送的摘录">
@@ -1557,13 +1557,13 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
           <p v-if="prediction && !prompt && !composing" :id="`prediction-${state.id}`" class="prompt-ghost"><span>{{ prediction }}</span><span class="visually-hidden">，按 Tab 或回车采用</span></p>
         </div>
         <div class="composer-actions">
-          <button type="button" class="attach-button" :disabled="busy || attachments.length >= MAX_ATTACHMENTS" aria-label="添加图片" :data-tip="busy ? '正在回答，答完才能添加图片' : attachments.length >= MAX_ATTACHMENTS ? `一次最多附 ${MAX_ATTACHMENTS} 张图片` : '添加图片，也可粘贴或拖入'" @click="attachInput?.click()"><AppIcon name="image" :size="16" /></button>
+          <button type="button" class="attach-button" :disabled="busy || attachments.length >= MAX_ATTACHMENTS" aria-label="添加图片" :data-tip="busy ? '正在回答，完成后才能添加图片' : attachments.length >= MAX_ATTACHMENTS ? `一次最多附 ${MAX_ATTACHMENTS} 张图片` : '添加图片，也可粘贴或拖入'" @click="attachInput?.click()"><AppIcon name="image" :size="16" /></button>
           <input ref="attachInput" class="attach-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1" aria-hidden="true" @change="pickImages" />
-          <label class="context-switch" :class="{ on: includeDocument }" :data-tip="busy ? '正在回答，答完才能切换' : includeDocument ? '已开启：提问时附带当前页与文档检索' : '已关闭：只发送问题与选区'"><input v-model="includeDocument" type="checkbox" role="switch" :disabled="busy" aria-label="文档上下文" /><span class="context-glyph" aria-hidden="true"><AppIcon name="book" :size="14" /><i class="context-slash" /></span><span class="context-label">文档上下文</span></label>
+          <label class="context-switch" :class="{ on: includeDocument }" :data-tip="busy ? '正在回答，完成后才能切换' : includeDocument ? '已开启：提问时附带当前页与文档检索' : '已关闭：只发送问题与选区'"><input v-model="includeDocument" type="checkbox" role="switch" :disabled="busy" aria-label="文档上下文" /><span class="context-glyph" aria-hidden="true"><AppIcon name="book" :size="14" /><i class="context-slash" /></span><span class="context-label">文档上下文</span></label>
           <span class="composer-space" />
-          <button type="button" class="context-ring" :class="{ busy: compressing }" :data-tip="compressing ? '压缩中' : `上下文 ${count(liveTokens(state.messages))} / ${count(compactAt)}，点击压缩`" aria-label="压缩对话" :style="{ '--ratio': contextRatio }" @click="runCommand('compress', '')"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" /><circle class="ring-value" cx="10" cy="10" r="7.5" pathLength="100" /></svg></button>
+          <button type="button" class="context-ring" :class="{ busy: compressing }" :data-tip="compressing ? '压缩中' : `上下文 ${count(liveTokens(state.messages))} / ${count(compactAt)}，单击压缩`" aria-label="压缩对话" :style="{ '--ratio': contextRatio }" @click="runCommand('compress', '')"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" /><circle class="ring-value" cx="10" cy="10" r="7.5" pathLength="100" /></svg></button>
           <div ref="pickerHost" class="model-picker-host">
-            <button type="button" class="model-picker" :disabled="busy" :aria-expanded="pickerOpen" :aria-controls="`model-drawer-${state.id}`" aria-label="选择模型与思考强度" :data-tip="busy ? '正在回答，答完才能换模型' : '模型与思考强度'" @click="pickerOpen = !pickerOpen"><span class="picker-model">{{ modelLabel }}</span><span class="picker-effort">{{ EFFORT_LABELS[settings.effort || ''] || settings.effort }}</span><span v-if="bolts" class="picker-fast" :class="{ twin: bolts > 1 }"><AppIcon v-for="n in bolts" :key="n" name="bolt" :size="11" /></span><AppIcon name="down" :size="12" class="picker-chevron" /></button>
+            <button type="button" class="model-picker" :disabled="busy" :aria-expanded="pickerOpen" :aria-controls="`model-drawer-${state.id}`" aria-label="选择模型与思考强度" :data-tip="busy ? '正在回答，完成后才能更换模型' : '模型与思考强度'" @click="pickerOpen = !pickerOpen"><span class="picker-model">{{ modelLabel }}</span><span class="picker-effort">{{ EFFORT_LABELS[settings.effort || ''] || settings.effort }}</span><span v-if="bolts" class="picker-fast" :class="{ twin: bolts > 1 }"><AppIcon v-for="n in bolts" :key="n" name="bolt" :size="11" /></span><AppIcon name="down" :size="12" class="picker-chevron" /></button>
           </div>
           <Transition name="send-swap" mode="out-in">
             <button v-if="busy" key="stop" class="send-button stop" aria-label="停止" data-tip="停止回答" @click="stop"><span class="stop-square" /></button>
@@ -1980,6 +1980,8 @@ textarea:hover:not(:focus),textarea:focus{background:transparent;border:0;box-sh
 /* 占位的句子长了会被输入框的高度拦腰截断：空着的时候让最下面一行淡出去。 */
 textarea:placeholder-shown{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 26px),transparent calc(100% - 4px));mask-image:linear-gradient(180deg,#000 calc(100% - 26px),transparent calc(100% - 4px))}
 textarea::placeholder{color:var(--muted);font-family:'Anthropic Serif','Source Han Serif SC','Noto Serif CJK SC','Songti SC','SimSun',var(--font-ui);letter-spacing:.02em}
+/* 占位的那句话只占一行，栏窄放不下就以「…」结尾（不折成几行、最后一行被切掉）。打了字以后照常换行。 */
+textarea:placeholder-shown,textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prompt-box{position:relative}
 /* 预判的问题：与占位语同位置的一行淡字，末尾是按键提示。 */
 .prompt-ghost{position:absolute;left:14px;right:14px;top:12px;margin:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;font-size:13.5px;line-height:1.65;color:var(--muted);pointer-events:none;animation:zg-fade-in var(--dur-2) var(--ease-out)}
@@ -2071,7 +2073,8 @@ textarea::placeholder{color:var(--muted);font-family:'Anthropic Serif','Source H
 .model-picker-host{position:relative;min-width:0;display:flex}
 .model-picker{display:flex;align-items:center;gap:6px;min-width:64px;max-width:190px;flex-shrink:1;height:30px;padding:0 9px 0 11px;border:1px solid transparent;border-radius:var(--r-control);background:none;box-shadow:none;font-size:12px;color:var(--secondary)}
 .model-picker:hover:not(:disabled),.model-picker[aria-expanded='true']{background:var(--frost);border-color:var(--hairline);color:var(--ink)}
-.picker-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+/* 栏很窄时模型名至少露出前 6 个字左右再省略（不缩成「d…」）。 */
+.picker-model{min-width:4.6em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .picker-effort{flex:0 0 auto;font-weight:500;color:var(--muted)}
 .picker-fast{display:inline-flex;align-items:center;flex:none;margin-left:-2px;color:var(--accent)}
 .picker-fast.twin svg+svg{margin-left:-5px}
