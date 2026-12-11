@@ -5,10 +5,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [], remoteRequests = [];
+const artifacts = outDir(), checks = passed(artifacts), errors = [], remoteRequests = [];
 const names = ['并排验证-A.pdf', '并排验证-B.pdf', '并排验证-C.pdf'];
-const port = 1466, origin = `http://127.0.0.1:${port}`;
+const port = vitePort(1466), origin = `http://127.0.0.1:${port}`;
 let server, browser, page;
 const shot = name => page.screenshot({ path: resolve(artifacts, name), animations: 'disabled' });
 const panes = () => page.evaluate(() => [...document.querySelectorAll('.reader-pane')].filter(pane => pane.offsetParent).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map(pane => ({ name: (pane.querySelector('.reading-pill')?.dataset.tip || '').replace(/\.(pdf|md|markdown)$/i, ''), width: Math.round(pane.getBoundingClientRect().width), focused: pane.classList.contains('focused') })));
@@ -23,9 +24,11 @@ async function settled() {
 }
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-split-view-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('split-view-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+  // 新装的应用第一次打开会自动弹出「使用教程」，它的画面盖在阅读区右下角（正是阅读位置小圆环的地方）：先记成不再自动弹出（同 ui-check/lib.mjs 的 newSession）。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
@@ -62,7 +65,10 @@ try {
   checks.push('Reading position is a floating ring that stays collapsed while scrolling and expands on hover.');
 
   // Add B beside A from the picker; the new pane takes focus.
-  await page.locator('[data-split-anchor]').click();
+  // 0.10.118「顶栏精简」拿掉了顶栏的并排按钮（[data-split-anchor] 和它上面的数字 .split-count）；并排选择现在从阅读区右键菜单的「并排阅读…」打开
+  // （src/App.vue 右键菜单），快捷键 Ctrl + \ 照旧（下面另查）。
+  await page.locator('.reader-pane:visible .pdf-scroll').click({ button: 'right', position: { x: 12, y: 200 } });
+  await page.getByRole('menuitem', { name: /并排阅读/ }).click();
   const picker = page.getByRole('dialog', { name: '并排阅读', exact: true });
   await picker.waitFor();
   // Open tabs come first, then the rest of the library (the browser preview's samples).
@@ -74,7 +80,7 @@ try {
   assert.deepEqual(layout.map(pane => [pane.name, pane.focused]), [['并排验证-A', false], ['并排验证-B', true]]);
   assert.ok(Math.abs(layout[0].width - layout[1].width) <= 2, 'Two panes share the width equally.');
   assert.equal(await page.locator('.file-tab.on-screen').count(), 1, 'The other visible file is marked in the tab strip.');
-  assert.equal(await page.locator('.split-count').innerText(), '2');
+  // 原来还查顶栏并排按钮上的数字是 2：那个按钮和数字已经没有了，并排几份由上面的 panes() 和标签条的 .on-screen 标记查。
   checks.push('The picker adds an open or library document beside the current one; panes share the width and the new pane takes focus.');
 
   // Clicking a pane moves focus without reloading it; shortcuts follow focus.

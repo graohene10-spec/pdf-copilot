@@ -5,12 +5,14 @@ import { createServer as createViteServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, outDir, showLibrary, setAppearance, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
-const port = 1476, origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
+const port = vitePort(1476), origin = `http://127.0.0.1:${port}`;
 const GLASS = '.app-sidebar,.app-topbar,.reader-tools,.ai-pane';
 let server, browser, page;
-const settled = () => page.waitForFunction(() => !document.documentElement.dataset.themeTransition && !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.sidebar-enter-active,.sidebar-leave-active,.settings-pop-enter-active,.settings-pop-leave-active') && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+// 阅读工具条上现在挂着一条随滚动走的进度线（滚动驱动的动画，时间线不是 document.timeline，永远是 running）：只等普通的过渡和动画结束。
+const settled = () => page.waitForFunction(() => !document.documentElement.dataset.themeTransition && !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.sidebar-enter-active,.sidebar-leave-active,.settings-pop-enter-active,.settings-pop-leave-active') && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity || animation.timeline !== document.timeline));
 const snapshot = () => page.evaluate(GLASS => [...document.querySelectorAll(GLASS)].filter(element => element.offsetParent).map(element => {
   const style = getComputedStyle(element);
   return { name: element.className.split(' ')[0], ink: element.dataset.glassInk || '', floor: element.style.getPropertyValue('--glass-floor') || '0', background: style.backgroundColor, color: style.color, border: style.borderTopColor };
@@ -23,12 +25,18 @@ async function open() {
 }
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-theme-sync-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('theme-sync-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
-  page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' })).newPage(); page.setDefaultTimeout(30000);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
+  page = await context.newPage(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
   await page.goto(origin);
+  // 写这个检查时默认风格还是液态玻璃；现在默认是铅笔草稿，那里没有玻璃、也没有底板图片设置（SettingsDialog.vue 只在液态玻璃下显示）。
+  await setAppearance(page, { style: 'glass' });
+  await showLibrary(page);
   const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles([{ name: '主题同步.md', mimeType: 'text/markdown', buffer: Buffer.from('# 主题同步\n\n正文。') }]);
   await page.locator('.markdown-paper').waitFor();

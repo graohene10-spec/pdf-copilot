@@ -7,8 +7,9 @@ import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, modelPort, outDir, passed, showLibrary, useLocalModel, setAppearance } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
 const model = createServer(async (request, response) => {
   response.setHeader('access-control-allow-origin', '*');
@@ -19,9 +20,9 @@ const model = createServer(async (request, response) => {
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
   response.end(event({ type: 'response.output_text.delta', delta: '高斯面换成别的形状也行，只是不好算。' }) + event({ type: 'response.completed', response: { status: 'completed', output: [] } }));
 });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const modelOrigin = `http://127.0.0.1:${model.address().port}`;
-const port = 1483, origin = `http://127.0.0.1:${port}`;
+const port = vitePort(1483), origin = `http://127.0.0.1:${port}`;
 let server, browser;
 
 // Short interface text nodes that run onto a second line.
@@ -42,21 +43,22 @@ const wrapped = page => page.evaluate(() => {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-r14-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('r14-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   const page = await context.newPage(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => { const url = route.request().url(); return url.startsWith(origin) || url.startsWith(modelOrigin) ? route.continue() : route.abort(); });
   await page.goto(origin);
+  // 写这个检查时默认风格还是液态玻璃（现在默认是铅笔草稿）：先换回玻璃，下面「从玻璃换到别的风格」的意思不变。
+  await setAppearance(page, { style: 'glass' });
+  // 设置面板里已经没有「服务商」下拉：直接写设置，把助手接到本机假模型（Responses 流）。
+  await useLocalModel(page, modelOrigin + '/v1', { provider: 'openai', protocol: 'responses', model: 'r14-local-model', key: 'r14-local-key' });
 
   const settings = async () => { await page.getByRole('button', { name: '打开设置', exact: true }).click(); return page.getByRole('dialog', { name: '设置', exact: true }); };
   let dialog = await settings();
-  await dialog.getByRole('button', { name: 'AI', exact: true }).click();
-  await dialog.getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog.getByLabel('API 地址', { exact: true }).fill(modelOrigin + '/v1');
-  await dialog.getByLabel('API Key', { exact: true }).fill('r14-local-key');
-  await dialog.getByLabel('模型', { exact: true }).fill('r14-local-model');
   await dialog.getByRole('button', { name: '外观', exact: true }).click();
 
   // ---- The style picker sits beside liquid glass; glass-only settings leave with it ------------------------------
@@ -77,6 +79,7 @@ try {
   // ---- Sketch: glass runtime off, handwriting loaded, labels on one line ------------------------------------------
   const root = await page.evaluate(() => ({ ...document.documentElement.dataset }));
   assert.equal(root.glass, 'solid'); assert.equal(root.refraction, 'off');
+  await showLibrary(page); // 0.9.4 起打开应用时文档库是收着的
   await page.getByRole('button', { name: '打开 PDF 阅读示例.pdf', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.page-slot.page-ready'));
   await page.getByRole('button', { name: '阅读助手', exact: true }).click();

@@ -4,10 +4,11 @@ import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, outDir, showLibrary, setAppearance, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts');
-const origin = 'http://127.0.0.1:1479';
-const errors = [], remoteRequests = [], checks = [], captures = [];
+const artifacts = outDir();
+const port = vitePort(1479), origin = `http://127.0.0.1:${port}`;
+const errors = [], remoteRequests = [], checks = passed(artifacts), captures = [];
 let server, browser, page;
 const ready = () => page.waitForFunction(() => {
   const surface = document.querySelector('#page-surface');
@@ -24,11 +25,13 @@ const screenshot = async name => {
 };
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ server: { host: '127.0.0.1', port: 1479, strictPort: true,
-    watch: { ignored: ['**/src-tauri/**', '**/artifacts/**', '**/release/**'] } } });
+  server = await createServer(viteOptions('white-ripple-preview', { server: { host: '127.0.0.1', port, strictPort: true,
+    watch: { ignored: ['**/src-tauri/**', '**/artifacts/**', '**/release/**'] } } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 940 }, deviceScaleFactor: 1, colorScheme: 'light' });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
@@ -37,6 +40,10 @@ try {
     remoteRequests.push(route.request().url()); return route.abort();
   });
   await page.goto(origin);
+  // 写这个预览时默认是液态玻璃、底板自带白色水波纹；现在默认风格是铅笔草稿，水波纹只在「素白」底板的浅色主题里有
+  // （src/styles/backdrops.css：white-ripples.svg 只挂在 data-backdrop='paper' 上）。先换回液态玻璃 + 素白，再展开收着的文档库。
+  await setAppearance(page, { style: 'glass', backdrop: 'paper' });
+  await showLibrary(page);
   await page.getByRole('button', { name: '打开 阅读工作台指南.md', exact: true }).waitFor();
   await page.locator('[data-tip="列表视图"]').click();
   await screenshot('library-light');

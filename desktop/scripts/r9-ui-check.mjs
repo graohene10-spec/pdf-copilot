@@ -5,17 +5,23 @@ import { createServer as createViteServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, outDir, showLibrary, setAppearance, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
-const port = 1479, origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
+const port = vitePort(1479), origin = `http://127.0.0.1:${port}`;
 let server, browser;
-const quiet = page => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity), null, { timeout: 30000 });
+// 阅读工具条上现在挂着一条随滚动走的进度线（滚动驱动的动画，时间线不是 document.timeline，永远是 running）：只等普通的过渡和动画结束。
+const quiet = page => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity || animation.timeline !== document.timeline), null, { timeout: 30000 });
 async function start(colorScheme = 'light') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   const page = await context.newPage(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
   await page.goto(origin);
+  await setAppearance(page, { style: 'glass' }); // 写这个检查时默认风格还是液态玻璃
+  await showLibrary(page);
   return page;
 }
 async function add(page, name, mimeType, buffer) {
@@ -32,7 +38,7 @@ const MARKDOWN = [
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-r9-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('r9-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
 
   // ---- 1. Markdown: Ctrl + wheel zooms the whole document --------------------------------------------------
@@ -58,7 +64,8 @@ try {
   for (const key of ['paper', 'heading', 'formula']) assert.ok(zoomed[key] > before[key] * 1.05, `${key} grows with the page (${before[key]} → ${zoomed[key]}).`);
   const anchor = await middle.boundingBox();
   assert.ok(Math.abs(anchor.y - box.y) < 14, `The paragraph under the cursor stays in place (${box.y} → ${anchor.y}).`);
-  await page.getByRole('button', { name: '缩放比例', exact: true }).click();
+  // 比例按钮现在是 ZoomChip（单击恢复 100%，双击输入比例），名字改成「缩放比例，单击恢复 100%，双击输入比例」。
+  await page.locator('.markdown-reader').getByRole('button', { name: /^缩放比例/ }).click();
   await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('.markdown-paper')).zoom) === 1);
   await page.evaluate(() => { document.querySelector('.markdown-scroll').scrollTop = 0; });
   checks.push(`Ctrl + wheel zooms the whole Markdown page (paper ${Math.round(before.paper)} → ${Math.round(zoomed.paper)}px, formula ${Math.round(before.formula)} → ${Math.round(zoomed.formula)}px) around the cursor; the percentage resets to 100%.`);

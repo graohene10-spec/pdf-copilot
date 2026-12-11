@@ -9,9 +9,9 @@ import { join, resolve } from 'node:path'
 import { launch, settled, sleep, ROOT } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 
-const VITE_PORT = 1620, MODEL_PORT = 1621
+const VITE_PORT = Number(process.env.UI_CHECK_PORT || 1620), MODEL_PORT = Number(process.env.UI_CHECK_MODEL_PORT || 1621) // 统一入口 ui-check.mjs 用环境变量给端口
 const origin = `http://127.0.0.1:${VITE_PORT}`, modelOrigin = `http://127.0.0.1:${MODEL_PORT}`
-const shots = resolve(process.argv[2] || join(ROOT, 'artifacts', 'assistant-keys'))
+const shots = resolve(process.argv[2] || process.env.UI_CHECK_OUT || join(ROOT, 'artifacts', 'assistant-keys'))
 const results = [], notes = [], errors = [], blocked = []
 let page, browser, vite
 
@@ -357,15 +357,17 @@ try {
   await main().locator('.ai-header .side-toggle').click(); await sleep(500)
   // 放映 + 助手开着 + 正在回答：第一下只停，第二下才退出放映
   await openDoc('矩阵讲义.pdf'); await openAssistant(); await newConversation()
-  // 快速解释卡片（没钉住）开着、助手正在回答：卡片更临时，这一下先收起卡片，回答接着写；再一下才停
+  // 快速解释卡片（没钉住）开着、助手正在回答、焦点在输入框：Esc 只归有焦点的那一块。第一下停回答，卡片留着；点一下卡片再按才收起卡片
   await ask('那特征值是负数时呢？', { slow: true })
   await prompt().click()
   await page.evaluate(async () => { const { runExplain } = await import('/src/ai/explain.ts'); runExplain({ term: '特征值', context: '特征值与特征向量' }, 420, 320) })
   await page.locator('.explain-card').first().waitFor()
-  await page.keyboard.press('Escape'); await sleep(300)
+  // 用 focus 不用 click：点在卡片外面会把没钉住的卡片关掉（卡片自己的规矩）
+  await prompt().focus(); await page.keyboard.press('Escape'); await idle()
   const withCard = { cards: await page.locator('.explain-card').count(), live: live.size }
-  await page.keyboard.press('Escape'); await idle()
-  check('快速解释卡片开着、助手正在回答：第一下 Esc 先收起卡片、回答接着写；第二下才停回答', withCard.cards === 0 && withCard.live === 1 && live.size === 0, withCard)
+  check('快速解释卡片开着、助手正在回答、焦点在输入框：第一下 Esc 停回答，卡片留着', withCard.cards === 1 && withCard.live === 0, withCard)
+  await page.locator('.explain-card').first().click({ position: { x: 10, y: 10 } }); await page.keyboard.press('Escape'); await sleep(400)
+  check('点一下卡片再按 Esc：收起卡片', await page.locator('.explain-card').count() === 0)
   await page.locator('.present-toggle').first().click()
   await until(presenting, '进放映'); await sleep(800); await settled(page)
   check('放映时助手窗口还开着、看得见', await main().isVisible())

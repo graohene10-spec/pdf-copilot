@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch } from './constructivist/lib.mjs'
 import { followPdf } from './peek-follow/fixtures.mjs'
-import { startVite, newSession, sleep, ROOT } from './release-173/lib.mjs'
+import { startVite, newSession, sleep, ROOT } from './ui-check/lib.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
 const PORT = Number(args.port || 1712)

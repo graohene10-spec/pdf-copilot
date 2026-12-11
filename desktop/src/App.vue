@@ -23,7 +23,7 @@ import { nudgeGlassMotion } from './ui/glass-motion'
 import { bookmarks, loadBookmarks, addBookmark, removeBookmark, clearBookmarks, restoreBookmarks, renameBookmark, restyleBookmark, neighbour, type BookmarkPosition, placeBookmark, anchorBookmarks, addReturnMark, keepReturnMark } from './library/bookmarks'
 import { BOOKMARK_ARTS, artOf, addCustomArt, customArtList, loadCustomArts, removeCustomArt } from './library/bookmark-art'
 import { useFullscreen } from './ui/fullscreen'
-import { createEscapeOwner } from './ui/escape'
+import { createEscapeOwner, escapeRoot, looseCard } from './ui/escape'
 import { vLiquidSelection } from './ui/liquid-selection'
 import { useReorder } from './ui/reorder'
 import { useRubberBand } from './ui/rubber-band'
@@ -2245,9 +2245,9 @@ watch(() => preferences.value.pdf.quickAskOnCapture, value => { if (!value) dism
 // ---- Esc 停止回答 ----
 // 只有 Esc 算在助手栏（主对话或附属对话）、翻译栏头上时才停它：焦点在它里面，或者焦点掉到了 body、而最近一次点 / 聚焦的是它
 // （ui/escape.ts 的 createEscapeOwner）。焦点在书页、缩略图栏、目录、文档库这些地方时，Esc 只做那一块自己的事，回答接着写。
-const escapeOwner = createEscapeOwner<EventTarget>(node => !(node instanceof Element) || node === document.body || node === document.documentElement)
-// 点在助手栏、附属对话、翻译栏里，记它们的根（.ai-pane，附属对话是里面那一层）：里面的编辑框、菜单被 Esc 收掉、焦点掉到 body 以后，仍算这一栏的。
-const touchEscape = (event: Event) => escapeOwner.touch(event.target instanceof Element ? event.target.closest('.ai-pane') ?? event.target : event.target)
+const escapeOwner = createEscapeOwner<EventTarget>(node => !(node instanceof Element) || node === document.body || node === document.documentElement, (outer, inner) => outer instanceof Node && inner instanceof Node && outer.contains(inner), node => node instanceof Node && !node.isConnected)
+// 点在助手栏、附属对话、翻译栏、小卡片里，记它们的根（ui/escape.ts 的 escapeRoot）：里面的编辑框、菜单被 Esc 收掉、焦点掉到 body 以后，仍算这一块的。
+const touchEscape = (event: Event) => escapeOwner.touch(event.target instanceof Element ? escapeRoot(event.target) : event.target, event.type === 'focusin')
 // 返回停它的办法（还没停），没有可停的返回 null。助手收起、看不见时在后台写的回答不算。
 function answerStopper(owner: EventTarget | null): (() => void) | null {
   const element = owner instanceof Element ? owner : null
@@ -2260,11 +2260,23 @@ function answerStopper(owner: EventTarget | null): (() => void) | null {
   const key = element.closest<HTMLElement>('[data-panel-key^="ai:"]')?.dataset.panelKey
   return (key && aiInstances.get(key)?.escapeStop?.(element)) || null
 }
+/** 这一下 Esc 归一张没钉住的小卡片（焦点在卡片里，或最近一次点 / 聚焦的是它）：关掉它，返回 true。
+ *  光是鼠标悬停不算：悬停预览照旧鼠标移开自己收，点进预览里面再按 Esc 才收。钉住的不受 Esc 影响。 */
+function escapeCard(event: KeyboardEvent) {
+  const owner = escapeOwner.owner(event.target), card = owner instanceof Element ? looseCard(owner) : null
+  if (!(card instanceof HTMLElement)) return false
+  if (card.classList.contains('page-peek')) {
+    const id = card.closest<HTMLElement>('.reader-pane[data-pane-id]')?.dataset.paneId
+    ;(id ? readerInstances.get(id) : reader.value)?.dismissPeek?.()
+  } else if (card.classList.contains('explain-card')) {
+    const item = explainCards.find(item => item.id === card.dataset.cardId)
+    if (item) closeCard(item)
+  } else closeHoverTranslation()
+  return true
+}
 /** Esc 的第二级（在关菜单、弹层、改名、取消框选这些之后，退出放映、全屏之前）：停正在生成的回答。返回 true 表示这一下 Esc 到此为止。
  *  按住 Esc 时自动重复的那几下到不了这里（ui/escape.ts 的 installEscapeRepeatGuard 先拦下了），停下之后一直按着也不会去退出放映、全屏。 */
 function escapeAnswer(event: KeyboardEvent) {
-  // 快速解释卡片、划词翻译的小窗更临时：这一下留给它们自己收起（它们在后面接 Esc），回答接着写；没在回答时也不去退出放映、全屏。
-  if (hoverTranslation.value || explainCards.some(card => !card.pinned)) return true
   const stop = answerStopper(escapeOwner.owner(event.target))
   if (!stop) return false
   event.preventDefault(); stop()
@@ -2290,8 +2302,8 @@ function keydown(event: KeyboardEvent) {
     else if (!active.value && batchTag.value !== null) { batchTag.value = null; event.preventDefault() }
     else if (!active.value && picked.value.size) { clearPicked(); event.preventDefault() }
     else if (askReaders(event, item => item.cancelCapture?.())) event.preventDefault()
-    // 没钉住的悬停预览和快速解释卡片一样算临时的：先收起它，回答接着写。
-    else if (askReaders(event, item => item.dismissPeek?.())) event.preventDefault()
+    // 没钉住的小卡片（快速解释、划词翻译、书内链接的预览）：只有这一下 Esc 归它才关它；焦点在书页、助手、栏里时不碰。
+    else if (escapeCard(event)) event.preventDefault()
     // 助手栏 / 翻译栏有焦点、正在生成：这一下只停它（和点「停止」一样，写好的部分留着），不再去退出放映、全屏。
     else if (escapeAnswer(event)) return
     else if (presenting.value) { event.preventDefault(); void reader.value?.stopPresenting?.() }

@@ -5,10 +5,11 @@ import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, outDir, passed, setAppearance } from './ui-check/lib.mjs';
 
-const origin = 'http://127.0.0.1:1491';
-const artifacts = resolve('artifacts');
-const checks = [], errors = [], remoteRequests = [];
+const port = vitePort(1491), origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir();
+const checks = passed(artifacts), errors = [], remoteRequests = [];
 let vite, browser, page;
 const pane = () => page.locator('.ai-pane:not(.pane-leave-active)');
 const picker = () => pane().getByRole('button', { name: '选择模型与思考强度', exact: true });
@@ -23,10 +24,12 @@ const efforts = () => menu().getByRole('radiogroup', { name: '思考强度', exa
 
 try {
   await mkdir(artifacts, { recursive: true });
-  vite = await createServer({ cacheDir: resolve(artifacts, 'vite-release-ui-review'), server: { host: '127.0.0.1', port: 1491, strictPort: true, watch: null } });
+  vite = await createServer(viteOptions('release-ui-review', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } }));
   await vite.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, colorScheme: 'light' });
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
@@ -35,6 +38,8 @@ try {
   });
   await page.addInitScript(() => localStorage.setItem('paperdesk.ai.settings.v1', JSON.stringify({ provider: 'codex', model: 'saved-custom-model', effort: 'xhigh', baseUrl: 'preserved-endpoint', rememberKey: false, documentLimits: { maxToolRounds: 11 }, requestLimits: { concurrent: 2, codex: 1, queued: 4 } })));
   await page.goto(origin);
+  // 下面量的标签指示条、实色 / 高对比、玻璃提示都是液态玻璃下的；现在默认是铅笔草稿，先换回玻璃。
+  await setAppearance(page, { style: 'glass' });
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles(['模型菜单-A.md', '模型菜单-B.md'].map(name => ({ name, mimeType: 'text/markdown', buffer: Buffer.from(`# ${name}\n\n仅用于本地 UI 测试。`) })));
@@ -83,10 +88,14 @@ try {
 
   await picker().click(); await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '设置', exact: true });
-  await dialog.getByLabel('模型', { exact: true }).waitFor();
+  // AI 设置改版：先「连接服务」（每家一栏，Codex 那栏里有「检查登录并读取模型」），再「每个功能用哪个模型」（阅读助手的模型下拉叫「阅读助手模型」）。AiSettings.vue。
+  const modelSelect = dialog.getByLabel('阅读助手模型', { exact: true });
+  await modelSelect.waitFor();
   await page.evaluate(() => window.__reviewDiscovery.models = [{ id: 'new-inventory', name: '新读取的模型', efforts: ['low', 'high'], defaultEffort: 'high', vision: true }]);
-  await dialog.getByRole('button', { name: '检查登录并读取模型', exact: true }).click();
-  await dialog.getByLabel('模型', { exact: true }).getByRole('option', { name: '新读取的模型', exact: true }).waitFor({ state: 'attached' });
+  const codexLink = dialog.locator('details.link').filter({ hasText: 'Codex 本机登录' });
+  await codexLink.locator('summary').click();
+  await codexLink.getByRole('button', { name: '检查登录并读取模型', exact: true }).click();
+  await modelSelect.getByRole('option', { name: '新读取的模型', exact: true }).waitFor({ state: 'attached' });
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await picker().click(); await modelList();

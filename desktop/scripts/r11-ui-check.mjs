@@ -8,8 +8,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { PLACEHOLDERS } from '../src/ai/greeting.ts';
+import { viteOptions, vitePort, modelPort, outDir, passed, useLocalModel, setAppearance } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
 const LONG = Array.from({ length: 14 }, (_, index) => `第 ${index + 1} 段回答：用于撑开对话列表、让右侧的提问导航出现的填充文字。`).join('\n\n');
 const model = createServer(async (request, response) => {
@@ -19,24 +20,29 @@ const model = createServer(async (request, response) => {
   if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
   let body = ''; for await (const chunk of request) body += chunk;
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-  const text = body.includes('请预判这位读者') ? '预判的问题？' : LONG;
+  // 后台自己发的短请求：问题预判（predict.ts）、整理记忆（memory.ts）。
+  const text = body.includes('请替这位读者想一个') ? '预判的问题？' : body.includes('维护它对读者的长期记忆') ? '无' : LONG;
   response.end(event({ type: 'response.output_text.delta', delta: text }) + event({ type: 'response.completed', response: { status: 'completed', output: [] } }));
 });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const modelOrigin = `http://127.0.0.1:${model.address().port}`;
-const port = 1481, origin = `http://127.0.0.1:${port}`;
+const port = vitePort(1481), origin = `http://127.0.0.1:${port}`;
 let server, browser;
 const grey = color => { const [r, g, b] = color.match(/[\d.]+/g).map(Number); return Math.max(r, g, b) - Math.min(r, g, b) < 24; };
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-r11-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('r11-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   const page = await context.newPage(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => { const url = route.request().url(); return url.startsWith(origin) || url.startsWith(modelOrigin) ? route.continue() : route.abort(); });
   await page.goto(origin);
+  // 这一轮查的都是液态玻璃（玻璃提示、玻璃滑杆、底板）；现在默认是铅笔草稿，先换回玻璃。
+  await setAppearance(page, { style: 'glass' });
 
   // ---- Tooltips take the same ink as the control they describe (white on dark glass) -------------------------
   for (const theme of ['light', 'dark']) {
@@ -93,13 +99,9 @@ try {
   assert.equal(await swatches.nth(other).getAttribute('aria-checked'), 'true', '采用 keeps the new backdrop.');
   checks.push('Choosing a backdrop shows the new scene with 采用 / 不采用; 不采用 reverts, 采用 keeps it.');
 
-  // AI provider pointing at the local model.
-  await dialog.getByRole('button', { name: 'AI', exact: true }).click();
-  await dialog.getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog.getByLabel('API 地址', { exact: true }).fill(modelOrigin + '/v1');
-  await dialog.getByLabel('API Key', { exact: true }).fill('r11-local-key');
-  await dialog.getByLabel('模型', { exact: true }).fill('r11-local-model');
   await dialog.getByRole('button', { name: '保存', exact: true }).click(); await dialog.waitFor({ state: 'detached' });
+  // AI provider pointing at the local model：设置面板里已经没有「服务商」下拉，直接写设置。
+  await useLocalModel(page, modelOrigin + '/v1', { provider: 'openai', protocol: 'responses', model: 'r11-local-model', key: 'r11-local-key' });
 
   // ---- Reader: calm search field ------------------------------------------------------------------------------
   const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: '加入文档', exact: true }).click();
@@ -112,7 +114,7 @@ try {
   await page.getByRole('button', { name: '阅读助手', exact: true }).click();
   const pane = page.locator('.ai-pane:visible');
   const prompt = pane.getByRole('textbox', { name: '向 AI 提问', exact: true }); await prompt.waitFor();
-  await pane.getByRole('switch', { name: '当前页上下文与文档检索', exact: true }).uncheck();
+  await pane.getByRole('switch', { name: '文档上下文', exact: true }).uncheck();
   assert.ok(PLACEHOLDERS.includes(await prompt.getAttribute('placeholder')), 'The composer placeholder is one of the approved lines.');
   for (const job of ['问题一', '问题二', '问题三', '问题四']) {
     await prompt.fill(job); await prompt.press('Enter');

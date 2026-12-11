@@ -4,7 +4,7 @@
 import { join } from 'node:path'
 import { startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output } from '../opt-174/lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
-import { writePdf } from '../release-173/lib.mjs'
+import { writePdf } from '../ui-check/lib.mjs'
 
 const args = process.argv.slice(2), named = Object.fromEntries(args.filter(a => a.includes('=')).map(a => a.split('=')))
 const [outArg, ...sections] = args.filter(a => !a.includes('='))

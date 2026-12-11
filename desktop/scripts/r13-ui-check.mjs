@@ -5,20 +5,22 @@ import { createServer as createViteServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, outDir, showLibrary, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
-const port = 1483, origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
+const port = vitePort(1483), origin = `http://127.0.0.1:${port}`;
 let server, browser;
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-r13-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('r13-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
   await page.goto(origin);
-  const open = async () => { await page.getByRole('button', { name: '打开 PDF 阅读示例.pdf', exact: true }).click(); await page.waitForFunction(() => document.querySelector('.page-slot.page-ready')); await page.waitForTimeout(400); };
+  // 0.9.4 起打开应用时文档库是收着的：先展开文档库，才有示例书的卡片。
+  const open = async () => { await showLibrary(page); await page.getByRole('button', { name: '打开 PDF 阅读示例.pdf', exact: true }).click(); await page.waitForFunction(() => document.querySelector('.page-slot.page-ready')); await page.waitForTimeout(400); };
   const slots = () => page.locator('.page-slot').evaluateAll(items => items.map(item => { const box = item.getBoundingClientRect(); return { page: Number(item.dataset.page), x: box.x, y: box.y, width: box.width }; }));
   const settled = () => page.waitForTimeout(900);
   await open();

@@ -8,14 +8,15 @@ import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, modelPort, outDir, passed as progress, showLibrary, useLocalModel } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts');
-const port = Number(process.env.PHYDOG_CAPTURE_QUICK_UI_PORT || 1487);
+const artifacts = outDir();
+const port = vitePort(Number(process.env.PHYDOG_CAPTURE_QUICK_UI_PORT || 1487));
 const origin = `http://127.0.0.1:${port}`;
 const names = ['框选快捷验证-A.pdf', '框选快捷验证-B.pdf', '框选快捷验证-C.pdf'];
 const labels = ['核查截图', '解释截图', '截图边界'];
 const questions = ['CQ_FIRST 按自定义格式核查截图。\n逐项说明原图依据。', 'CQ_SECOND 解释框选图片中的概念和公式。', 'CQ_THIRD 分析这张截图中的前提与适用边界。'];
-const checks = [], errors = [], externalRequests = [], calls = [], geometry = [];
+const checks = progress(artifacts), errors = [], externalRequests = [], calls = [], geometry = [];
 const held = new Map(), sockets = new Set();
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -30,8 +31,8 @@ const model = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer capture-quick-local-key');
     let body = ''; for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body);
-    // 问题预判是独立的短请求：给一句建议就结束，不计入这里的提问。
-    if (body.includes('请预判这位读者')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
+    // 问题预判（predict.ts「请替这位读者想一个…」）和整理记忆（memory.ts「…维护它对读者的长期记忆」，答完后在后台发）都是后台自己发的短请求。
+    if (body.includes('请替这位读者想一个') || body.includes('维护它对读者的长期记忆')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: body.includes('维护它对读者的长期记忆') ? '无' : '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
     const user = payload.input.findLast(item => item.role === 'user');
     const text = user.content.find(item => item.type === 'input_text').text;
     const images = user.content.filter(item => item.type === 'input_image').map(item => item.image_url);
@@ -46,7 +47,9 @@ const model = createServer(async (request, response) => {
     }, { ids, image: images[0] });
     const name = names[owner]; assert.ok(name, 'Document identity is captured before asynchronous preparation.');
     // A capture bubble sends only its question and the region; questions typed or picked in the assistant keep the document context.
-    const selectionOnly = text.includes('[附图是用户在文档里框选的区域');
+    // 现在从输入框发的问题也带一句「[附图是用户在文档里框选的区域]」（workspace.ts imagesNote），不能再拿它认气泡发的问题；
+    // 气泡发的（selectionOnly）不带「[用户当前阅读的文档]」这一段，输入框发的一定带。
+    const selectionOnly = !text.includes('[用户当前阅读的文档]');
     if (selectionOnly) assert.equal(names.some(value => text.includes(value)), false, 'A quick capture question does not send the document title.');
     const question = questions.find(value => text.startsWith(value)); assert.ok(question, 'The custom prompt is sent verbatim.');
     assert.equal(images.length, 1, 'The current crop is sent exactly once.');
@@ -60,14 +63,18 @@ const model = createServer(async (request, response) => {
   } catch (error) { modelFailure = error; if (!response.headersSent) response.writeHead(500); response.end(); }
 });
 model.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const modelOrigin = `http://127.0.0.1:${model.address().port}`;
 
 const dialog = () => page.getByRole('dialog', { name: '设置', exact: true });
 const quick = () => page.getByRole('dialog', { name: '框选快捷提问', exact: true });
 const pane = () => page.locator('.ai-pane:visible');
 const prompt = () => pane().getByRole('textbox', { name: '向 AI 提问', exact: true });
-const preview = () => pane().locator('.ai-selection-context img');
+// 输入框上方的截图预览改成「随问题发送的图片」一排缩略图：刚截、还没留住的那张 alt「刚截的图」（AiPane.vue .composer-shots）；
+// 换文件时旧的那张要播完退场动画才移走（TransitionGroup name="shot"），不算正在退场的。
+const preview = () => pane().locator('.composer-shots .shot:not(.shot-leave-active) img[alt="刚截的图"]');
+// 「继续到阅读助手」改名「自己提问」（无障碍名「在阅读助手里自己提问」，CaptureQuickPrompt.vue）。
+const CONTINUE = '在阅读助手里自己提问';
 const activeSurface = () => page.locator('.pdf-reader:visible #page-surface');
 const shot = name => page.screenshot({ path: resolve(artifacts, name), animations: 'disabled' });
 async function until(condition, label = 'Capture UI condition') {
@@ -82,6 +89,16 @@ async function readyPdf() {
       ![...document.querySelectorAll('.pdf-scroll')].some(item => item.offsetParent !== null && item.style.width);
   });
 }
+// 0.9.4 起打开应用（含重新载入）时文档库是收着的：卡片不在屏幕上就先展开文档库（没有标签时点顶栏「文档库」，有标签时点标签条左边的「文档库」）。
+async function openFromLibrary(name) {
+  const card = page.getByRole('button', { name: `打开 ${name}`, exact: true });
+  await page.locator('.app-shell').waitFor();
+  if (!(await card.isVisible())) {
+    if (await page.locator('.breadcrumb-toggle').count()) await showLibrary(page);
+    else await page.getByRole('button', { name: '文档库', exact: true }).click();
+  }
+  await card.click();
+}
 async function select(index) { await page.getByRole('tab', { name: names[index], exact: true }).click(); await readyPdf(); }
 async function openAssistant() { if (!(await pane().count())) await page.getByRole('button', { name: '阅读助手', exact: true }).click(); await prompt().waitFor(); await readyPdf(); }
 async function closeAssistant() { if (await pane().count()) await pane().getByRole('button', { name: '关闭阅读助手', exact: true }).click(); await pane().waitFor({ state: 'detached' }); await readyPdf(); }
@@ -92,17 +109,12 @@ async function aiSettings() {
 }
 async function saveSettings() { await dialog().getByRole('button', { name: '保存', exact: true }).click(); await dialog().waitFor({ state: 'detached' }); }
 async function preferences() { return page.evaluate(async () => { const { library } = await import('/src/sdk/index.ts'); const value = await library.getSetting('app.preferences.v1'); return value ? JSON.parse(value) : null; }); }
+// 设置面板里已经没有「服务商」下拉：服务、密钥、「同时提问上限」（同时运行 1、Codex 1、最多等待 1）直接写设置；
+// 框选快捷提问的开关和气泡仍在设置面板的 AI 页里填（同原来）。
 async function configure(key, enable = true) {
+  await page.evaluate(() => { const name = 'paperdesk.ai.settings.v1'; localStorage.setItem(name, JSON.stringify({ ...JSON.parse(localStorage.getItem(name) || '{}'), requestLimits: { concurrent: 1, codex: 1, queued: 1 } })); });
+  await useLocalModel(page, `${modelOrigin}/v1`, { provider: 'openai', protocol: 'responses', model: 'capture-quick-local-model', key });
   await aiSettings();
-  await dialog().getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog().getByLabel('API 地址', { exact: true }).fill(`${modelOrigin}/v1`);
-  await dialog().getByLabel('API Key', { exact: true }).fill(key);
-  await dialog().getByLabel('模型', { exact: true }).fill('capture-quick-local-model');
-  const limits = dialog().locator('summary').filter({ hasText: '多文件提问' });
-  if (!(await limits.locator('..').getAttribute('open'))) await limits.click();
-  await dialog().getByLabel('同时运行的提问', { exact: true }).fill('1');
-  await dialog().getByLabel('其中 Codex 同时运行数', { exact: true }).fill('1');
-  await dialog().getByLabel('最多等待的提问', { exact: true }).fill('1');
   await dialog().getByLabel('PDF 框选后显示快捷提问', { exact: true }).setChecked(enable);
   // Three capture bubbles with custom questions; extra default bubbles are removed.
   while (await dialog().getByRole('button', { name: '删除框选提问 4', exact: true }).count()) await dialog().getByRole('button', { name: '删除框选提问 4', exact: true }).click();
@@ -114,12 +126,13 @@ async function configure(key, enable = true) {
 }
 async function draft(index, value) {
   await select(index); await openAssistant();
-  await prompt().fill(value); await pane().getByLabel('当前页上下文与文档检索', { exact: true }).uncheck();
+  await prompt().fill(value); await pane().getByLabel('文档上下文', { exact: true }).uncheck();
   await closeAssistant();
 }
 async function crop(offset = 0, expectsQuick = true) {
   await readyPdf();
-  const scale = await page.locator('.pdf-reader:visible .reader-zoom button[data-tip="适应宽度"]').innerText();
+  // 缩放比例按钮（单击适应宽度、显示当前比例）现在是 ZoomChip：.reader-zoom .zoom-fit。
+  const scale = await page.locator('.pdf-reader:visible .reader-zoom .zoom-fit').innerText();
   const before = expectsQuick ? await page.screenshot({ animations: 'disabled' }) : null;
   await page.locator('[data-tip="框选公式或图表，发给阅读助手"]').click();
   await activeSurface().locator('xpath=self::*[contains(@class,"capture-mode")]').waitFor();
@@ -168,9 +181,11 @@ async function idle() { await until(() => page.evaluate(async () => { const { ta
 
 try {
   await mkdir(artifacts, { recursive: true });
-  vite = await createViteServer({ cacheDir: resolve(artifacts, 'vite-capture-quick-ui'), server: { host: '127.0.0.1', port, strictPort: true, hmr: false, watch: null } }); await vite.listen();
+  vite = await createViteServer(viteOptions('capture-quick-ui', { server: { host: '127.0.0.1', port, strictPort: true, hmr: false, watch: null } })); await vite.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   context = await browser.newContext({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1.5, colorScheme: 'light' });
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
@@ -187,7 +202,10 @@ try {
   assert.equal(await dialog().getByLabel('PDF 框选后显示快捷提问', { exact: true }).isChecked(), true);
   assert.deepEqual(await dialog().locator('.capture-question-editor input').evaluateAll(inputs => inputs.map(input => input.value)), ['为什么？', '详细展开', '通俗解释', '举个例子']);
   await dialog().getByLabel('PDF 框选后显示快捷提问', { exact: true }).uncheck();
-  await dialog().getByRole('button', { name: '取消', exact: true }).click(); await dialog().waitFor({ state: 'detached' });
+  // 改过设置再点「取消」，现在先在底栏问一句「放弃改动？」（SettingsDialog.vue requestClose）：点「放弃」才关掉，什么都不写。
+  await dialog().getByRole('button', { name: '取消', exact: true }).click();
+  await dialog().getByRole('alertdialog', { name: '放弃改动？', exact: true }).getByRole('button', { name: '放弃', exact: true }).click();
+  await dialog().waitFor({ state: 'detached' });
   assert.equal((await preferences())?.pdf?.quickAskOnCapture ?? true, true);
   await crop(0); assert.deepEqual((await quick().locator('.capture-quick-buttons button').allTextContents()).map(value => value.trim()), ['为什么？', '详细展开', '通俗解释', '举个例子']);
   assert.deepEqual(await quick().locator('.thought-key').allTextContents(), ['1', '2', '3', '4']);
@@ -196,19 +214,19 @@ try {
 
   await configure('capture-quick-local-key');
   assert.equal((await preferences()).pdf.quickAskOnCapture, true);
-  await page.reload(); await page.getByRole('button', { name: `打开 ${names[0]}`, exact: true }).click(); await readyPdf();
+  await page.reload(); await openFromLibrary(names[0]); await readyPdf();
   assert.equal((await preferences()).pdf.quickAskOnCapture, true);
   // Browser credentials deliberately live only for the page session.
-  // Restore the synthetic key through the normal form after the reload.
+  // Restore the synthetic key after the reload (configure writes it again, as above).
   await configure('capture-quick-local-key');
   // Reload returns to the library and retains only the actively opened tab.
   for (const name of names.slice(1)) { await page.getByRole('button', { name: '文档库', exact: true }).click(); await page.getByRole('button', { name: `打开 ${name}`, exact: true }).click(); await readyPdf(); }
   await draft(0, '保留的截图草稿 A');
   const first = await crop();
   assert.equal(await pane().count(), 0, 'Capture choices do not open the assistant.');
-  assert.equal(await page.locator('.pdf-reader:visible .reader-zoom button[data-tip="适应宽度"]').innerText(), first.scale, 'No sidebar resize occurs at crop completion.');
+  assert.equal(await page.locator('.pdf-reader:visible .reader-zoom .zoom-fit').innerText(), first.scale, 'No sidebar resize occurs at crop completion.');
   assert.deepEqual((await quick().locator('.capture-quick-buttons button').allTextContents()).map(value => value.trim()), labels);
-  assert.equal(await quick().getByRole('button', { name: '继续到阅读助手', exact: true }).isVisible(), true);
+  assert.equal(await quick().getByRole('button', { name: CONTINUE, exact: true }).isVisible(), true);
   // focus ring settles from its entrance scale (the one-shot entrance animation, not the glow)
   await page.locator('.capture-quick-hole').evaluate(hole => Promise.all(hole.getAnimations().filter(animation => animation.effect?.getTiming().iterations === 1).map(animation => animation.finished)));
   const hole = await page.locator('.capture-quick-hole').boundingBox(); assert.ok(hole);
@@ -236,7 +254,7 @@ try {
   await pane().getByRole('button', { name: '新对话', exact: true }).click(); await prompt().fill('保留的截图草稿 A');
   await closeAssistant(); await crop(1);
   const countBeforeContinue = calls.length;
-  await quick().getByRole('button', { name: '继续到阅读助手', exact: true }).click();
+  await quick().getByRole('button', { name: CONTINUE, exact: true }).click();
   await quick().waitFor({ state: 'detached' }); await preview().waitFor(); await readyPdf();
   const continuedImage = await preview().getAttribute('src');
   assert.equal(calls.length, countBeforeContinue); assert.equal(await prompt().inputValue(), '保留的截图草稿 A');
@@ -267,12 +285,12 @@ try {
   await page.setViewportSize({ width: 1416, height: 936 }); await readyPdf();
   await page.waitForTimeout(400); assert.equal(await quick().count(), 1, 'The quick-ask card survives a window resize.');
   const after = await quick().locator('.capture-quick-hole').boundingBox(); assert.ok(after && before, 'The focus hole is drawn.');
-  await quick().getByRole('button', { name: '继续到阅读助手', exact: true }).click(); await quick().waitFor({ state: 'detached' }); await prompt().waitFor(); await readyPdf();
+  await quick().getByRole('button', { name: CONTINUE, exact: true }).click(); await quick().waitFor({ state: 'detached' }); await prompt().waitFor(); await readyPdf();
   await preview().waitFor(); const resizedImage = await preview().getAttribute('src'); assert.match(resizedImage, /^data:image\/png/);
   await closeAssistant();
   await select(1); await crop(1); await page.setViewportSize({ width: 1440, height: 960 }); await readyPdf();
   await page.waitForTimeout(400); assert.equal(await quick().count(), 1, 'The card stays through the second resize too.');
-  await quick().getByRole('button', { name: '继续到阅读助手', exact: true }).click(); await quick().waitFor({ state: 'detached' }); await prompt().waitFor(); await readyPdf();
+  await quick().getByRole('button', { name: CONTINUE, exact: true }).click(); await quick().waitFor({ state: 'detached' }); await prompt().waitFor(); await readyPdf();
   await preview().waitFor(); const otherImage = await preview().getAttribute('src'); await closeAssistant();
   await select(0); await crop(1);
   const raceCount = calls.length;
@@ -286,7 +304,8 @@ try {
   await openAssistant(); await preview().waitFor(); assert.equal(await preview().getAttribute('src'), otherImage);
   await closeAssistant(); await select(0); await openAssistant(); await preview().waitFor();
   assert.notEqual(await preview().getAttribute('src'), otherImage);
-  await pane().locator('[data-tip="清除选区"]').click(); await closeAssistant();
+  // 截图不再有「清除选区」：刚截的那张缩略图右上角的 × 移除它（AiPane.vue dropShot → clearSelection）。
+  await pane().locator('.composer-shots .shot:not(.kept):not(.shot-leave-active) .shot-remove').click(); await preview().waitFor({ state: 'detached' }); await closeAssistant();
   checks.push('Resizing closes only the floating layer and keeps its crop available; switching tabs while preparing cancels the pending send and preserves the other file’s independent screenshot.');
 
   await draft(0, '队列草稿 A'); await crop(0); await quick().getByRole('button', { name: labels[0], exact: true }).click();
@@ -315,7 +334,7 @@ try {
   await dialog().getByRole('button', { name: '取消', exact: true }).click(); await dialog().waitFor({ state: 'detached' });
   await quick().waitFor(); await quick().locator('[role="status"]').filter({ hasText: '请先连接 AI 服务' }).waitFor();
   assert.equal(calls.length, missingCount); assert.equal((await state(0)).draft, '队列草稿 A');
-  await quick().getByRole('button', { name: '继续到阅读助手', exact: true }).click(); await preview().waitFor();
+  await quick().getByRole('button', { name: CONTINUE, exact: true }).click(); await preview().waitFor();
   const retryImage = await preview().getAttribute('src');
   await configure('capture-quick-local-key');
   await prompt().fill(questions[2]); await prompt().press('Enter'); await preview().waitFor({ state: 'detached' });

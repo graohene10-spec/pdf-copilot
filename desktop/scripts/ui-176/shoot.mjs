@@ -11,7 +11,7 @@ import { STYLES, startVite, startModel, configureAi, launch, GPU_ARGS, session, 
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
 import { book } from '../constructivist/lib.mjs'
 import { followPdf, FOLLOW_MD } from '../peek-follow/fixtures.mjs'
-import { writePdf, tocBook } from '../release-173/lib.mjs'
+import { writePdf, tocBook } from '../ui-check/lib.mjs'
 
 const [outArg, section = 'library', portArg, modelArg, comboArg] = process.argv.slice(2)
 const OUT = resolve(outArg || 'artifacts/ui-176'); mkdirSync(OUT, { recursive: true })

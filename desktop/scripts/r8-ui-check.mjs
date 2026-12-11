@@ -6,14 +6,18 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { samplePdf, imagePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, showLibrary, setAppearance, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
-const port = 1478, origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
+const port = vitePort(1478), origin = `http://127.0.0.1:${port}`;
 let server, browser;
 const until = async (condition, message, tries = 120) => { for (let i = 0; i < tries; i++) { if (await condition()) return; await new Promise(done => setTimeout(done, 100)); } throw new Error(message); };
-const quiet = page => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity), null, { timeout: 30000 });
+// 阅读工具条上现在挂着一条随滚动走的进度线（滚动驱动的动画，时间线不是 document.timeline，永远是 running）：只等普通的过渡和动画结束。
+const quiet = page => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity || animation.timeline !== document.timeline), null, { timeout: 30000 });
 async function start(colorScheme = 'light') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   // Count page-pixel read-backs: the dark-mode photo layer is the only reader code that calls getImageData.
   await context.addInitScript(() => {
     window.__readbacks = 0;
@@ -24,6 +28,10 @@ async function start(colorScheme = 'light') {
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
   await page.goto(origin);
+  await setAppearance(page, { style: 'glass' }); // 写这个检查时默认风格还是液态玻璃（玻璃补偿、折射、玻璃菜单都只在液态玻璃下有）
+  await showLibrary(page);
+  // 换到玻璃之前，默认的铅笔草稿风格在桌面上画了一会儿流形（sketch/scenes.ts 里取样一个像素）：那不是读书页，从这里开始重新数。
+  await page.evaluate(() => { window.__readbacks = 0; });
   return page;
 }
 async function add(page, name, mimeType, buffer) {
@@ -40,7 +48,7 @@ const savePreferences = (page, patch) => page.evaluate(async patch => {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-r8-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('r8-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
 
   // ---- 1. Glass: legibility modes, photo tint and refraction -------------------------------------------------
@@ -80,7 +88,12 @@ try {
   await page.getByRole('button', { name: '打开设置', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '设置', exact: true }); await dialog.waitFor();
   for (const name of ['可读性补偿方式', '可读性补偿强度', '玻璃底色', '光线折射']) assert.equal(await dialog.getByLabel(name, { exact: true }).count(), 1, `${name} is in Appearance.`);
-  assert.match(await dialog.innerText(), /「泛白」来自两样东西/);
+  // 说明文字改写过（commit 3663bea）并收进了小问号（HelpTip.vue：平时只是「?」，指上去才显示）：
+  // 原来查整段「「泛白」来自两样东西…」写在页面上；现在指到「玻璃可读性」那组后面的问号，弹出的说明讲清加厚玻璃（泛白）与另两种办法。
+  const help = dialog.locator('.glass-legibility + .help-tip');
+  await help.locator('.help-dot').hover();
+  await help.locator('.help-pop').waitFor({ state: 'visible' });
+  assert.match(await help.locator('.help-pop').innerText(), /「加厚玻璃」[^；]*加厚玻璃.*「切换字色」.*「取自底图颜色」/);
   await dialog.screenshot({ path: resolve(artifacts, 'r8-settings-glass.png') });
   await dialog.getByRole('button', { name: '取消', exact: true }).click(); await dialog.waitFor({ state: 'detached' });
   checks.push(`Glass legibility: thicken at 40% whitens less than at 100% (floor ${gentle[0].floor} vs ${strong[0].floor}); ink mode keeps it clear with light text; off writes nothing; photo tint colours the glass; each glass has an SVG lens (${lens.displacement} displacement maps, blur ${lens.blur}); refraction can be turned off.`);
@@ -108,7 +121,9 @@ try {
   await (await chooser).setFiles({ name: 'cover.png', mimeType: 'image/png', buffer: image });
   await card.locator('.cover-image.image').waitFor();
   await card.screenshot({ path: resolve(artifacts, 'r8-card-cover.png') });
-  await page.reload(); await card.locator('.cover-image.image').waitFor();
+  // 重新载入时设置读回来以前先按默认风格（铅笔草稿）画了一帧，读到液态玻璃后整屏交叉淡化一次（App.vue applyAppearance 的视图过渡，
+  // 过渡期间点到的都是 <html>）：等它结束再右键。
+  await page.reload(); await card.locator('.cover-image.image').waitFor(); await page.waitForFunction(() => !document.documentElement.dataset.viewSwitch);
   await menuFor(); await page.getByRole('menuitem', { name: /封面：默认图标/ }).click();
   await until(async () => await card.locator('.cover-image').count() === 0, 'The default icon returns.');
   assert.equal(await card.locator('.document-type-icon').count(), 1);
@@ -128,21 +143,34 @@ try {
 
   // ---- 4. Fullscreen: collapse the chrome into a corner tag; Ctrl+B springs it back -----------------------
   const workspace = () => page.locator('.reading-workspace').boundingBox();
-  const pdfMorph = () => page.locator('.pdf-scroll').evaluate(element => element.getAnimations().some(animation => String(animation.effect?.getKeyframes()[0]?.transform || '').includes('scale')));
+  // 改版（commit 67711d3「Reading area scales live with sidebar, top bar and assistant animations … committing the real zoom once at the end」，
+  // src/components/PdfReader.vue followLayout / startFollow / holdPanelResize）：面板弹簧伸缩时不再先冻住画面、结束后从旧大小弹到新位置，
+  // 而是整摞页面（.page-stack）每一帧按实时宽度缩放（行内 transform 带 scale），动画结束按最终宽度排版、去掉 transform。
+  // 原来查 .pdf-scroll 上有一段从旧画面弹过来的 scale 动画；现在查这一段里 .page-stack 跟着缩放过、结束后 transform 清掉。
+  const watchFollow = () => page.evaluate(() => {
+    const stack = document.querySelector('.pdf-scroll .page-stack'); window.__followScales = [];
+    const observer = new MutationObserver(() => { if (/scale\(/.test(stack.style.transform)) window.__followScales.push(stack.style.transform); });
+    observer.observe(stack, { attributes: true, attributeFilter: ['style'] }); window.__followStop = () => observer.disconnect();
+  });
+  const followed = () => page.evaluate(() => { window.__followStop?.(); return { scales: window.__followScales.length, after: document.querySelector('.pdf-scroll .page-stack').style.transform }; });
   const sidebarSpring = () => page.locator('.app-sidebar').evaluate(element => element.getAnimations().map(animation => animation.transitionProperty).filter(Boolean)).catch(() => []);
-  // Ctrl+B outside fullscreen: the sidebar width springs and the PDF eases from its old frame into the new one.
+  // Ctrl+B outside fullscreen: the sidebar width springs and the PDF follows it frame by frame.
+  await watchFollow();
   await page.keyboard.press('Control+KeyB');
   let leaving = [];
   await until(async () => { leaving = await sidebarSpring(); return leaving.includes('flex-basis') || leaving.includes('width'); }, 'The sidebar\'s width animates.', 40);
-  await until(pdfMorph, 'The PDF springs from its previous frame after the sidebar folds.', 80);
   await quiet(page);
+  const folding = await followed();
+  assert.ok(folding.scales > 0 && !folding.after, `The PDF pages scale live with the folding sidebar, then settle into the real layout (${JSON.stringify(folding)}).`);
   await page.keyboard.press('Control+KeyB'); await page.locator('.app-sidebar').waitFor(); await quiet(page);
   await page.getByRole('button', { name: '进入全屏', exact: true }).click(); await page.waitForTimeout(600);
   const before = await workspace();
+  await watchFollow();
   await page.getByRole('button', { name: '收起顶栏与侧栏', exact: true }).click();
   await page.locator('.chrome-tag').waitFor(); await page.locator('.app-topbar').waitFor({ state: 'hidden' }); await page.locator('.app-sidebar').waitFor({ state: 'detached' });
-  await until(pdfMorph, 'The reader zooms into the freed space with a spring.', 80);
   await quiet(page);
+  const zooming = await followed();
+  assert.ok(zooming.scales > 0 && !zooming.after, `The reader zooms live into the freed space, then settles into the real layout (${JSON.stringify(zooming)}).`);
   const collapsed = await workspace();
   assert.ok(collapsed.width > before.width + 150 && collapsed.y < before.y - 40, `The reader takes the freed space (${Math.round(before.width)}×${Math.round(before.y)} → ${Math.round(collapsed.width)}×${Math.round(collapsed.y)}).`);
   await page.screenshot({ path: resolve(artifacts, 'r8-fullscreen-collapsed.png') });
@@ -152,7 +180,7 @@ try {
   assert.ok(Math.abs(restored.width - before.width) < 2 && Math.abs(restored.y - before.y) < 2, 'Ctrl+B brings back the top bar together with the sidebar.');
   await page.getByRole('button', { name: '收起顶栏与侧栏', exact: true }).click(); await page.locator('.chrome-tag').waitFor(); await quiet(page);
   await page.locator('.chrome-tag').click(); await page.locator('.app-topbar').waitFor(); await page.locator('.app-sidebar').waitFor();
-  checks.push(`In fullscreen the top bar and sidebar fold into a corner tag (reading area ${Math.round(before.width)}px → ${Math.round(collapsed.width)}px wide, ${Math.round(before.y - collapsed.y)}px taller); the tag or Ctrl+B restores both; the sidebar's width springs and the PDF eases from its old frame into the new one.`);
+  checks.push(`In fullscreen the top bar and sidebar fold into a corner tag (reading area ${Math.round(before.width)}px → ${Math.round(collapsed.width)}px wide, ${Math.round(before.y - collapsed.y)}px taller); the tag or Ctrl+B restores both; the sidebar's width springs and the PDF pages scale along with it frame by frame.`);
   await page.context().close();
 
   // ---- 5. PDF images: no read-backs in light theme, lazy photo layer in dark theme -------------------------

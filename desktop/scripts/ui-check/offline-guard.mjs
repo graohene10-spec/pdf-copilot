@@ -1,4 +1,4 @@
-// 预加载：让任何检查脚本里的 Playwright 浏览器只能访问本机。node --import ./scripts/constructivist/offline-guard.mjs scripts/xxx-check.mjs
+// 预加载：让任何检查脚本里的 Playwright 浏览器只能访问本机。node --import ./scripts/ui-check/offline-guard.mjs scripts/xxx-check.mjs
 // 有的老检查没有自己拦外网请求（比如应用在浏览器预览里也会去查更新）：这里在每个浏览器上下文上统一 abort 非本机请求，
 // 退出时把拦下的个数写到 stderr（CX_GUARD_LOG 指定文件时也写进去）。
 import { chromium } from 'playwright'

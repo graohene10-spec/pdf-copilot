@@ -20,9 +20,9 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
-const port = Number(args.port || (args.book ? 1581 : 1580))
-if (!(port >= 1580 && port <= 1599)) { console.error('port 只用 1580–1599'); process.exit(2) }
-const out = resolve(root, args.out || 'artifacts/pdf-toc-ui'), shots = resolve(root, args.shots || out)
+const port = Number(args.port || process.env.UI_CHECK_PORT || (args.book ? 1581 : 1580))
+if (!process.env.UI_CHECK_PORT && !(port >= 1580 && port <= 1599)) { console.error('port 只用 1580–1599'); process.exit(2) } // 统一入口给了端口就照它的
+const out = resolve(root, args.out || process.env.UI_CHECK_OUT || 'artifacts/pdf-toc-ui'), shots = resolve(root, args.shots || out)
 mkdirSync(out, { recursive: true }); mkdirSync(shots, { recursive: true })
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 const results = [], errors = []

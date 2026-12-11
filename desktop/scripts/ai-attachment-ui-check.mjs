@@ -8,12 +8,13 @@ import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, modelPort, outDir, passed as progress, useLocalModel } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts');
-const port = Number(process.env.PHYDOG_ATTACHMENT_UI_PORT || 1473);
+const artifacts = outDir();
+const port = vitePort(Number(process.env.PHYDOG_ATTACHMENT_UI_PORT || 1473));
 const origin = `http://127.0.0.1:${port}`;
 const names = ['附件验证-A.pdf', '附件验证-B.pdf', '附件验证-C.pdf'];
-const checks = [], errors = [], remoteRequests = [], calls = [], sockets = new Set(), held = new Map();
+const checks = progress(artifacts), errors = [], remoteRequests = [], calls = [], sockets = new Set(), held = new Map();
 const holdJobs = new Set(['ATTACH_A_RUNNING', 'ATTACH_B_QUEUED']);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const event = value => `data: ${JSON.stringify(value)}\n\n`;
@@ -27,8 +28,8 @@ const model = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer attachment-synthetic-key');
     let body = ''; for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body);
-    // 问题预判是独立的短请求：给一句建议就结束，不计入这里的提问。
-    if (body.includes('请预判这位读者')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
+    // 问题预判（predict.ts「请替这位读者想一个…」）和整理记忆（memory.ts「…维护它对读者的长期记忆」，答完后在后台发）都是后台自己发的短请求。
+    if (body.includes('请替这位读者想一个') || body.includes('维护它对读者的长期记忆')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: body.includes('维护它对读者的长期记忆') ? '无' : '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
     const user = payload.input.findLast(item => item.role === 'user');
     const question = user.content.find(item => item.type === 'input_text').text;
     const job = question.match(/ATTACH_[A-Z_]+/)?.[0]; assert.ok(job);
@@ -41,10 +42,12 @@ const model = createServer(async (request, response) => {
   } catch (error) { modelFailure = error; if (!response.headersSent) response.writeHead(500); response.end(); }
 });
 model.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const modelOrigin = `http://127.0.0.1:${model.address().port}`;
 const prompt = () => page.getByRole('textbox', { name: '向 AI 提问', exact: true });
-const preview = () => page.locator('.ai-selection-context img');
+// 输入框上方的截图预览改成「随问题发送的图片」一排缩略图：刚截、还没留住的那张 alt「刚截的图」（AiPane.vue .composer-shots）。
+// 换文件时旧的那张缩略图要播完退场动画才移走（TransitionGroup name="shot"）：不算正在退场的。
+const preview = () => page.locator('.ai-pane .composer-shots .shot:not(.shot-leave-active) img[alt="刚截的图"]');
 const dialog = () => page.getByRole('dialog', { name: '设置', exact: true });
 const shot = name => page.screenshot({ path: resolve(artifacts, name), animations: 'disabled' });
 async function until(condition) {
@@ -62,38 +65,38 @@ async function readyPdf() {
 async function select(index) { await page.getByRole('tab', { name: names[index], exact: true }).click(); await readyPdf(); await prompt().waitFor(); }
 async function crop(index = 0) {
   await readyPdf();
+  const before = await preview().getAttribute('src', { timeout: 500 }).catch(() => null);
   await page.locator('[data-tip="框选公式或图表，发给阅读助手"]').click();
   const bounds = await page.locator('#page-surface').boundingBox();
   const x = bounds.x + 35 + index * 8, y = bounds.y + 50 + index * 14;
   await page.mouse.move(x, y); await page.mouse.down();
   await page.mouse.move(x + 145 + index * 6, y + 85 + index * 4, { steps: 5 }); await page.mouse.up();
   await preview().waitFor();
+  // 已经有一张截图时，新截的那张要等它编码好、替换上去：等缩略图换掉再读（最多 3 秒；同一块截两次就是一样的图）。
+  if (before) await page.waitForFunction(([selector, before]) => document.querySelector(selector)?.getAttribute('src') !== before, ['.ai-pane .composer-shots .shot:not(.shot-leave-active) img[alt="刚截的图"]', before], { timeout: 3000 }).catch(() => {});
   await readyPdf();
   return preview().getAttribute('src');
 }
+// 设置面板里已经没有「服务商」下拉：直接写设置，接到本机假模型；「同时提问上限」同时运行 1、最多等待 1，同原来在设置里填的。
+// （提问时 sendChat 会按存着的上限重新配置队列，workspace.ts configureRequests。）
 async function configure(key) {
-  await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click(); await dialog().waitFor();
-  await dialog().getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog().getByLabel('API 地址', { exact: true }).fill(`${modelOrigin}/v1`);
-  await dialog().getByLabel('API Key', { exact: true }).fill(key);
-  await dialog().getByLabel('模型', { exact: true }).fill('attachment-mock-model');
-  await dialog().locator('summary').filter({ hasText: '多文件提问' }).click();
-  await dialog().getByLabel('同时运行的提问', { exact: true }).fill('1');
-  await dialog().getByLabel('最多等待的提问', { exact: true }).fill('1');
-  await dialog().getByRole('button', { name: '保存', exact: true }).click();
-  await dialog().waitFor({ state: 'detached' });
+  await page.evaluate(() => { const name = 'paperdesk.ai.settings.v1'; localStorage.setItem(name, JSON.stringify({ ...JSON.parse(localStorage.getItem(name) || '{}'), requestLimits: { concurrent: 1, codex: 1, queued: 1 } })); });
+  await useLocalModel(page, `${modelOrigin}/v1`, { provider: 'openai', protocol: 'responses', model: 'attachment-mock-model', key });
 }
+// 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+const hideTour = context => context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
 async function send(job) { await prompt().fill(job); await page.getByRole('button', { name: '发送', exact: true }).click(); }
 async function accepted() { await preview().waitFor({ state: 'detached' }); assert.equal(await prompt().inputValue(), ''); assert.deepEqual([...new Set(await page.locator('.ai-message img').evaluateAll(images => images.map(image => image.alt)))].filter(alt => alt !== '随问题发送的图片'), [], 'Only the sent-context thumbnail shows the screenshot.'); }
 async function complete(job) { await until(() => calls.some(call => call.job === job)); await page.locator('.ai-status').filter({ hasText: '回答完成' }).waitFor(); }
 async function latestImage(index, job) {
   return page.evaluate(async ({ id, job }) => { const { chatState } = await import('/src/ai/workspace.ts'); return chatState(id).messages.find(message => message.role === 'user' && message.content === job)?.images?.[0]; }, { id: ids[index], job });
 }
-async function plainContext() { await page.getByLabel('当前页上下文与文档检索', { exact: true }).uncheck(); }
+async function plainContext() { await page.getByLabel('文档上下文', { exact: true }).uncheck(); }
 function finish(job) { const response = held.get(job); assert.ok(response); held.delete(job); response.end(event({ type: 'response.completed', response: { status: 'completed', output: [] } })); }
 async function preparationRace(replaceCrop) {
   await context.close();
   context = await browser.newContext({ viewport: { width: 1440, height: 940 }, colorScheme: 'light' });
+  await hideTour(context);
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
@@ -118,7 +121,7 @@ async function preparationRace(replaceCrop) {
   assert.equal(calls.some(call => call.job === job), false);
   let newer;
   if (replaceCrop) { newer = await crop(2); assert.notEqual(newer, original); }
-  else { await page.locator('[data-tip="文档库"]').click(); /* The workspace stays mounted but hidden while the library shows. */ await page.locator('.ai-pane').waitFor({ state: 'hidden' }); }
+  else { await page.getByRole('button', { name: '文档库', exact: true }).click(); /* The workspace stays mounted but hidden while the library shows. */ await page.locator('.ai-pane').waitFor({ state: 'hidden' }); }
   releasePendingModule(); releasePendingModule = undefined;
   await until(() => calls.some(call => call.job === job));
   if (!replaceCrop) await select(0);
@@ -135,9 +138,10 @@ async function preparationRace(replaceCrop) {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await viteServer({ cacheDir: resolve(artifacts, 'vite-ai-attachment-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await viteServer(viteOptions('ai-attachment-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   context = await browser.newContext({ viewport: { width: 1440, height: 940 }, colorScheme: 'light' });
+  await hideTour(context);
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
@@ -227,15 +231,13 @@ try {
   await select(1); assert.equal(await preview().getAttribute('src'), otherCrop);
   checks.push('An accepted request after an immediate tab switch clears only its origin; the other file keeps its newer crop, and the wire retains the origin image/name.');
 
-  await page.locator('.ai-selection-context input[type="checkbox"]').uncheck({ force: true });
-  await send('ATTACH_OMIT'); await complete('ATTACH_OMIT');
-  assert.equal(calls.find(call => call.job === 'ATTACH_OMIT').totalImages, 0);
-  assert.equal(await preview().getAttribute('src'), otherCrop);
+  // 原来这里先取消勾选截图（.ai-selection-context 里的复选框）再发 ATTACH_OMIT，查「不带截图发问、截图仍留着」。
+  // 现在截图没有这个勾选框了（AiPane.vue：.ai-selection-context 只给文字选区用；截图在 .composer-shots，只能单击留住或点 × 移除），那一段删掉。
   const newerCrop = await crop(); assert.notEqual(newerCrop, otherCrop);
   assert.equal(await preview().getAttribute('src'), newerCrop);
   assert.equal(await page.locator('.ai-message img:not([alt="随问题发送的图片"])').count(), 0);
   await shot('ai-attachment-new-crop.png');
-  checks.push('Opting out of the crop leaves it available; a fresh real crop replaces it normally without exposing historical thumbnails.');
+  checks.push('A fresh real crop replaces the unsent one normally without exposing historical thumbnails.');
   await preparationRace(false);
   await preparationRace(true);
   assert.deepEqual(errors, []); assert.deepEqual(remoteRequests, []); assert.equal(modelFailure, undefined);

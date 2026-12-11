@@ -13,7 +13,8 @@ export const SIZES = { wide: { width: 2576, height: 1378 }, small: { width: 1280
 export const tone = theme => theme === 'light' ? '浅色' : '深色'
 
 export function checkPort(port) {
-  if (!(port >= 1640 && port <= 1659)) throw new Error(`端口只用 1640–1659，给的是 ${port}`)
+  // 统一入口 ui-check.mjs 给了端口（UI_CHECK_PORT）就照它的，不再限 1640–1659。
+  if (!process.env.UI_CHECK_PORT && !(port >= 1640 && port <= 1659)) throw new Error(`端口只用 1640–1659，给的是 ${port}`)
   return port
 }
 export const startVite = port => startViteBase(checkPort(port))

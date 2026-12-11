@@ -4,12 +4,13 @@ import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { viteOptions, vitePort, outDir, passed } from './ui-check/lib.mjs';
 
-const port = Number(process.env.PHYDOG_READER_PORT || 1457);
+const port = vitePort(process.env.PHYDOG_READER_PORT || 1457);
 const origin = process.env.PHYDOG_UI_URL || `http://127.0.0.1:${port}`;
-const folder = resolve('artifacts');
+const folder = outDir();
 const fixtureName = '阅读区域匹配验证.pdf';
-const checks = [], pageErrors = [], consoleErrors = [];
+const checks = passed(folder), pageErrors = [], consoleErrors = [];
 let server, browser, context, page, failure;
 let storedZoom = 'fit-width';
 let imported = false;
@@ -52,7 +53,8 @@ async function metrics() {
     const height = slot.getBoundingClientRect().height;
     return {
       page: Number(slot.dataset.page),
-      scale: Number(slot.style.getPropertyValue('--scale-factor')),
+      // 0.10.80 起缩放变量写在页面栈上一次、各页继承（src/reader/continuous.mjs layout()），不再写在每个页面框的行内样式里：读继承下来的值。
+      scale: Number(getComputedStyle(slot).getPropertyValue('--scale-factor')),
       width: slot.getBoundingClientRect().width,
       available: view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
       top: view.scrollTop,
@@ -131,29 +133,34 @@ const panels = {
   sidebar: async () => togglePanel(page.getByRole('button', { name: '切换侧栏', exact: true }), '.app-sidebar'),
   ai: async () => togglePanel(page.getByRole('button', { name: '阅读助手', exact: true }), '.ai-pane'),
   outline: async () => togglePanel(page.locator('.pdf-reader .reader-tools').getByRole('button', { name: '目录', exact: true }), '.pdf-reader .document-outline'),
-  details: async () => togglePanel(page.locator('[data-tip="文档详情与标签"]'), '.document-details'),
+  // 原来还有「文档详情」侧板（顶栏的「文档详情与标签」按钮）：现在它是从文档库或标签右键菜单打开的居中卡片，不占阅读区
+  // （src/App.vue 214 行），也没有那个按钮了，挤不窄阅读区，这一项删掉。
 };
 
 try {
   await mkdir(folder, { recursive: true });
   if (!process.env.PHYDOG_UI_URL) {
-    server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true } });
+    server = await createServer(viteOptions('reader-fit', { server: { host: '127.0.0.1', port, strictPort: true } }));
     await server.listen();
   }
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   context = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+  // 新装的应用第一次打开会自动弹出「使用教程」（也是 role=dialog），先记成不再自动弹出（同 ui-check/lib.mjs 的 newSession）。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   // No real AI request is permitted during this reader-only test.
   await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/]|localhost[:/])/, route => route.abort());
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '切换侧栏', exact: true }).click();
+  // 浏览器预览的文档库里现在自带两本示例书，空文档库里的「加入文档」按钮不再出现；只剩侧栏里的那个。
+  // 所以先用侧栏的按钮加入测试书，再把侧栏收起（下面各面板的检查都从侧栏收着开始）。
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles({ name: fixtureName, mimeType: 'application/pdf', buffer: pdfFixture() });
   imported = true;
   await page.locator('.pdf-reader .page-ready').first().waitFor();
+  await panels.sidebar();
   await manual();
   await goPage(2);
   checks.push({ test: 'fixture', result: 'three pages with widths 600/1200/600; second-page reading position selected' });
@@ -169,7 +176,11 @@ try {
     assertPosition(before, after, `${name} opening`);
     await toggle();
     const closed = await settled();
-    assertScale(closed.scale, after.scale, `${name} closing does not grow manual scale`);
+    // 0.10.132 起「自动缩放会复原」（src/components/PdfReader.vue overflowScale() 上面的注释：「阅读区变窄时为了不超出而自动缩小的：
+    // 记下缩之前读者自己的比例，变宽以后回到它（放不下就尽量大）」）：面板收起后回到读者自己定的比例，不再停在缩小后的比例。
+    const restored = () => assertScale(closed.scale, before.scale, `${name} closing restores the reader's own scale`);
+    // 目录栏也一样（整理检查脚本时标成已知问题的「收起目录后比例不回」，fix-178 修好了）。
+    restored();
     assertPosition(after, closed, `${name} closing`);
     checks.push({ test: `${name} overflowing open / close`, before, after, closed });
   }
@@ -185,7 +196,7 @@ try {
     await toggle();
     assertScale((await settled()).scale, before.scale, `${name}: closing keeps small manual zoom`);
   }
-  checks.push({ test: 'non-overflowing panels', result: 'all four openings preserve 25% manual zoom' });
+  checks.push({ test: 'non-overflowing panels', result: 'all three openings preserve 25% manual zoom' });
 
   await manual(100, false);
   await goPage(2);
@@ -201,7 +212,7 @@ try {
   await settled();
   await page.screenshot({ path: resolve(folder, 'reader-fit-disabled.png'), animations: 'disabled' });
   await panels.ai();
-  checks.push({ test: 'disabled fitting', result: 'all four panel openings preserve overflowing manual zoom' });
+  checks.push({ test: 'disabled fitting', result: 'all three panel openings preserve overflowing manual zoom' });
 
   await manual(100, true);
   const beforeResize = await goPage(2);
@@ -213,7 +224,9 @@ try {
   assertScale((await settled()).scale, beforeResize.scale, 'restoring window size keeps manual zoom');
   checks.push({ test: 'manual window resize', before: beforeResize, smaller });
 
-  await page.locator('[data-tip="适应宽度"]').click();
+  // 工具条改版后，百分比按钮（ZoomChip 的 .zoom-fit）单击就是适应宽度（220ms 后才生效，等它按下）。
+  await page.locator('.pdf-reader .reader-zoom .zoom-fit').click();
+  await page.locator('.pdf-reader .reader-zoom .zoom-fit[aria-pressed="true"]').waitFor();
   const fitted = await settled();
   assert.ok(Math.abs(fitted.width - fitted.available) < 2);
   await page.setViewportSize({ width: 1180, height: 1000 });
@@ -240,7 +253,7 @@ try {
   await page.screenshot({ path: resolve(folder, 'reader-fit-mixed.png'), animations: 'disabled' });
   checks.push({ test: 'mixed page widths', narrow, wide, fitWide });
 
-  for (const name of ['ai', 'outline', 'details']) {
+  for (const name of ['ai', 'outline']) {
     const before = await settled();
     await panels[name]();
     const after = await settled();
@@ -252,18 +265,26 @@ try {
   const combined = await settled();
   // In a narrow reading pane the outline floats over the page instead of taking width.
   const outlineFloats = await page.locator('.document-outline').evaluate(element => getComputedStyle(element).position === 'absolute');
-  if (outlineFloats) assert.ok(combined.available > 0 && combined.scale <= .5, 'a floating outline leaves the remaining panels to fit the page');
-  else assert.ok(combined.scale < .25, 'all panels should exercise fitting below 25%');
+  // 原来按四个面板（含已不占宽度的文档详情）定了门槛：目录浮着时比例 ≤ 50%，不浮时 < 25%。少了文档详情，剩下的面板挤不到这么窄，
+  // 门槛不再适用；改查自动缩小的本意（src/reader/layout.mjs shrinkToFitScale()：按剩下的宽度等比缩小）——页面正好铺满剩下的阅读宽度。
+  // 「几个侧栏能把比例挤到手动下限 25% 以下」由 tests/reader-layout.test.mjs 的 'several sidebars can fit below manual 25%…' 盖住。
+  assert.ok(combined.available > 0 && combined.scale < wide.scale && Math.abs(combined.width - combined.available) < 2, `${outlineFloats ? 'a floating outline leaves the remaining panels' : 'all panels'} to fit the page exactly: ${JSON.stringify(combined)}`);
   await page.screenshot({ path: resolve(folder, 'reader-fit-panels.png'), animations: 'disabled' });
-  checks.push({ test: 'combined panels below 25%', combined });
-  for (const name of ['details', 'outline', 'ai', 'sidebar']) {
+  checks.push({ test: 'combined panels', combined });
+  // 同上（0.10.132「自动缩放会复原」）：一个个收起面板时比例只往回长、放不下就取放得下的最大值，不超过读者自己定的比例；全收起后回到它。
+  let previous = combined;
+  for (const name of ['outline', 'ai', 'sidebar']) {
     await panels[name]();
-    assertScale((await settled()).scale, combined.scale, `${name}: combined close cannot enlarge manual scale`);
+    const value = await settled();
+    assert.ok(value.scale >= previous.scale - .00001 && value.scale <= wide.scale + .00001, `${name}: combined close grows back toward the reader's own scale (${previous.scale} → ${value.scale}, own ${wide.scale})`);
+    if (value.scale < wide.scale - .00001) assert.ok(value.width <= value.available + 1, `${name}: a partly restored page still fits`);
+    previous = value;
   }
+  assertScale(previous.scale, wide.scale, 'closing every panel restores the reader\'s own scale');
   await page.setViewportSize({ width: 1000, height: 1000 });
   await manual(100);
   await goPage(2);
-  for (const name of ['sidebar', 'ai', 'outline', 'details']) {
+  for (const name of ['sidebar', 'ai', 'outline']) {
     await panels[name]();
     const value = await settled();
     assert.ok(value.available > 0, `${name}: minimum window needs positive reading width`);
@@ -271,7 +292,8 @@ try {
     assert.equal(value.page, 2);
   }
   const minimumWindow = await settled();
-  assert.ok(minimumWindow.scale < .25);
+  // 同上：原来四个面板时要求 < 25%；少了不占宽度的文档详情后改查页面按剩下的宽度缩小、正好铺满（低于 25% 由 tests/reader-layout.test.mjs 盖住）。
+  assert.ok(minimumWindow.scale < 1 && Math.abs(minimumWindow.width - minimumWindow.available) < 2, `minimum window fits the page exactly: ${JSON.stringify(minimumWindow)}`);
   await page.screenshot({ path: resolve(folder, 'reader-fit-min-window.png'), animations: 'disabled' });
   checks.push({ test: '1000px minimum window with all panels', minimumWindow });
   assert.deepEqual(pageErrors, []);
@@ -280,7 +302,8 @@ try {
   failure = error;
   if (page) {
     await page.screenshot({ path: resolve(folder, 'reader-fit-failure.png'), animations: 'disabled' }).catch(() => {});
-    checks.push({ test: 'failure state', metrics: await metrics().catch(() => null), error: error.message });
+    // 失败时的现场只写进报告，不算一项通过：绕过 passed() 的 push，不记进 progress.jsonl。
+    Array.prototype.push.call(checks, { test: 'failure state', metrics: await metrics().catch(() => null), error: error.message });
   }
 } finally {
   if (page && imported) {

@@ -5,9 +5,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [];
-const port = 1471, origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir(), checks = passed(artifacts), errors = [];
+const port = vitePort(1471), origin = `http://127.0.0.1:${port}`;
 let server, browser, page;
 const panes = () => page.evaluate(() => [...document.querySelectorAll('.reader-pane')].filter(pane => pane.offsetParent).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map(pane => ({ page: pane.querySelector('[aria-label="页码"]')?.value, focused: pane.classList.contains('focused') })));
 const settled = () => page.waitForFunction(() => {
@@ -16,7 +17,7 @@ const settled = () => page.waitForFunction(() => {
 });
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ cacheDir: resolve(artifacts, 'vite-same-book-ui'), server: { host: '127.0.0.1', port, strictPort: true, watch: null } }); await server.listen();
+  server = await createViteServer(viteOptions('same-book-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: null } })); await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' })).newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
@@ -44,10 +45,11 @@ try {
 
   // Closing the copy keeps the original open.
   await page.locator('.file-tab').nth(1).click({ button: 'middle' });
+  // 中键点标签就关掉它（整理检查脚本时标成已知问题的「中键关不掉」，fix-178 修好了）。
   await page.waitForFunction(() => document.querySelectorAll('.file-tab').length === 1);
   await settled();
   assert.equal((await panes()).length, 1);
-  checks.push('Closing the copy leaves the original book open.');
+  checks.push('Middle-click closes the copy; the original book stays open.');
   assert.deepEqual(errors, []);
   await writeFile(resolve(artifacts, 'same-book-ui-check.json'), JSON.stringify({ checks }, null, 2));
   console.log(checks.join('\n'));

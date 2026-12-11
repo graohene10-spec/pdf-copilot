@@ -9,12 +9,13 @@ import { resolve, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { viteOptions, vitePort, outDir, passed as checklist } from './ui-check/lib.mjs';
 
 const native = process.argv.includes('--native');
-const artifacts = resolve('artifacts');
-const port = Number(process.env.PHYDOG_FULLSCREEN_UI_PORT || 1468);
+const artifacts = outDir();
+const port = vitePort(process.env.PHYDOG_FULLSCREEN_UI_PORT || 1468);
 const debugPort = Number(process.env.PHYDOG_FULLSCREEN_DEBUG_PORT || 9237);
-const checks = [], errors = [], externalRequests = [];
+const checks = checklist(artifacts), errors = [], externalRequests = [];
 const nativeEvidence = {}, cleanup = {};
 const names = [`全屏搜索验证-${randomUUID().slice(0, 8)}.pdf`, `全屏搜索验证-${randomUUID().slice(0, 8)}.md`];
 const files = [samplePdf(3, false, true, { lines: {
@@ -160,13 +161,16 @@ try {
     await page.locator('.markdown-paper').waitFor();
     await page.getByRole('tab', { name: names[0], exact: true }).click(); await readyPdf(1);
   } else {
-    server = await createServer({ cacheDir: resolve(artifacts, 'vite-fullscreen-search-ui'), optimizeDeps: {
+    server = await createServer(viteOptions('fullscreen-search-ui', { optimizeDeps: {
       entries: ['index.html'], include: ['vue', 'pdfjs-dist', 'markdown-it', 'katex', '@tauri-apps/api/window', '@tauri-apps/api/webview', '@tauri-apps/api/core', '@tauri-apps/plugin-dialog'],
     }, server: {
       host: '127.0.0.1', port, strictPort: true, hmr: false, watch: { ignored: ['**/artifacts/**', '**/src-tauri/**'] },
-    } }); await server.listen();
+    } })); await server.listen();
     browser = await chromium.launch({ channel: 'msedge', headless: true });
-    context = await browser.newContext({ viewport: { width: 1400, height: 900 } }); page = await context.newPage();
+    context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    // 新装的应用第一次打开会自动弹出「使用教程」（也是 role=dialog），先记成不再自动弹出（同 ui-check/lib.mjs 的 newSession）。
+    await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
+    page = await context.newPage();
     await page.goto(`http://127.0.0.1:${port}`);
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: '加入文档', exact: true }).click();
@@ -246,6 +250,12 @@ try {
 
   await setQuery('OMEGA'); await countMatches(1);
   await page.getByRole('button', { name: '进入全屏', exact: true }).click(); await fullscreenExpected(true);
+  // 搜索框的 Esc 改过（src/components/ReaderSearch.vue keydown()：「Esc 第一下只是离开搜索框，结果和高亮留着接着看；框里已经空了才算清掉。
+  // 再按一次搜索快捷键回来，Esc 两下清空」）：第一下离开搜索框、留着结果，回到框里再按一下才清空；两下都不能顺带退出全屏。
+  await find().focus(); await find().press('Escape');
+  assert.equal(await find().inputValue(), 'OMEGA', 'First Escape keeps the query and its results');
+  assert.equal(await find().evaluate(input => document.activeElement === input), false, 'First Escape leaves the search field');
+  assert.equal(await fullscreenState(), true, 'Escape in search does not simultaneously leave fullscreen');
   await find().focus(); await find().press('Escape');
   assert.equal(await find().inputValue(), '');
   assert.equal(await fullscreenState(), true, 'Escape in search clears the query without simultaneously leaving fullscreen');
@@ -254,7 +264,7 @@ try {
   assert.equal(await fullscreenState(), true, 'Escape ends screenshot capture before fullscreen');
   assert.equal(await page.locator('[data-tip="框选公式或图表，发给阅读助手"]').evaluate(button => button.classList.contains('active')), false);
   await page.locator('.pdf-scroll').focus(); await page.keyboard.press('Escape'); await fullscreenExpected(false);
-  checks.push('Escape clears a focused search or cancels screenshot capture before the next Escape exits fullscreen');
+  checks.push('Escape leaves then clears a focused search, or cancels screenshot capture, before the next Escape exits fullscreen');
 
   await page.getByRole('tab', { name: names[1], exact: true }).click(); await page.locator('.markdown-paper').waitFor();
   await page.locator('.markdown-paper').click({ position: { x: 25, y: 25 } }); await page.keyboard.press('Control+f');

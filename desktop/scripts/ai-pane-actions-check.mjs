@@ -5,8 +5,10 @@ import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, modelPort, outDir, passed, useLocalModel } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts'), checks = [], errors = [], remoteRequests = [];
+const artifacts = outDir(), checks = passed(artifacts), errors = [], remoteRequests = [];
+const port = vitePort(1466), origin = `http://127.0.0.1:${port}`;
 const held = new Map(), sockets = new Set();
 const names = ['按钮验证-A.md', '按钮验证-B.md', '按钮验证-C.md'];
 const longModel = 'synthetic-model-with-a-very-long-name-for-minimum-window-layout-and-button-accessibility';
@@ -21,8 +23,8 @@ const model = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer actions-synthetic-key');
     let body = ''; for await (const chunk of request) body += chunk;
     const payload = JSON.parse(body);
-    // 问题预判是独立的短请求：给一句建议就结束，不计入这里的提问。
-    if (body.includes('请预判这位读者')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
+    // 问题预判（predict.ts「请替这位读者想一个…」）和整理记忆（memory.ts「…维护它对读者的长期记忆」，答完后在后台发）都是后台自己发的短请求。
+    if (body.includes('请替这位读者想一个') || body.includes('维护它对读者的长期记忆')) { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: body.includes('维护它对读者的长期记忆') ? '无' : '预判的问题？' })}\n\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`); return; }
     const question = payload.input.findLast(item => item.role === 'user').content.find(item => item.type === 'input_text').text;
     const job = question.match(/ACTIONS_[ABC]/)?.[0]; assert.ok(job);
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
@@ -31,7 +33,7 @@ const model = createServer(async (request, response) => {
   } catch (error) { modelFailure = error; if (!response.headersSent) response.writeHead(500); response.end(); }
 });
 model.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
-await new Promise(done => model.listen(0, '127.0.0.1', done));
+await new Promise(done => model.listen(modelPort(), '127.0.0.1', done));
 const modelOrigin = `http://127.0.0.1:${model.address().port}`;
 async function until(condition) {
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -51,15 +53,22 @@ const geometry = () => pane().evaluate(element => {
   const modelText = element.querySelector('.picker-model'), picker = element.querySelector('.model-picker'), summary = element.querySelector('.task-summary');
   return { pane: bounds(element), header: bounds(element.querySelector('.ai-header')), title: bounds(element.querySelector('.conversation-title')), headingCount: element.querySelectorAll('.ai-heading,h2:not(.ai-welcome-lead),.heading-actions').length, composer: bounds(element.querySelector('.composer-actions')), close: bounds(element.querySelector('.close-assistant')), summary: summary ? bounds(summary) : null, summaryText: summary?.textContent || '', clear: bounds(element.querySelector('.header-button[aria-label="新对话"]')), context: bounds(element.querySelector('.context-switch')), send: bounds(element.querySelector('.send-button')), picker: bounds(picker), pickerText: picker.textContent, shortcutHints: element.querySelectorAll('.composer-actions kbd').length, model: bounds(modelText), modelEllipsis: getComputedStyle(modelText).textOverflow, modelOverflow: modelText.scrollWidth > modelText.clientWidth, pickerFont: getComputedStyle(picker).fontSize, bodyOverflow: document.documentElement.scrollWidth > innerWidth };
 });
+// 最小窗口 1000×680 下顶栏不挤：标题不和「N 进行中」叠在一起、留得下可读的宽度，新对话 / 关闭键不被挤出顶栏。
+// （整理检查脚本时查出来、标成已知问题的那一条，fix-178 修好了，恢复成正常断言。）
 async function assertLayout(label) {
   await page.mouse.move(5, 5); await page.waitForTimeout(200);
   const value = await geometry();
+  const header = { label, header: value.header, title: value.title, summary: value.summary, summaryText: value.summaryText, clear: value.clear, close: value.close };
   assert.equal(value.headingCount, 0, 'There is no separate assistant title row.');
-  assert.ok(value.close.width >= 32 && value.close.height >= 32 && value.clear.width >= 32 && value.clear.height >= 32);
+  // 顶栏挤的时候按钮收到 30px 宽（AiPane.vue 的 @container ai-header (max-width: 300px)：.header-button 30px，fix-178），高度不变。
+  assert.ok(value.close.width >= 30 && value.close.height >= 32 && value.clear.width >= 30 && value.clear.height >= 32, `Header buttons keep a usable hit area. ${JSON.stringify(header)}`);
   for (const part of [value.title, value.clear, value.close]) assert.ok(part.y >= value.header.y && part.bottom <= value.header.bottom + 1, 'Title, new conversation and close share the header row.');
-  assert.ok(value.title.right <= (value.summary?.x ?? value.clear.x) + 1 && value.clear.right <= value.close.x + 1 && value.close.right <= value.header.right + 1, 'Title, task count, new conversation and close do not overlap.');
+  assert.ok(value.title.right <= (value.summary?.x ?? value.clear.x) + 1, `Title and task count do not overlap. ${JSON.stringify(header)}`);
+  // 同一个毛病：任务数再长一点（「2 进行中 · 1 排队」）时，新对话和关闭键被挤出顶栏右沿。
+  assert.ok(value.clear.right <= value.close.x + 1 && value.close.right <= value.header.right + 1, `New conversation and close stay inside the header without overlapping. ${JSON.stringify(header)}`);
   if (value.summary) assert.ok(value.summary.right <= value.clear.x + 1 && value.summary.bottom <= value.header.bottom);
-  assert.ok(value.title.width > 60, 'The conversation title keeps readable width at the minimum window size.');
+  // 标题至少留 60px（fix-178 定的：AiPane.vue .history-host 的 min-width，fix-178/checks.mjs 的 topbar 也按 60 判）。
+  assert.ok(value.title.width >= 60, `The conversation title keeps readable width at the minimum window size. ${JSON.stringify(header)}`);
   assert.ok(parseFloat(value.pickerFont) >= 11);
   assert.ok(value.context.right <= value.picker.x + 1 && value.picker.right <= value.send.x + 1, 'Context switch, model picker and send occupy separate hit areas.');
   assert.ok(value.picker.width >= 60 && value.picker.height >= 28, 'The model picker keeps a usable hit area beside Send.');
@@ -76,7 +85,7 @@ async function select(index) {
   await page.waitForFunction(() => !document.querySelector('.pane-enter-active,.pane-leave-active,.view-enter-active,.view-leave-active'));
 }
 async function ask(job) {
-  await pane().getByRole('switch', { name: '当前页上下文与文档检索', exact: true }).uncheck();
+  await pane().getByRole('switch', { name: '文档上下文', exact: true }).uncheck();
   await prompt().fill(job);
   await pane().getByRole('button', { name: '发送', exact: true }).click();
   await until(() => held.has(job));
@@ -90,38 +99,36 @@ function finish(job) {
 
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createViteServer({ server: { host: '127.0.0.1', port: 1466, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } });
+  server = await createViteServer(viteOptions('ai-pane-actions', { server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1000, height: 680 }, deviceScaleFactor: 1, colorScheme: 'light' });
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
     const url = route.request().url();
-    if (url.startsWith('http://127.0.0.1:1466/') || url.startsWith(modelOrigin + '/')) return route.continue();
+    if (url.startsWith(origin + '/') || url.startsWith(modelOrigin + '/')) return route.continue();
     remoteRequests.push(url); return route.abort();
   });
-  await page.goto('http://127.0.0.1:1466');
+  await page.goto(origin);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles(names.map(name => ({ name, mimeType: 'text/markdown', buffer: Buffer.from(`# ${name}\n\n这段合成文字用于检查选区按钮不会随对话操作一起扩大。\n\n## 阅读笔记\n\n记录问题与证据。`) })));
   await select(0);
+  // 设置面板里已经没有「服务商」下拉：在打开助手之前直接写设置（助手面板打开时读一次设置），接到本机假模型；
+  // 「同时提问上限」同时运行 2、最多等待 1，同原来在设置里填的。
+  await page.evaluate(() => { const key = 'paperdesk.ai.settings.v1'; localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) || '{}'), requestLimits: { concurrent: 2, codex: 1, queued: 1 } })); });
+  await useLocalModel(page, modelOrigin + '/v1', { provider: 'openai', protocol: 'responses', model: longModel, key: 'actions-synthetic-key' });
   await page.getByRole('button', { name: '阅读助手', exact: true }).click();
   await prompt().waitFor();
   await page.waitForFunction(() => !document.querySelector('.pane-enter-active'));
   assert.equal(await clear().isDisabled(), true); assert.equal(await change().isEnabled(), true);
   await change().click();
-  await page.getByRole('button', { name: '打开设置', exact: true }).click(); await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'AI', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '设置', exact: true }); await dialog.waitFor();
-  await dialog.getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog.getByLabel('API 地址', { exact: true }).fill(modelOrigin + '/v1');
-  await dialog.getByLabel('API Key', { exact: true }).fill('actions-synthetic-key');
-  await dialog.getByLabel('模型', { exact: true }).fill(longModel);
-  await dialog.locator('summary').filter({ hasText: '多文件提问' }).click();
-  await dialog.getByLabel('同时运行的提问', { exact: true }).fill('2');
-  await dialog.getByLabel('最多等待的提问', { exact: true }).fill('1');
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
+  await pane().getByRole('group', { name: '模型与思考强度', exact: true }).waitFor();
+  await change().click(); // 再点一下收回抽屉（原来是点开设置时顺手收起的）
+  await pane().getByRole('group', { name: '模型与思考强度', exact: true }).waitFor({ state: 'hidden' });
   await assertLayout('1000×680, long model name, empty chat');
   assert.equal(await clear().isDisabled(), true);
   // Quick picker beside Send: changes only model / effort, closes with Esc and keeps the pane.
@@ -246,7 +253,7 @@ try {
   await select(1); assert.equal(await clear().isDisabled(), true); assert.equal(await change().isEnabled(), true);
   await ask('ACTIONS_B'); await assertLayout('Two real local streams: per-document disabled state, stop stays visible');
   await select(2);
-  await pane().getByRole('switch', { name: '当前页上下文与文档检索', exact: true }).uncheck();
+  await pane().getByRole('switch', { name: '文档上下文', exact: true }).uncheck();
   await prompt().fill('ACTIONS_C');
   await pane().getByRole('button', { name: '发送', exact: true }).click();
   await pane().locator('.ai-status').filter({ hasText: '队列第 1 位' }).waitFor();

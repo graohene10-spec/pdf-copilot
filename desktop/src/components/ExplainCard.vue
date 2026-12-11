@@ -166,12 +166,11 @@ function startResize(event: PointerEvent, edge: 'e' | 's' | 'se') {
 // 点在「使用 Antigravity」确认框上不算点到卡片外面：在卡片上换讲法时会先弹它，答完卡片还得在。
 function outside(event: Event) { if (props.card.pinned || (event as PointerEvent).button === 1 || (event.target as Element | null)?.closest?.('[data-antigravity-consent]')) return; if (!box.value?.contains(event.target as Node)) emit('close') }
 // 别处已经用掉的 Esc（例如收起标题里的提问框）不再顺带关掉卡片。
-function key(event: KeyboardEvent) { if (event.key === 'Escape' && !event.defaultPrevented && !props.card.pinned) emit('close') }
 onMounted(() => {
-  settle(); document.addEventListener('pointerdown', outside, true); document.addEventListener('wheel', outside, { capture: true, passive: true }); document.addEventListener('keydown', key)
+  settle(); document.addEventListener('pointerdown', outside, true); document.addEventListener('wheel', outside, { capture: true, passive: true })
   if (showFrom.value) void nextTick(() => requestAnimationFrame(() => { showFrom.value = false }))
 })
-onBeforeUnmount(() => { clearTimeout(sheenTimer); observer?.disconnect(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('wheel', outside, true); document.removeEventListener('keydown', key) })
+onBeforeUnmount(() => { clearTimeout(sheenTimer); observer?.disconnect(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('wheel', outside, true) })
 watch(() => [props.card.item.text, props.card.item.status, props.card.item.reasoning, showFrom.value], () => { void nextTick(settle) })
 // 解释写完的那一刻，一道高光从卡片上滑过去。
 const sheen = ref(false)
@@ -181,7 +180,7 @@ watch(() => props.card.item.status, (status, previous) => { if (previous === 'ru
 
 <template>
   <Teleport :to="host || 'body'">
-  <div ref="box" class="selection-translation explain-card" :class="{ pinned: card.pinned, dragging, sized: Boolean(size.width || size.height), 'in-page': Boolean(host), morph: Boolean(card.from) }" role="status" aria-live="polite" :style="position" @pointerdown.stop="$event.target === box && startDrag($event)" @mousedown.stop @click.stop @dblclick.stop @contextmenu.stop.prevent="menu">
+  <div ref="box" class="selection-translation explain-card" :data-card-id="card.id" :class="{ pinned: card.pinned, dragging, sized: Boolean(size.width || size.height), 'in-page': Boolean(host), morph: Boolean(card.from) }" role="status" aria-live="polite" :style="position" @pointerdown.stop="$event.target === box && startDrag($event)" @mousedown.stop @click.stop @dblclick.stop @contextmenu.stop.prevent="menu">
     <Transition name="st-swap" mode="out-in" @after-enter="settle">
       <div v-if="showFrom" key="from" class="st-text" v-html="renderMarkdown(card.from || '')"></div>
       <div v-else key="explain" class="st-explain">

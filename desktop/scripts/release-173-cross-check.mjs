@@ -15,10 +15,10 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
-import { startVite, startModel, newSession, sleep, tocBook, coverBook, MD_SAMPLE, TOC_EXPECTED, ROOT } from './release-173/lib.mjs'
+import { startVite, startModel, newSession, sleep, tocBook, coverBook, MD_SAMPLE, TOC_EXPECTED, ROOT } from './ui-check/lib.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
-const VITE_PORT = Number(args.port || 1710), MODEL_PORT = Number(args.model || 1711)
+const VITE_PORT = Number(args.port || process.env.UI_CHECK_PORT || 1710), MODEL_PORT = Number(args.model || process.env.UI_CHECK_MODEL_PORT || 1711)
 const out = resolve(args.out || join(ROOT, 'artifacts', 'release-173-cross'))
 const only = args.only ? args.only.split(',').map(item => item.trim()).filter(Boolean) : null
 mkdirSync(out, { recursive: true })
@@ -232,8 +232,12 @@ try {
     await page.evaluate(async () => { const { runExplain } = await import('/src/ai/explain.ts'); runExplain({ term: '特征值', context: '特征值与特征向量' }, 700, 360) })
     await page.locator('.explain-card').first().waitFor(); await sleep(600)
     const rows = await escSeq('放映 + 栏 + 正在回答 + 没钉住的解释卡片，焦点在书页')
-    check('A2 解释卡片：第一下先收起卡片，回答接着写、栏和放映都在', rows[1] && rows[1].explain === 0 && rows[1].live === 1 && rows[1].presenting && rows[1].rail, rows[1] && brief(rows[1]))
-    check('A2 解释卡片：第二下退出放映，回答接着写（焦点在书页，Esc 不碰回答）', rows[2] && !rows[2].presenting && rows[2].live === 1, rows[2] && brief(rows[2]))
+    // Esc 只归有焦点的那一块：焦点在书页，Esc 不碰卡片、也不碰回答，照书页的规矩退出放映
+    check('A2 解释卡片、焦点在书页：Esc 不碰卡片，第一下退出放映，卡片留着、回答接着写', rows[1] && !rows[1].presenting && rows[1].explain === 1 && rows[1].live === 1, rows[1] && brief(rows[1]))
+    // 点一下卡片（Esc 归它）再按：收起卡片
+    await page.locator('.explain-card').first().click({ position: { x: 10, y: 10 } }); await page.keyboard.press('Escape'); await sleep(800)
+    const after = await snap()
+    check('A2 解释卡片：点一下卡片再按 Esc，收起卡片，回答接着写', after.explain === 0 && after.live === 1, brief(after))
   })
   await scenario('A2-解释卡片-焦点在栏里', async () => {
     await reset(); await lectureWithAssistant()
@@ -243,8 +247,7 @@ try {
     await page.locator('.explain-card').first().waitFor(); await sleep(600)
     await focusRail()
     const rows = await escSeq('放映 + 栏 + 正在回答 + 没钉住的解释卡片，焦点在缩略图栏里')
-    note('A2 解释卡片、焦点在栏里：第一下', rows[1] && brief(rows[1]))
-    check('A2 解释卡片、焦点在栏里：第一下先收起卡片（更临时的先关）', rows[1] && rows[1].explain === 0, rows[1] && brief(rows[1]))
+    check('A2 解释卡片、焦点在栏里：Esc 不碰卡片，第一下收栏，卡片留着、还在放映、回答接着写', rows[1] && !rows[1].rail && rows[1].presenting && rows[1].explain === 1 && rows[1].live === 1, rows[1] && brief(rows[1]))
   })
   await scenario('A2-命令菜单', async () => {
     await reset(); await lectureWithAssistant()
@@ -274,9 +277,29 @@ try {
     await link.scrollIntoViewIfNeeded(); await sleep(300); await page.mouse.move(5, 300); await link.hover()
     await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(500)
     const rows = await escSeq('PDF（不放映）+ 正在回答 + 悬着一张没钉住的预览卡片，焦点在书页，鼠标停在链接上', { keepMouse: true })
-    check('A2 PDF 预览卡片：第一下先收起没钉住的卡片，回答接着写', rows[1] && rows[1].peek === 0 && rows[1].live === 1, rows[1] && brief(rows[1]))
-    note('A2 PDF 预览卡片：第一下实际', rows[1] && brief(rows[1]))
-    check('A2 PDF 预览卡片：第二下不碰回答（焦点在书页），鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 1, rows[2] && brief(rows[2]))
+    // 光是鼠标悬着不算焦点：Esc 不碰预览（焦点在书页，不放映，这一下什么都不做），回答接着写
+    check('A2 PDF 预览卡片：鼠标只是悬着，Esc 不碰它，回答接着写', rows[1] && rows[1].peek === 1 && rows[1].live === 1, rows[1] && brief(rows[1]))
+    await page.mouse.move(5, 300); await sleep(900)
+    check('A2 PDF 预览卡片：鼠标移开，它照旧自己收起', (await snap()).peek === 0)
+    await page.mouse.move(5, 300); await link.hover(); await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(400)
+    // 点进预览里面（标题栏；点正文会跳过去）：Esc 归它，再按 Esc 收起它
+    await page.locator('.page-peek:not(.pinned) .peek-title').click(); await page.keyboard.press('Escape'); await sleep(700)
+    const clicked = await snap()
+    check('A2 PDF 预览卡片：点进预览再按 Esc，收起它，回答接着写', clicked.peek === 0 && clicked.live === 1, brief(clicked))
+  })
+  await scenario('A2-预览卡片-点预览跳走', async () => {
+    // 点预览的正文会跳到那一页、预览收掉。记下的「最近一次点的」那张预览已经不在了：下一下 Esc 不该被它白吞掉，照焦点（书页）办。
+    await reset(); await openDoc(SAMPLE); await ensureOutline(false)
+    await focusPage(); await page.keyboard.press('F11'); await until(() => page.evaluate(() => !!document.fullscreenElement), '进全屏'); await sleep(600)
+    const link = page.locator(`${R} button.pdf-link`).first()
+    await link.scrollIntoViewIfNeeded(); await sleep(300); await page.mouse.move(5, 300); await link.hover()
+    await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(500)
+    await page.locator('.page-peek:not(.pinned) .peek-scroll').click(); await sleep(900)
+    const jumped = await snap()
+    check('A2 点预览跳走：预览收掉，还在全屏', jumped.peek === 0 && jumped.fullscreen, brief(jumped))
+    await page.keyboard.press('Escape'); await sleep(1000)
+    const after = await snap()
+    check('A2 点预览跳走：下一下 Esc 就退出全屏，不被那张已经没了的预览吞掉', !after.fullscreen, brief(after))
   })
   await scenario('A2-预览卡片-Markdown', async () => {
     await reset(); await openDoc(MD)
@@ -289,9 +312,15 @@ try {
     await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(400)
     await page.locator('.markdown-scroll:visible').first().focus()
     const rows = await escSeq('Markdown + 正在回答 + 悬着一张没钉住的预览卡片，焦点在正文，鼠标停在引用上', { keepMouse: true })
-    check('A2 Markdown 预览卡片：第一下先收起没钉住的卡片，回答接着写', rows[1] && rows[1].peek === 0 && rows[1].live === 1, rows[1] && brief(rows[1]))
-    note('A2 Markdown 预览卡片：第一下实际', rows[1] && brief(rows[1]))
-    check('A2 Markdown 预览卡片：第二下不碰回答（焦点在正文），鼠标没动、卡片也没有又弹出来', rows[2] && rows[2].peek === 0 && rows[2].live === 1, rows[2] && brief(rows[2]))
+    // 光是鼠标悬着不算焦点：Esc 不碰预览（焦点在正文，不放映，这一下什么都不做），回答接着写
+    check('A2 Markdown 预览卡片：鼠标只是悬着，Esc 不碰它，回答接着写', rows[1] && rows[1].peek === 1 && rows[1].live === 1, rows[1] && brief(rows[1]))
+    await page.mouse.move(5, 300); await sleep(900)
+    check('A2 Markdown 预览卡片：鼠标移开，它照旧自己收起', (await snap()).peek === 0)
+    await page.mouse.move(5, 300); await target.hover(); await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(400)
+    // 点进预览里面（标题栏；点正文会跳过去）：Esc 归它，再按 Esc 收起它
+    await page.locator('.page-peek:not(.pinned) .peek-title').click(); await page.keyboard.press('Escape'); await sleep(700)
+    const clicked = await snap()
+    check('A2 Markdown 预览卡片：点进预览再按 Esc，收起它，回答接着写', clicked.peek === 0 && clicked.live === 1, brief(clicked))
   })
   await scenario('A2-预览卡片-钉住的不动', async () => {
     // 钉住一张，再悬停出另一张没钉住的：Esc 只收没钉住的那张，钉住的一直在（不在回答）。
@@ -307,8 +336,12 @@ try {
     await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(400)
     await page.locator('.markdown-scroll:visible').first().focus()
     const rows = await escSeq('Markdown（不在回答）+ 钉住一张 + 悬着一张没钉住的，焦点在正文，鼠标停在引用上', { keepMouse: true, max: 3 })
-    check('A2 钉住 + 悬停：第一下只收没钉住的那张，钉住的还在', rows[1] && rows[1].peek === 0 && rows[1].pinned === 1, rows[1] && brief(rows[1]))
-    check('A2 钉住 + 悬停：再按 Esc 钉住的也不关', rows.at(-1).pinned === 1, brief(rows.at(-1)))
+    check('A2 钉住 + 悬停：焦点在正文，Esc 两张都不碰', rows[1] && rows[1].peek === 1 && rows[1].pinned === 1, rows[1] && brief(rows[1]))
+    await page.locator('.page-peek:not(.pinned) .peek-title').click(); await page.keyboard.press('Escape'); await sleep(700)
+    const one = await snap()
+    check('A2 钉住 + 悬停：点进没钉住的那张再按 Esc，只收它，钉住的还在', one.peek === 0 && one.pinned === 1, brief(one))
+    await page.locator('.page-peek.pinned .peek-title').click(); await page.keyboard.press('Escape'); await sleep(700)
+    check('A2 钉住 + 悬停：点进钉住的那张再按 Esc，它也不关', (await snap()).pinned === 1)
   })
   await scenario('A2-解释卡片-没在回答', async () => {
     // 不在回答：放映中开着栏，书页上一张没钉住的解释卡片。焦点在书页、在栏里各来一遍。
@@ -319,7 +352,8 @@ try {
       await page.locator('.explain-card').first().waitFor(); model.finishAll(); await sleep(800)
       if (where === '栏里') await focusRail()
       const rows = await escSeq(`放映 + 栏 + 没钉住的解释卡片（不在回答），焦点在${where}`)
-      check(`A2 解释卡片、不在回答、焦点在${where}：第一下先收起卡片，栏和放映都在`, rows[1] && rows[1].explain === 0 && rows[1].presenting && rows[1].rail, rows[1] && brief(rows[1]))
+      if (where === '书页') check('A2 解释卡片、不在回答、焦点在书页：Esc 不碰卡片，第一下退出放映，卡片留着', rows[1] && !rows[1].presenting && rows[1].explain === 1, rows[1] && brief(rows[1]))
+      else check('A2 解释卡片、不在回答、焦点在栏里：Esc 不碰卡片，第一下收栏，卡片留着、还在放映', rows[1] && !rows[1].rail && rows[1].presenting && rows[1].explain === 1, rows[1] && brief(rows[1]))
     }
   })
 
@@ -469,8 +503,7 @@ try {
     await page.locator('.explain-card').first().waitFor(); model.finishAll(); await sleep(800)
     await entry.focus()
     const rows = await escSeq('Markdown 目录面板开着 + 没钉住的解释卡片，焦点在目录里')
-    check('A7 Markdown 目录：第一下先收起解释卡片，目录面板还开着', rows[1] && rows[1].explain === 0 && rows[1].outline, rows[1] && brief(rows[1]))
-    check('A7 Markdown 目录：第二下才收目录', rows[2] && !rows[2].outline, rows[2] && brief(rows[2]))
+    check('A7 Markdown 目录：焦点在目录里，Esc 不碰卡片，第一下收目录，卡片留着', rows[1] && !rows[1].outline && rows[1].explain === 1, rows[1] && brief(rows[1]))
   })
   await scenario('A7-并排-问焦点那一侧', async () => {
     await reset(); await openDoc(LECTURE); await closeAssistant()
@@ -485,7 +518,9 @@ try {
     await link.scrollIntoViewIfNeeded(); await sleep(300); await page.mouse.move(5, 300); await link.hover()
     await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(500)
     const rows = await escSeq('并排：焦点在右边那份的书页，右边悬着一张没钉住的预览卡片', { keepMouse: true })
-    check('A7 并排：焦点在右边，Esc 收起右边的预览卡片', rows[1] && rows[1].peek === 0, rows[1] && brief(rows[1]))
+    check('A7 并排：焦点在右边的书页、鼠标只是悬着，Esc 不碰右边的预览', rows[1] && rows[1].peek === 1, rows[1] && brief(rows[1]))
+    await page.locator('.page-peek:not(.pinned) .peek-title').click(); await page.keyboard.press('Escape'); await sleep(700)
+    check('A7 并排：点进右边的预览再按 Esc，收起它（问的是 Esc 归的那一侧）', (await snap()).peek === 0)
     for (const close of await page.getByRole('button', { name: /移出并排/ }).all()) await close.click().catch(() => {})
     await sleep(600)
   })
@@ -510,8 +545,9 @@ try {
     await page.locator('.selection-translation').first().waitFor(); await sleep(400)
     await page.locator('.markdown-scroll:visible').first().focus()
     const rows = await escSeq('Markdown + 正在回答 + 划词翻译的小窗，焦点在正文')
-    check('A7 划词翻译：第一下先收起小窗，回答接着写', rows[1] && await page.locator('.selection-translation').count() === 0 && rows[1].stopKey, rows[1] && brief(rows[1]))
-    check('A7 划词翻译：焦点在正文，后面的 Esc 也不碰回答', rows.at(-1).stopKey, brief(rows.at(-1)))
+    check('A7 划词翻译：焦点在正文，Esc 不碰小窗、也不碰回答', rows[1] && await page.locator('.selection-translation').count() === 1 && rows[1].stopKey, rows[1] && brief(rows[1]))
+    await page.locator('.selection-translation').first().click({ position: { x: 10, y: 10 } }); await page.keyboard.press('Escape'); await sleep(700)
+    check('A7 划词翻译：点一下小窗再按 Esc，收起它，回答接着写', await page.locator('.selection-translation').count() === 0 && (await snap()).stopKey)
     await page.evaluate(async () => { const { translator } = await import('/src/ai/translate.ts'); translator.auto = false })
   })
 

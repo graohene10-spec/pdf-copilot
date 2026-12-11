@@ -4,27 +4,34 @@ import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { viteOptions, vitePort, outDir, showLibrary, setAppearance, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts');
-const errors = [], remoteRequests = [], checks = [];
+const port = vitePort(1464), origin = `http://127.0.0.1:${port}`;
+const artifacts = outDir();
+const errors = [], remoteRequests = [], checks = passed(artifacts);
 let server, browser, page;
 const ready = () => page.waitForFunction(() => document.querySelector('#page-surface')?.classList.contains('page-ready') && !document.querySelector('#page-surface')?.classList.contains('pdf-preview') && !document.querySelector('.pane-enter-active,.pane-leave-active,.sidebar-enter-active,.sidebar-leave-active') && !document.querySelector('.pdf-scroll')?.getAnimations().length);
 const shot = name => page.screenshot({ path: resolve(artifacts, name), animations: 'disabled' });
 const dialog = () => page.getByRole('dialog', { name: '设置', exact: true });
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ server: { host: '127.0.0.1', port: 1464, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } });
+  server = await createServer(viteOptions('liquid-glass-ui', { server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 940 }, deviceScaleFactor: 1, colorScheme: 'light' });
+  // 使用教程会在打开应用 1.4 秒后自己弹出小窗（App.vue，tour.v2 里 hidden 为真时不弹）：写这个检查时还没有它，先关掉。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })); } catch {} });
   page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\//, route => {
-    if (route.request().url().startsWith('http://127.0.0.1:1464')) return route.continue();
+    if (route.request().url().startsWith(origin)) return route.continue();
     remoteRequests.push(route.request().url()); return route.abort();
   });
-  await page.goto('http://127.0.0.1:1464');
+  await page.goto(origin);
+  // 写这个检查时默认风格还是液态玻璃；现在默认是铅笔草稿（没有玻璃高光、玻璃提示框）。打开时文档库收着，先展开。
+  await setAppearance(page, { style: 'glass' });
+  await showLibrary(page);
   await page.getByRole('button', { name: '打开 阅读工作台指南.md', exact: true }).click();
   await page.locator('.markdown-paper').waitFor();
   await page.getByRole('button', { name: '文档库', exact: true }).click();

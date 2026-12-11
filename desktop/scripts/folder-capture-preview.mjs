@@ -7,27 +7,34 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { samplePdf } from '../../tests/fixtures/pdf.mjs';
+import { useClassicCapture } from './classic-capture.mjs';
+import { viteOptions, vitePort, outDir, passed } from './ui-check/lib.mjs';
 
-const artifacts = resolve('artifacts');
+const artifacts = outDir();
+const port = vitePort(1463), origin = `http://127.0.0.1:${port}`;
 const names = ['论文阅读.pdf', '数学笔记.pdf', '阅读清单.md'];
 const files = [
   samplePdf(3, false, true, { lines: { 1: ['Reading, thinking, understanding', '1. A simple model', 'E = mc^2', 'Compare the assumptions and the evidence.'], 2: ['Notes and references'], 3: ['Further reading'] } }),
   samplePdf(2, false, true, { lines: { 1: ['Mathematical notes'], 2: ['Examples'] } }),
   Buffer.from('# 阅读清单\n\n## 正在阅读\n\n- 论文与资料\n- 数学笔记\n\n## 笔记\n\n记录问题、证据与新的想法。'),
 ];
-const errors = [], checks = [];
+const errors = [], checks = passed(artifacts);
 let server, browser;
 try {
   await mkdir(artifacts, { recursive: true });
-  server = await createServer({ server: { host: '127.0.0.1', port: 1463, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } });
+  server = await createServer(viteOptions('folder-capture-preview', { server: { host: '127.0.0.1', port, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/artifacts/**'] } } }));
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 2 });
   context.setDefaultTimeout(15000);
+  // 新手教程（0.10 起）启动后会自己弹出来挡住界面：一次性浏览器里先记成「不再自动弹出」。
+  await context.addInitScript(() => { try { localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true })) } catch {} });
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/]|localhost[:/])/, route => route.abort());
-  await page.goto('http://127.0.0.1:1463');
+  await page.goto(origin);
+  // 这张预览拍的是「框选 → 阅读助手带着截图打开」的老流程；现在默认先弹框选快捷提问，关掉它（同 ai-attachment 等）。
+  await useClassicCapture(page);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: '加入文档', exact: true }).click();
   await (await chooser).setFiles(names.map((name, index) => ({ name, mimeType: index < 2 ? 'application/pdf' : 'text/markdown', buffer: files[index] })));
@@ -63,7 +70,8 @@ try {
       return image.decode();
     }, { cursorUrl, end });
     const filter = await page.locator('#page-surface canvas').evaluate(element => getComputedStyle(element).filter);
-    assert.equal(theme === 'dark' ? filter.includes('invert(0.87)') : filter === 'none', true);
+    // 深色主题的 PDF 早已从 invert(0.87) 换成色调曲线滤镜 url(#kaizhi-pdf-dark)（styles.css「深色主题：文字与线条用一条色调曲线反相」，reader/dark-pages.mjs）。
+    assert.equal(theme === 'dark' ? filter.includes('#kaizhi-pdf-dark') : filter === 'none', true, `${theme}: PDF filter ${filter}`);
     await page.screenshot({ path: resolve(artifacts, `folder-capture-${theme}.png`), animations: 'disabled' });
     await page.screenshot({ path: resolve(artifacts, `folder-capture-overview-${theme}.png`), clip: { x: 226, y: 0, width: 1174, height: 510 }, animations: 'disabled' });
     await page.screenshot({ path: resolve(artifacts, `folder-tabs-${theme}.png`), clip: { x: 226, y: 0, width: 1174, height: 95 }, animations: 'disabled' });
@@ -71,8 +79,10 @@ try {
     await page.screenshot({ path: resolve(artifacts, `capture-detail-${theme}.png`), clip, animations: 'disabled' });
     await page.evaluate(() => document.getElementById('preview-cursor')?.remove());
     await page.mouse.up();
-    await page.locator('.ai-selection-context img').waitFor();
-    await page.locator('[data-tip="清除选区"]').click();
+    // 输入框上方的截图预览改成「随问题发送的图片」一排缩略图，刚截的那张 alt「刚截的图」，右上角 × 移除（AiPane.vue .composer-shots）。
+    await page.locator('.composer-shots').getByAltText('刚截的图', { exact: true }).waitFor();
+    await page.locator('.composer-shots').getByRole('button', { name: '移除第 1 张图片', exact: true }).click();
+    await page.locator('.composer-shots').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: '关闭阅读助手', exact: true }).click();
     await ready(); await page.waitForTimeout(300);
     checks.push(`${theme}: cursor asset / 16px hotspot, dual outline capture, real PDF filter, capture context`);
@@ -97,14 +107,19 @@ try {
   await page.setViewportSize({ width: 1000, height: 680 });
   await page.getByRole('tab', { name: manyNames[0], exact: true }).focus();
   await page.keyboard.press('End');
-  await page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, manyNames.at(-1));
+  // End：焦点和选中都落在最后一个标签上（中键关掉的那个标签还在退场时也一样；整理检查脚本时标成已知问题，fix-178 修好了）。
+  await page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, manyNames.at(-1), { timeout: 5000 }).catch(async () => {
+    const detail = await page.evaluate(() => ({ focused: document.activeElement?.getAttribute('aria-label'), selected: document.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('aria-label') }));
+    await page.screenshot({ path: resolve(artifacts, 'folder-tabs-end-focus.png'), animations: 'disabled' });
+    assert.fail(`End moves keyboard focus to the last tab, which it also selects. ${JSON.stringify(detail)}`);
+  });
   const layout = await page.locator('.tab-strip').evaluate(element => {
     const active = element.querySelector('[aria-selected="true"]');
     const strip = element.getBoundingClientRect(), tab = active.getBoundingClientRect();
     return { overflow: element.scrollWidth > element.clientWidth, visible: tab.left >= strip.left - 1 && tab.right <= strip.right + 1, scrollTop: element.scrollTop, height: document.querySelector('.app-topbar').getBoundingClientRect().height, bodyOverflow: document.documentElement.scrollWidth > innerWidth };
   });
   assert.deepEqual(layout, { overflow: true, visible: true, scrollTop: 0, height: 48, bodyOverflow: false });
-  checks.push('48px header preserved; arrow-key focus and middle-click close; 12 tabs at 1000px: horizontal overflow and active tab visibility');
+  checks.push('48px header preserved; arrow-key focus and middle-click close; 12 tabs at 1000px: horizontal overflow, End focuses and selects the last tab, which scrolls into view');
   assert.deepEqual(errors, []);
   await writeFile(resolve(artifacts, 'folder-capture-preview.json'), JSON.stringify({ checks, errors, headerHeight, layout, cursorPreview: 'Exact 32px asset placed at the pointer hotspot for screenshots only; production uses the CSS cursor.' }, null, 2));
   process.stdout.write(JSON.stringify({ passed: true, checks, artifacts }) + '\n');
