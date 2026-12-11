@@ -62,7 +62,7 @@ node scripts/ui-check.mjs --list      # 看清单：每个查什么、哪些算�
   - 不改断言、不改应用；
   - 每条打一行 `[known-issue] …`，结果 JSON 里写 `knownIssues`；
   - 其余照常跑完，最后退出码 2。
-- 加进入口：在 `registry.mjs` 的 `CHECKS` 里加一项。在浏览器预览里测不了的，放进 `MANUAL`。
+- 加进入口：在 `registry.mjs` 的 `CHECKS` 里加一项。只拍图 / 只量、不判通过的，加 `optional: '原因'`：默认不跑，点名才跑。在浏览器预览里测不了的，放进 `MANUAL`。
 
 ## 不在入口里的脚本
 
