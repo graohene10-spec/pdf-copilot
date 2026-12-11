@@ -1393,12 +1393,19 @@ function assistantFor(element: EventTarget | null) {
   const key = element instanceof Element ? element.closest<HTMLElement>('[data-panel-key^="ai:"]')?.dataset.panelKey : undefined
   return key ? aiInstances.get(key) : focusedAssistant()
 }
+// 阅读助手的宽度：拖过就记住，关掉再开、重启以后都按上次的宽度开（存法同翻译栏的宽度）；双击恢复默认时忘掉。
+const AI_WIDTH_KEY = 'kaizhi.assistant.width'
+function aiWidth() {
+  let saved = 0
+  try { saved = Number(localStorage.getItem(AI_WIDTH_KEY)) || 0 } catch { /* 读不到就用默认宽度 */ }
+  return saved >= 300 ? Math.round(Math.min(saved, Math.max(300, window.innerWidth * .6))) : Math.min(420, Math.max(320, Math.round(window.innerWidth * .27)))
+}
 function openAssistant(focus = false, pinned: string | null = null) {
   if (!active.value) return
   let panel = pinned ? visibleAi.value.find(item => item.doc === pinned) : visibleAi.value.find(item => !item.doc) || visibleAi.value.find(item => item.doc === active.value?.id)
   if (!panel) {
     if (aiPanels.value.length >= MAX_AI_PANELS) { notify(`最多同时打开 ${MAX_AI_PANELS} 个阅读助手。`); return }
-    panel = { key: `ai:${crypto.randomUUID()}`, doc: pinned, width: Math.min(420, Math.max(320, Math.round(window.innerWidth * .27))) }
+    panel = { key: `ai:${crypto.randomUUID()}`, doc: pinned, width: aiWidth() }
     aiPanels.value = [...aiPanels.value, panel]
   }
   if (focus) {
@@ -1462,12 +1469,14 @@ function resetPanelWidth(panel: AiPanel) {
     setTimeout(() => { element.classList.remove('width-springing'); if (!resizingPanels.size) for (const instance of visibleReaders()) instance.holdPanelResize?.(false, true) }, 520)
   }
   panel.width = 380
+  try { localStorage.removeItem(AI_WIDTH_KEY) } catch { /* 忽略 */ }
 }
 function endWidthDrag() {
   if (!widthDrag) return
   const drag = widthDrag, panel = aiPanels.value.find(item => item.key === drag.key)
   cancelAnimationFrame(drag.frame)
   if (panel) panel.width = drag.next
+  try { localStorage.setItem(AI_WIDTH_KEY, String(drag.next)) } catch { /* 只在这次有效 */ }
   // 行内宽度留着：它就是最终值，Vue 随后按 panel.width 写的也是同一个数（数没变时 Vue 不会重写，删掉反而会丢宽度）。
   if (drag.element) { const total = `${drag.next + (panel?.side || 0)}px`; drag.element.style.width = total; drag.element.style.setProperty('--panel-width', total) }
   widthDrag = undefined; document.documentElement.classList.remove('resizing-panels'); delete document.documentElement.dataset.panelDrag
