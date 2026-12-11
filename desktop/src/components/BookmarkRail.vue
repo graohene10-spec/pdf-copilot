@@ -17,9 +17,10 @@ const HOLLOW = '<path d="M.75 .75H43.25L36.5 9 43.25 17.25H.75Z"/>'
 /** left / edge：那一页的右边和左边。 */
 type Place = { host: HTMLElement; scroller: HTMLElement; shift: number; top: number; left: number; edge: number; width: number; height: number }
 type Dock = 'right' | 'left' | 'free'
-/** left：平的那一头在哪（没掉头的往右伸，掉了头的往左伸）。 */
-type Spot = { top: number; left: number; inward: boolean; flip: boolean; dock: Dock }
-type Placed = { key: string; mark: Mark; top: number; page: boolean; left?: number; inward?: boolean; flip?: boolean; dock?: Dock; lifted?: boolean }
+/** left：平的那一头在哪（没掉头的往右伸，掉了头的往左伸）。
+ *  snug：外侧放不下指上去展开的整幅画，指上去不变宽；tuck：外侧连名字条也放不下，平时只露画，指上去 / 键盘停上去时名字条从里侧（书页那边）展开。 */
+type Spot = { top: number; left: number; inward: boolean; flip: boolean; dock: Dock; snug?: boolean; tuck?: boolean }
+type Placed = { key: string; mark: Mark; top: number; page: boolean; left?: number; inward?: boolean; flip?: boolean; dock?: Dock; lifted?: boolean; snug?: boolean; tuck?: boolean }
 const props = defineProps<{ marks: Mark[]; editing?: string | null; place?: (id: string) => Place | null }>()
 const emit = defineEmits<{ move: [id: string, to: { top: number; left: number; dock: Dock; flip: boolean }]; jump: [id: string]; menu: [id: string, event: MouseEvent]; batch: [ids: string[], event: MouseEvent]; rename: [id: string, name: string]; remove: [id: string]; removeMany: [ids: string[]]; cancel: [] }>()
 const layer = ref<HTMLElement>(), field = ref<HTMLInputElement[]>()
@@ -49,6 +50,19 @@ const DROP = 36
 const rail = ref({ top: 72, height: 0, right: 12 })
 // 细线是滚动条的导轨：画在滚动条正中（滚动条宽 14），滑块就骑在线上。翻走的书签刻度跟着伸到线上。
 const RAIL_IN = 7.5
+// 书页上的小书签往外伸：画平时 44 宽、指上去展开到 96，名字条跟在画后面隔 7。纸（滚动内容）的边以外会被裁掉，
+// 所以外侧放不下的就不往外伸：放不下整幅画的指上去不展开（snug），放不下名字条的名字收到里侧、指上去再展开（tuck）。
+// 名字条多宽按它画出来的量（各风格字号不同）；还没画出来时先当放不下，下一轮量到了再放出来，免得先露出半截字。
+const TAB_ART = 44, TAB_ART_OPEN = 96, TAB_GAP = 7, TAB_EDGE = 2
+let measureRetries = 0
+function roomFor(mark: Mark, at: Place, left: number, flip: boolean, inward: boolean) {
+  const label = mark.name ? at.host.querySelector<HTMLElement>(`.bookmark.on-page[data-mark="${CSS.escape(mark.id)}"] .bookmark-label`) : null
+  const name = mark.name ? label?.offsetWidth || Infinity : 0
+  if (name === Infinity && measureRetries < 3) { measureRetries++; requestAnimationFrame(relayout) }
+  const fits = (art: number, extra: number) => flip ? left - art - extra >= TAB_EDGE : left + art + extra <= at.width - TAB_EDGE
+  const snug = !inward && !mark.hollow && !fits(TAB_ART_OPEN, name ? TAB_GAP + name : 0)
+  return { snug, tuck: !!mark.name && !fits(TAB_ART, TAB_GAP + name) }
+}
 function relayout() {
   const seen = new Set<string>()
   let first: Place | null = null
@@ -65,10 +79,10 @@ function relayout() {
       // 页边外面够宽就从页边伸出去；不够（页面比窗口还宽）就压在页面边缘里面。
       else if (!flip) { inward = at.width - at.left < 50; left = inward ? at.left - 46 : at.left - 5 }
       else { inward = at.edge < 50; left = inward ? at.edge + 46 : at.edge + 5 }
-      next = { top: Math.round(at.top + DROP), left: Math.round(left), inward, flip, dock }
+      next = { top: Math.round(at.top + DROP), left: Math.round(left), inward, flip, dock, ...roomFor(mark, at, left, flip, inward) }
     }
     const old = spots.get(mark.id)
-    if (!old || old.top !== next.top || old.left !== next.left || old.inward !== next.inward || old.flip !== next.flip || old.dock !== next.dock) spots.set(mark.id, next)
+    if (!old || old.top !== next.top || old.left !== next.left || old.inward !== next.inward || old.flip !== next.flip || old.dock !== next.dock || old.snug !== next.snug || old.tuck !== next.tuck) spots.set(mark.id, next)
   }
   for (const id of [...spots.keys()]) if (!seen.has(id)) spots.delete(id)
   if (first) {
@@ -85,7 +99,7 @@ function relayout() {
 let timer: ReturnType<typeof setInterval> | undefined, resize: ResizeObserver | undefined
 // 正文分批量高时，页签也要在这一帧回到它的文字上。
 watch(host, (next, old) => { if (old) resize?.unobserve(old); if (next) resize?.observe(next) })
-watch(() => props.marks, () => void nextTick(relayout), { deep: false })
+watch(() => props.marks, () => { measureRetries = 0; void nextTick(relayout) }, { deep: false })
 
 // 同一列里挨得太近的书签互相让开：先各就各位，从上往下推开；推出底边就从下往上再收一遍。放不下时间距缩小。
 // 刻度占 5px，带画的小书签占 18px；两枚之间再留 3px。
@@ -114,7 +128,7 @@ const tabs = computed(() => {
   for (const mark of props.marks) {
     const spot = spots.get(mark.id), held = lift.value?.id === mark.id ? lift.value : null
     if (held) loose.push({ key: mark.id, mark, top: held.top, left: held.left, flip: held.flip, dock: held.dock, page: true, lifted: true })
-    else if (spot) (spot.dock === 'free' ? loose : spot.dock === 'left' ? left : right).push({ key: mark.id, mark, top: spot.top, left: spot.left, inward: spot.inward, flip: spot.flip, dock: spot.dock, page: true })
+    else if (spot) (spot.dock === 'free' ? loose : spot.dock === 'left' ? left : right).push({ key: mark.id, mark, top: spot.top, left: spot.left, inward: spot.inward, flip: spot.flip, dock: spot.dock, snug: spot.snug, tuck: spot.tuck, page: true })
   }
   const max = Math.max(12, sheet.value.height - 12)
   spread(right, 12, max); spread(left, 12, max)
@@ -273,7 +287,7 @@ onBeforeUnmount(() => {
       <div class="bookmark-sheet" :style="{ width: `${sheet.width}px`, height: `${sheet.height}px` }">
         <TransitionGroup v-memo="[marks]" name="bookmark-tab">
           <PageTab v-for="mark in marks" :key="mark.id" :id="mark.id" v-slot="item">
-            <div class="bookmark on-page" :class="{ hollow: item.mark.hollow, named: item.mark.name, editing: editing === item.mark.id, picked: picked.has(item.mark.id), inward: item.inward, flip: item.flip, lifted: item.lifted, docked: item.dock !== 'free' }" :data-mark="item.mark.id" :style="{ top: `${item.top}px`, left: `${item.left}px` }">
+            <div class="bookmark on-page" :class="{ hollow: item.mark.hollow, named: item.mark.name, editing: editing === item.mark.id, picked: picked.has(item.mark.id), inward: item.inward, snug: item.snug, tuck: item.tuck, flip: item.flip, lifted: item.lifted, docked: item.dock !== 'free' }" :data-mark="item.mark.id" :style="{ top: `${item.top}px`, left: `${item.left}px` }">
               <input v-if="editing === item.mark.id" ref="field" v-model="draft" class="bookmark-field" maxlength="40" placeholder="给书签起个名字" aria-label="书签名称" @keydown="key($event, item.mark.id)" @blur="commit(item.mark.id)" />
               <button v-else type="button" class="bookmark-hit" :aria-label="item.mark.name ? `书签：${item.mark.name}` : `书签 · ${item.mark.hint}`" :data-tip="item.lifted ? undefined : item.mark.hollow ? `跳转前 · ${item.mark.hint}` : `${item.mark.art.name} · ${item.mark.hint} · 按住拖动可移动`" @pointerdown="tabDown(item.mark, $event)" @click="click(item.mark, $event)" @keydown.delete.prevent="remove(item.mark)" @contextmenu.prevent.stop="menu(item.mark, $event)">
                 <span class="bookmark-art" aria-hidden="true"><svg v-if="item.mark.hollow" class="hollow-art" viewBox="0 0 44 18" preserveAspectRatio="none" v-html="HOLLOW" /><svg v-else :key="item.mark.art.id" viewBox="0 0 96 40" preserveAspectRatio="xMinYMid slice" v-html="item.mark.art.svg" /></span>
@@ -325,8 +339,13 @@ onBeforeUnmount(() => {
 .bookmark.on-page .bookmark-art svg{clip-path:polygon(0 0,100% 0,calc(100% - 7px) 50%,100% 100%,0 100%);border-radius:2px 0 0 2px}
 .bookmark.on-page .bookmark-hit:hover .bookmark-art,.bookmark.on-page .bookmark-hit:focus-visible .bookmark-art{width:96px;height:40px}
 .bookmark.on-page .bookmark-hit:hover .bookmark-art svg,.bookmark.on-page .bookmark-hit:focus-visible .bookmark-art svg{clip-path:polygon(0 0,100% 0,calc(100% - 10px) 50%,100% 100%,0 100%)}
-/* 页面比窗口还宽时压在页面右缘里面：指上去不再变宽，免得伸出去被裁掉。 */
-.bookmark.on-page.inward .bookmark-hit:hover .bookmark-art,.bookmark.on-page.inward .bookmark-hit:focus-visible .bookmark-art{width:44px;height:18px}
+/* 页面比窗口还宽时压在页面右缘里面、或外侧放不下整幅画：指上去不再变宽，免得伸出去被裁掉。 */
+.bookmark.on-page:is(.inward,.snug) .bookmark-hit:hover .bookmark-art,.bookmark.on-page:is(.inward,.snug) .bookmark-hit:focus-visible .bookmark-art{width:44px;height:18px}
+/* 外侧放不下名字条：平时只露画；指上去或键盘停上去时，名字条从里侧（书页那边）展开，移开收回。 */
+.bookmark.on-page.tuck .bookmark-hit{position:relative}
+.bookmark.on-page.tuck .bookmark-label{position:absolute;top:50%;right:calc(100% + 7px);translate:0 -50%;opacity:0;pointer-events:none;transition:opacity var(--dur-2) var(--ease-out)}
+.bookmark.on-page.tuck.flip .bookmark-label{right:auto;left:calc(100% + 7px)}
+.bookmark.on-page.tuck .bookmark-hit:is(:hover,:focus-visible) .bookmark-label{opacity:1;pointer-events:auto}
 /* 掉了头的：平的一头在右，燕尾朝左，往左伸；名字也在左边。 */
 .bookmark.on-page.flip{transform:translate(-100%,-50%)}
 .bookmark.on-page.flip .bookmark-hit{flex-direction:row-reverse}

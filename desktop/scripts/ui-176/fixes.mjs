@@ -225,6 +225,40 @@ const RUN = {
     const sb = await pane.locator('.ai-error').boundingBox(); await page.screenshot({ path: join(out, `neterr-server-${tag(c)}.png`), clip: { x: sb.x - 20, y: sb.y - 140, width: sb.width + 40, height: sb.height + 160 } })
     check(`${tag(c)} 回答出错：连不上时显示「无法连接 AI 服务，请检查网络或服务地址」；服务端报错照旧显示原文`, offline === '无法连接 AI 服务，请检查网络或服务地址' && /Invalid API key|401/.test(server), { offline, server })
   },
+  async bmlabel(page, c) {
+    // 收尾第 2 条：页边书签的名字条不再被阅读区右沿切掉半截；放不下时只露画，指上去 / 键盘停上去时从书页那边展开
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme }); await configureAi(page, model.origin, 'deepseek-flash')
+    await openDoc(page, '群与同态.pdf', { outline: false, assistant: true }); await sleep(1800)
+    // 每个名字条：看得见的部分有没有出了「纸」（书页滚动内容）的边、出了阅读区
+    const measure = () => page.evaluate(() => [...document.querySelectorAll('.bookmark.on-page')].filter(b => b.offsetParent && b.querySelector('.bookmark-label')).map(b => {
+      const label = b.querySelector('.bookmark-label'), l = label.getBoundingClientRect(), sheet = b.closest('.bookmark-sheet').getBoundingClientRect(), view = b.closest('.pdf-scroll').getBoundingClientRect()
+      const shown = Number(getComputedStyle(label).opacity) > .5
+      return { name: label.textContent, tuck: b.classList.contains('tuck'), shown, cut: shown && (l.right > Math.min(sheet.right, view.right) + .5 || l.left < Math.max(sheet.left, view.left) - .5), box: [Math.round(l.left), Math.round(l.right)], limit: Math.round(Math.min(sheet.right, view.right)) }
+    }))
+    const narrow = await measure()
+    const first = page.locator('.bookmark.on-page.tuck .bookmark-hit').first()
+    let hovered = null
+    if (await first.count()) {
+      const fb = await first.locator('.bookmark-art').boundingBox(); await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2); await sleep(700)
+      hovered = (await measure()).find(x => x.tuck && x.shown) || null
+      await page.screenshot({ path: join(out, `bmlabel-hover-${tag(c)}.png`), clip: { x: Math.max(0, fb.x - 260), y: fb.y - 40, width: 360, height: 100 } })
+      await page.mouse.move(5, 5); await sleep(600)
+      await page.screenshot({ path: join(out, `bmlabel-rest-${tag(c)}.png`), clip: { x: Math.max(0, fb.x - 260), y: fb.y - 40, width: 360, height: 100 } })
+      // 键盘：焦点停到书签上也展开
+      await first.focus(); await page.keyboard.press('Shift'); await sleep(600)
+    }
+    const focused = (await measure()).find(x => x.tuck && x.shown) || null
+    // 放得下的时候和原来一样：关掉助手、缩到 50%，名字条平时就露着
+    await page.locator('.ai-pane').getByRole('button', { name: '关闭阅读助手', exact: true }).first().click().catch(() => {}); await sleep(800)
+    await page.locator('.reader-zoom .zoom-fit:visible').first().dblclick(); await sleep(300); const f = page.locator('.reader-zoom .zoom-edit input:visible').first(); await f.fill('50'); await f.press('Enter'); await sleep(2200)
+    const wide = await measure()
+    const wb = await page.locator('.bookmark.on-page .bookmark-label').first().boundingBox().catch(() => null)
+    if (wb) await page.screenshot({ path: join(out, `bmlabel-wide-${tag(c)}.png`), clip: { x: Math.max(0, wb.x - 120), y: wb.y - 30, width: 360, height: 80 } })
+    check(`${tag(c)} 页边书签名字条：放不下时只露画、不切半截字，指上去和键盘聚焦时从书页那边完整展开；放得下时照旧露着`,
+      narrow.length > 0 && narrow.every(x => !x.cut) && narrow.some(x => x.tuck) && hovered && !hovered.cut && focused && !focused.cut && wide.length > 0 && wide.every(x => !x.cut && !x.tuck && x.shown),
+      { narrow, hovered, focused, wide })
+  },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
     await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })
