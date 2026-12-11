@@ -1,0 +1,225 @@
+// 主人定下来的那几条小改动的检查（改前改后各跑一遍、对着看）。浏览器预览 + 本机假模型，页面只放行本机请求。
+//   node scripts/ui-176/fixes.mjs <outDir> <section…> [port=1657 model=1658 combos=constructivist:light:2576x1378,…]
+//   section：grid（卡片视图分组卡片对齐）narrow（助手栏很窄）width（助手栏宽度记住）learn（学习设置勾上那行粗体）
+//            sec（构成主义 Markdown 页边节号挨近）explain（快速解释卡片开目录栏后跟着书页）peek（预览小窗底边渐隐）chip（构成主义组名黑带让开星标）
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { STYLES, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output } from '../opt-174/lib.mjs'
+import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
+import { followPdf, FOLLOW_MD } from '../peek-follow/fixtures.mjs'
+
+const args = process.argv.slice(2), named = Object.fromEntries(args.filter(a => a.includes('=')).map(a => a.split('=')))
+const [outArg, ...sections] = args.filter(a => !a.includes('='))
+const { out, check, note, save, failed } = output(outArg || 'artifacts/ui-176/fixes')
+const combos = (named.combos || 'constructivist:light:2576x1378').split(',').map(text => { const [style, theme, size] = text.split(':'); const [width, height] = size.split('x').map(Number); return { style, theme, width, height } })
+const tone = theme => theme === 'light' ? '浅色' : '深色'
+const { server, origin } = await startVite(Number(named.port || 1657))
+const model = await startModel(Number(named.model || 1658))
+const browser = await launch(GPU_ARGS)
+const tag = c => `${c.style}-${tone(c.theme)}-${c.width}x${c.height}`
+const close2 = (a, b, tol = 2) => Math.abs(a - b) <= tol
+
+const SECS = `# 节号挨近的示例\n\n开头一段。\n\n## 第一节\n\n很短。\n\n## 第二节\n\n也很短。\n\n## 第三节\n\n${'这一段正文比较长，把下一节推到远处。'.repeat(60)}\n\n## 第四节\n\n结尾。\n`
+
+const RUN = {
+  async grid(page, c) {
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'grid' }); await sleep(900)
+    const rows = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.document-collection.grid > .document-card')].map(card => ({ top: Math.round(card.getBoundingClientRect().top), start: card.classList.contains('group-start') }))
+      const byRow = []; for (const card of cards) { const row = byRow.find(r => Math.abs(r.ref - card.top) < 30); if (row) row.items.push(card); else byRow.push({ ref: card.top, items: [card] }) }
+      const chips = [...document.querySelectorAll('.document-collection.grid .group-chip')].map(chip => { const r = chip.getBoundingClientRect(); const above = document.elementsFromPoint(r.left + 4, r.top + r.height / 2).find(e => e.classList?.contains('document-card') && e !== chip.closest('.document-card')); return { name: chip.textContent, covered: !!above } })
+      return { offsets: byRow.map(r => Math.max(...r.items.map(i => i.top)) - Math.min(...r.items.map(i => i.top))), chips }
+    })
+    await page.screenshot({ path: join(out, `grid-${tag(c)}.png`), clip: { x: 230, y: 120, width: Math.min(c.width - 230, 1700), height: Math.min(c.height - 120, 900) } })
+    check(`${tag(c)} 卡片视图：同一排的卡片顶边对齐（分组里的不再低几像素），组名没被别的卡片压住`, rows.offsets.every(v => v <= 1) && rows.chips.every(ch => !ch.covered), rows)
+  },
+  async chip(page, c) {
+    await seedOwnerLibrary(page)
+    await page.evaluate(async () => { const { library } = await import('/src/sdk/index.ts'), { loadGroups, createGroup, assignGroup } = await import('/src/library/groups.ts'); await loadGroups(); const docs = await library.list(); const g = await createGroup('量子场论与粒子物理学的数学基础（含习题解答与课堂笔记，第三版）'); await assignGroup(['大学物理实验.pdf', '经典力学习题选.pdf'].map(n => docs.find(d => d.name === n)?.id).filter(Boolean), g.id); await new Promise(r => setTimeout(r, 600)) })
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'grid' }); await sleep(900)
+    const chips = await page.evaluate(() => [...document.querySelectorAll('.document-collection.grid .group-chip')].map(chip => { const card = chip.closest('.document-card'), star = card.querySelector('.card-star').getBoundingClientRect(), r = chip.getBoundingClientRect(); return { name: chip.textContent.slice(0, 8), right: Math.round(r.right), star: Math.round(star.left), under: r.right > star.left && r.bottom > star.top && r.top < star.bottom, cut: chip.scrollWidth > chip.clientWidth + 1 } }))
+    const box = await page.locator('.document-card.group-start', { has: page.locator('.group-chip', { hasText: '量子场论' }) }).first().boundingBox()
+    await page.screenshot({ path: join(out, `chip-${tag(c)}.png`), clip: { x: box.x - 20, y: box.y - 20, width: box.width + 40, height: 140 } })
+    check(`${tag(c)} 组名黑带的右端不伸到星标下面（文字和省略号都在星标左边）`, chips.every(ch => !ch.under), chips)
+  },
+  async narrow(page, c) {
+    await seed(page, { style: c.style, theme: c.theme }); await configureAi(page, model.origin, 'deepseek-v3.2-exp-thinking-long-context-preview-2026-12')
+    await openDoc(page, '概率论讲义 · 第二版.pdf', { outline: false, assistant: true })
+    const h = page.locator('.panel-resizer').first(), b = await h.boundingBox()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + 600, b.y + b.height / 2, { steps: 10 }); await page.mouse.up(); await sleep(1200)
+    await page.evaluate(() => { document.querySelector('.ai-pane textarea[aria-label="向 AI 提问"]').placeholder = '把这一页没看懂的地方说给我听，我先讲直观的图景，再一步步推导给你看。' }); await sleep(300)
+    const m = await page.evaluate(() => { const pane = document.querySelector('.ai-pane'), ta = pane.querySelector('textarea[aria-label="向 AI 提问"]'), name = pane.querySelector('.picker-model'); const font = parseFloat(getComputedStyle(name).fontSize); return { pane: Math.round(pane.getBoundingClientRect().width), lines: Math.round(parseFloat(getComputedStyle(ta, '::placeholder').lineHeight) ? 0 : 0), nowrap: getComputedStyle(ta).whiteSpace, name: name.textContent, shownEm: +(name.clientWidth / font).toFixed(2) } })
+    const composer = await page.locator('.ai-pane .composer-field').first().boundingBox()
+    await page.screenshot({ path: join(out, `narrow-${tag(c)}.png`), clip: { x: composer.x - 10, y: composer.y - 10, width: composer.width + 20, height: composer.height + 20 } })
+    check(`${tag(c)} 助手栏拖到最窄（${m.pane}px）：占位文字只占一行（不折行），模型名至少露出约 6 个字（≥ 4.5em）`, m.nowrap === 'nowrap' && m.shownEm >= 4.5, m)
+  },
+  async width(page, c) {
+    await seed(page, { style: c.style, theme: c.theme })
+    await openDoc(page, '概率论讲义 · 第二版.pdf', { outline: false, assistant: true })
+    const widthNow = () => page.evaluate(() => Math.round(document.querySelector('.ai-panel').getBoundingClientRect().width))
+    const first = await widthNow()
+    const h = page.locator('.panel-resizer').first(), b = await h.boundingBox()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x - 180, b.y + b.height / 2, { steps: 10 }); await page.mouse.up(); await sleep(1000)
+    const dragged = await widthNow()
+    await page.getByRole('button', { name: '关闭阅读助手', exact: true }).first().click(); await sleep(900)
+    await page.getByRole('button', { name: '阅读助手', exact: true }).first().click(); await page.locator('.ai-pane').waitFor(); await sleep(1200)
+    const reopened = await widthNow()
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(900)
+    await openDoc(page, '概率论讲义 · 第二版.pdf', { outline: false, assistant: true })
+    const restarted = await widthNow()
+    await page.locator('.panel-resizer').first().dblclick(); await sleep(900)
+    const reset = await widthNow()
+    await page.getByRole('button', { name: '关闭阅读助手', exact: true }).first().click(); await sleep(900)
+    await page.getByRole('button', { name: '阅读助手', exact: true }).first().click(); await page.locator('.ai-pane').waitFor(); await sleep(1200)
+    const afterReset = await widthNow()
+    check(`${tag(c)} 助手栏拖宽后关掉再开、刷新以后再开，都是拖过的宽度；双击恢复后再开是默认宽度`, Math.abs(dragged - first) > 100 && close2(reopened, dragged) && close2(restarted, dragged) && close2(afterReset, first, 40), { 默认: first, 拖到: dragged, 关了再开: reopened, 刷新后: restarted, 双击恢复: reset, 恢复后再开: afterReset })
+  },
+  async mdpos(page, c) {
+    // 第 7 条：Markdown 框选以后「已框选第 N 行…」那条还在时关掉再开（同一次运行里、刷新以后），读到的位置不偏
+    const filler = n => Array.from({ length: n }, (_, i) => `这是用来拉开距离的第 ${i + 1} 段正文。它只是让文档长一些，好让位置检查有地方可滚。`).join('\n\n')
+    const NAME = '位置检查.md', TEXT = `# 位置检查\n\n${filler(12)}\n\n本文的核心是这一段：框选它。\n\n${filler(10)}\n\n如图 2.1 所示，这是读到的地方。\n\n${filler(30)}`
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: NAME, type: 'text/markdown', data: TEXT }] })
+    const top = () => page.evaluate(() => Math.round([...document.querySelectorAll('.markdown-scroll')].find(e => e.offsetParent).scrollTop))
+    const results = []
+    for (const reload of [false, true]) for (const bar of [false, true]) {
+      await openDoc(page, NAME, { outline: false, assistant: false })
+      if (bar) {
+        const target = page.locator('.markdown-paper p', { hasText: '本文的核心' })
+        await target.evaluate(e => e.scrollIntoView({ block: 'center' })); await sleep(600)
+        const f = await target.boundingBox()
+        await page.locator('.markdown-reader').getByRole('button', { name: '框选', exact: true }).click(); await sleep(200)
+        await page.mouse.move(f.x - 6, f.y - 6); await page.mouse.down(); await page.mouse.move(f.x + f.width + 6, f.y + f.height + 6, { steps: 10 }); await page.mouse.up()
+        await page.getByRole('dialog', { name: '框选快捷提问', exact: true }).waitFor(); await sleep(600)
+        await page.getByRole('button', { name: '取消框选提问', exact: true }).click(); await sleep(600)
+      }
+      await page.locator('.markdown-paper p', { hasText: '如图 2.1 所示' }).evaluate(e => e.scrollIntoView({ block: 'start' })); await sleep(1500)
+      const readAt = await top(), shown = await page.locator('.selection-context').count()
+      await page.getByRole('button', { name: `关闭 ${NAME} 标签`, exact: true }).click(); await sleep(800)
+      if (reload) { await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800) }
+      await openDoc(page, NAME, { outline: false, assistant: false }); await sleep(600)
+      const reopenedAt = await top()
+      if (bar && !reload) await page.screenshot({ path: join(out, `mdpos-${tag(c)}.png`) })
+      results.push({ reload, bar: shown, readAt, reopenedAt, diff: reopenedAt - readAt })
+      await page.getByRole('button', { name: `关闭 ${NAME} 标签`, exact: true }).click(); await sleep(800)
+    }
+    check(`${tag(c)} Markdown 框选后「已框选…」那条还在时关掉再开（同一次运行、刷新以后）：读到的位置不偏（≤ 2px）`, results.every(r => Math.abs(r.diff) <= 2) && results.some(r => r.bar), results)
+  },
+  async hint(page, c) {
+    // 第 3 条：总结设置「都可以不填 · 其他要求写入输入框…」的提示不压在书页底部的正文、页码上：在助手输入框正上方
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '书内链接示例.pdf', type: 'application/pdf', data: followPdf(30) }] }); await configureAi(page, model.origin, 'deepseek-flash')
+    await page.evaluate(() => { localStorage.removeItem('kaizhi.hints.tries.v1'); localStorage.removeItem('kaizhi.hints.v1') }); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(600)
+    await openDoc(page, '书内链接示例.pdf', { outline: false, assistant: true })
+    const pane = page.locator('.ai-pane').first()
+    await pane.getByRole('button', { name: '总结这份文档', exact: true }).click(); await pane.locator('.sum-card').waitFor()
+    const hint = page.locator('.gesture-hint'); await hint.waitFor({ timeout: 5000 }); await sleep(700)
+    const m = await page.evaluate(() => {
+      const r = e => { const b = e.getBoundingClientRect(); return { left: Math.round(b.left), top: Math.round(b.top), right: Math.round(b.right), bottom: Math.round(b.bottom) } }
+      const hint = r(document.querySelector('.gesture-hint')), paneEl = document.querySelector('.ai-pane'), composer = r(paneEl.querySelector('.ai-composer')), card = r(paneEl.querySelector('.sum-card'))
+      const reader = r(document.querySelector('.reader-pane:not([hidden]) .pdf-scroll'))
+      return { text: document.querySelector('.gesture-hint').textContent.trim(), hint, composer, card, pane: r(paneEl), reader }
+    })
+    await page.screenshot({ path: join(out, `hint-${tag(c)}.png`) })
+    const overReader = m.hint.left < m.reader.right && m.hint.right > m.reader.left && m.hint.top < m.reader.bottom
+    // 窗口矮时设置卡片占满这一栏，提示会压住卡片最下面一截（只记下，不算错）：要紧的是不压书页
+    check(`${tag(c)} 总结设置的「都可以不填」提示在助手输入框正上方，不压在书页上`, !overReader && m.hint.bottom <= m.composer.top && m.hint.left >= m.pane.left - 40, { ...m, 压住设置卡片: m.hint.top < m.card.bottom })
+  },
+  async learn(page, c) {
+    const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })
+    await openDoc(page, '群论讲义.md', { outline: false, assistant: true })
+    const pane = page.locator('.ai-pane').first()
+    await pane.getByRole('button', { name: '学习这一段', exact: true }).click(); await pane.locator('.learn-card').waitFor(); await sleep(500)
+    await pane.locator('.learn-chapter', { hasText: '第 1 章' }).click(); await sleep(300)
+    const weights = await pane.locator('.learn-chapter').evaluateAll(rows => rows.map(r => [r.querySelector('span').textContent, r.getAttribute('aria-checked'), getComputedStyle(r).fontWeight]))
+    await pane.locator('.learn-chapters').screenshot({ path: join(out, `learn-${tag(c)}.png`) })
+    check(`${tag(c)} 学习设置：勾上的那一行字是粗体（同总结设置），没勾的不是`, weights.every(([, on, w]) => on === 'true' ? Number(w) >= 600 : Number(w) < 600), weights)
+  },
+  async sec(page, c) {
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '节号挨近的示例.md', type: 'text/markdown', data: SECS }] })
+    await openDoc(page, '节号挨近的示例.md', { outline: false, assistant: false }); await sleep(800)
+    const info = await page.evaluate(() => [...document.querySelectorAll('.reader-pane:not([hidden]) .markdown-paper h2')].map(h => ({ title: h.textContent, top: Math.round(h.getBoundingClientRect().top), crowded: h.hasAttribute('data-sec-crowded'), shown: getComputedStyle(h, '::before').visibility !== 'hidden' })))
+    await page.screenshot({ path: join(out, `sec-${tag(c)}.png`), clip: { x: 230, y: 100, width: Math.min(c.width - 230, 1400), height: Math.min(c.height - 100, 900) } })
+    const shown = info.filter(h => h.shown), gaps = shown.slice(1).map((h, i) => h.top - shown[i].top)
+    check(`${tag(c)} 构成主义 Markdown：页边的大号节号不叠在一起（挨近的后一个不画，画出来的两个之间 ≥ 259px）`, gaps.every(g => g >= 259) && info[0].shown, info)
+  },
+  async explain(page, c) {
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '书内链接示例.pdf', type: 'application/pdf', data: followPdf(30) }] }); await configureAi(page, model.origin, 'deepseek-flash'); model.state.answer = '群论研究带结合律和逆元的运算。'
+    await openDoc(page, '书内链接示例.pdf', { outline: false, assistant: false })
+    const reader = page.locator('.reader-pane:visible').first(), line = reader.locator('.page-slot[data-page="1"] .textLayer span').nth(12), b = await line.boundingBox()
+    await page.mouse.move(b.x + 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + 120, b.y + b.height / 2, { steps: 6 }); await page.mouse.up(); await sleep(300)
+    await page.mouse.click(b.x + 40, b.y + b.height / 2, { button: 'middle' }); const card = page.locator('.explain-card').first(); await card.waitFor({ timeout: 15000 }); await sleep(2000)
+    await card.locator('button[aria-label="钉住"], .ec-tool[aria-label="钉住"]').first().click(); await sleep(800)
+    const rel = () => page.evaluate(() => { const card = document.querySelector('.explain-card').getBoundingClientRect(), slot = document.querySelector('.reader-pane:not([hidden]) .page-slot[data-page="1"]').getBoundingClientRect(); return { x: +((card.left - slot.left) / slot.width).toFixed(4), y: +((card.top - slot.top) / slot.height).toFixed(4), w: +(card.width / slot.width).toFixed(4) } })
+    const before = await rel()
+    await page.screenshot({ path: join(out, `explain-${tag(c)}-打开目录栏之前.png`) })
+    await reader.locator('.reader-tools button', { hasText: '目录' }).first().click(); await sleep(2000); await settled(page)
+    const after = await rel()
+    await page.screenshot({ path: join(out, `explain-${tag(c)}-打开目录栏之后.png`) })
+    await reader.locator('.reader-tools button', { hasText: '目录' }).first().click(); await sleep(2000)
+    const closed = await rel()
+    check(`${tag(c)} 快速解释卡片钉在书页上：适合宽度下开、关目录栏，卡片相对那一页的位置和大小不变`, [after, closed].every(r => Math.abs(r.x - before.x) < .01 && Math.abs(r.y - before.y) < .01 && Math.abs(r.w - before.w) < .01), { before, after, closed })
+  },
+  async drag(page, c) {
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '书内链接示例.pdf', type: 'application/pdf', data: followPdf(30) }] }); await configureAi(page, model.origin, 'deepseek-flash'); model.state.answer = '群论研究带结合律和逆元的运算。'
+    await openDoc(page, '书内链接示例.pdf', { outline: false, assistant: false })
+    const reader = page.locator('.reader-pane:visible').first()
+    const extent = () => page.evaluate(() => { const l = document.querySelector('.reader-pane:not([hidden]) .pdf-scroll'); return [l.scrollWidth, l.scrollHeight, l.clientWidth] })
+    // 按住标题栏拖到窗口右下角（不出窗口：窗口外的指针事件不一定送得到）
+    const dragFar = async handle => { const b = await handle.boundingBox(), vp = page.viewportSize(), x0 = b.x + 20, y0 = b.y + b.height / 2; await page.mouse.move(x0, y0); await page.mouse.down(); for (let i = 1; i <= 12; i++) await page.mouse.move(x0 + (vp.width - 6 - x0) * i / 12, y0 + (vp.height - 6 - y0) * i / 12, { steps: 2 }); await page.mouse.up(); await sleep(700); return b }
+    // 预览小窗：钉住（默认跟着书页），拖到右下角外面
+    const link = reader.locator('.page-slot[data-page="1"] .link-layer button[aria-label="跳转文档内部链接"]').first(), lb = await link.boundingBox()
+    await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2); await page.locator('.page-peek').first().waitFor({ timeout: 8000 }); await sleep(1500)
+    await page.locator('.page-peek .peek-button[aria-label="钉住"]').first().click(); await sleep(1200)
+    await page.evaluate(() => { const l = document.querySelector('.reader-pane:not([hidden]) .pdf-scroll'); l.scrollTop = l.scrollHeight }); await sleep(600)
+    const before = await extent()
+    await page.evaluate(() => { const l = document.querySelector('.reader-pane:not([hidden]) .pdf-scroll'); l.scrollTop = 0 }); await sleep(600)
+    // 指针挪开，等悬停又弹出来的那张（没钉住的）收掉，免得按到它
+    await page.mouse.move(5, 5); await page.locator('.page-peek:not(.pinned)').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+    const peekFrom = await dragFar(page.locator('.page-peek.pinned .peek-head').first())
+    const peekTo = await page.locator('.page-peek.pinned').first().boundingBox()
+    const afterPeek = await extent()
+    await page.screenshot({ path: join(out, `drag-peek-${tag(c)}.png`) })
+    await page.locator('.page-peek .peek-button[aria-label="关闭"]').first().click().catch(() => {}); await sleep(500)
+    // 快速解释卡片：钉住，拖到右下角外面
+    const line = reader.locator('.page-slot[data-page="1"] .textLayer span').nth(12), b = await line.boundingBox()
+    await page.mouse.move(b.x + 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + 120, b.y + b.height / 2, { steps: 6 }); await page.mouse.up(); await sleep(300)
+    await page.mouse.click(b.x + 40, b.y + b.height / 2, { button: 'middle' }); const card = page.locator('.explain-card').first(); await card.waitFor({ timeout: 15000 }); await sleep(2000)
+    await card.locator('button[aria-label="钉住"]').first().click(); await sleep(800)
+    const cardFrom = await dragFar(card.locator('.ec-head').first())
+    const cardTo = await card.boundingBox()
+    const afterCard = await extent()
+    await page.screenshot({ path: join(out, `drag-card-${tag(c)}.png`) })
+    check(`${tag(c)} 钉住的预览小窗、快速解释卡片拖到页面右下角外面：阅读区不多出左右 / 上下滚动`, afterPeek[0] <= before[0] + 1 && afterPeek[1] <= before[1] + 1 && afterCard[0] <= before[0] + 1 && afterCard[1] <= before[1] + 1 && peekTo.x > peekFrom.x + 300 && cardTo.x > cardFrom.x + 300, { 原来: before, 拖小窗后: afterPeek, 拖卡片后: afterCard, 小窗挪了: Math.round(peekTo.x - peekFrom.x), 卡片挪了: Math.round(cardTo.x - cardFrom.x) })
+  },
+  async peek(page, c) {
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '书内链接示例.pdf', type: 'application/pdf', data: followPdf(30) }, { name: '跟着正文走的示例.md', type: 'text/markdown', data: FOLLOW_MD }] })
+    for (const doc of ['书内链接示例.pdf', '跟着正文走的示例.md']) {
+      await openDoc(page, doc, { outline: false, assistant: false })
+      const reader = page.locator('.reader-pane:visible').first()
+      if (doc.endsWith('.md')) { await reader.locator('.ref-button').first().click(); await page.locator('.ref-menu').waitFor(); await page.locator('.ref-menu button').first().click(); await sleep(2500); await page.keyboard.press('Escape') }
+      const link = doc.endsWith('.pdf') ? reader.locator('.page-slot[data-page="1"] .link-layer button[aria-label="跳转文档内部链接"]').first() : reader.locator('.md-ref-link').first()
+      await link.scrollIntoViewIfNeeded(); const b = await link.boundingBox()
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); const peek = page.locator('.page-peek').first(); await peek.waitFor({ timeout: 8000 }); await sleep(1800)
+      const fade = () => page.evaluate(() => { const p = document.querySelector('.page-peek'), s = p.querySelector('.peek-scroll'), f = p.querySelector('.peek-fade'); return { fade: f ? getComputedStyle(f).opacity : 'none', more: s.scrollTop + s.clientHeight < s.scrollHeight - 1 } })
+      const top = await fade()
+      const pb = await peek.boundingBox()
+      await page.screenshot({ path: join(out, `peek-${doc.endsWith('.md') ? 'md' : 'pdf'}-${tag(c)}.png`), clip: { x: pb.x - 10, y: pb.y - 10, width: pb.width + 20, height: pb.height + 20 } })
+      await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2); await page.mouse.wheel(0, 20000); await sleep(800)
+      const bottom = await fade()
+      await page.screenshot({ path: join(out, `peek-${doc.endsWith('.md') ? 'md' : 'pdf'}-${tag(c)}-滚到底.png`), clip: { x: pb.x - 10, y: pb.y - 10, width: pb.width + 20, height: pb.height + 20 } })
+      check(`${tag(c)} ${doc.endsWith('.md') ? 'Markdown' : 'PDF'} 预览小窗：没到底时底边渐隐，滚到底不渐隐`, top.more && Number(top.fade) > .9 && !bottom.more && Number(bottom.fade) < .1, { 没到底: top, 到底: bottom })
+      await page.mouse.move(5, 5); await sleep(1200)
+    }
+  },
+}
+
+try {
+  for (const sectionName of sections) for (const c of combos) {
+    const s = await session(browser, origin, { width: c.width, height: c.height, colorScheme: c.theme, allowed: [model.origin] })
+    try { await RUN[sectionName](s.page, c) } catch (error) { check(`${sectionName} ${tag(c)} 脚本本身出错`, false, String(error?.stack || error).slice(0, 600)) }
+    finally { await s.context.close() }
+    save()
+  }
+} finally { save(); await browser.close(); await model.close(); await server.close(); process.exit(failed() ? 1 : 0) }
