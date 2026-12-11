@@ -562,6 +562,8 @@
   & .board-steps i { border-radius: 0; }
   /* 阅读助手回答里的代码块：直角，同 Markdown 正文里的代码块。 */
   & .answer-body .answer-code-block { border-radius: 0; }
+  /* 页边书签的名字条：直角墨线框、纸色底（铅笔草稿另有自己的便签样子）。 */
+  & .bookmark-label { border-radius: 0; border-color: var(--cx-rule); background: var(--surface); }
 
   /* ---- G10 阅读助手的空对话：头像上方一道半圆弧，弧的一端一个朱红点 ---- */
   & .ai-welcome { position: relative; }
