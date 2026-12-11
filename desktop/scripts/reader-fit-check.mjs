@@ -12,20 +12,6 @@ const folder = outDir();
 const fixtureName = '阅读区域匹配验证.pdf';
 const checks = passed(folder), pageErrors = [], consoleErrors = [];
 let server, browser, context, page, failure;
-// 已知的应用问题（代码本意和界面实际不符，见汇报）：不改断言、不停下，单独记一条（不进 progress.jsonl），后面的检查照跑。
-// 约定同 A 组：每条打一行 [known-issue]，结果 JSON 里写 knownIssues: {label, detail, screenshot}；其余都过时退出码为 2（真不过仍是 1）。
-const knownIssues = [];
-async function knownIssue(label, check) {
-  try { await check(); return true; }
-  catch (error) {
-    if (!(error instanceof assert.AssertionError)) throw error;
-    const screenshot = `known-issue-${knownIssues.length + 1}.png`;
-    await page.screenshot({ path: resolve(folder, screenshot), animations: 'disabled' }).catch(() => {});
-    knownIssues.push({ label, detail: error.message, screenshot });
-    console.error(`[known-issue] ${label}：${error.message}（截图 ${screenshot}）`);
-    return false;
-  }
-}
 let storedZoom = 'fit-width';
 let imported = false;
 
@@ -193,9 +179,8 @@ try {
     // 0.10.132 起「自动缩放会复原」（src/components/PdfReader.vue overflowScale() 上面的注释：「阅读区变窄时为了不超出而自动缩小的：
     // 记下缩之前读者自己的比例，变宽以后回到它（放不下就尽量大）」）：面板收起后回到读者自己定的比例，不再停在缩小后的比例。
     const restored = () => assertScale(closed.scale, before.scale, `${name} closing restores the reader's own scale`);
-    // 已知应用问题：目录栏收起后停在缩小后的比例（侧栏、阅读助手、详情会复原）。
-    if (name === 'outline') await knownIssue('收起 PDF 目录栏后，为它自动缩小的页面不回到读者自己的比例', restored);
-    else restored();
+    // 目录栏也一样（整理检查脚本时标成已知问题的「收起目录后比例不回」，fix-178 修好了）。
+    restored();
     assertPosition(after, closed, `${name} closing`);
     checks.push({ test: `${name} overflowing open / close`, before, after, closed });
   }
@@ -330,9 +315,8 @@ try {
   await context?.close();
   await browser?.close();
   await server?.close();
-  const report = { passed: !failure && !knownIssues.length, knownIssues, checks, pageErrors, consoleErrors, cleanup: { browserClosed: !browser?.isConnected(), serverClosed: !server?.httpServer?.listening, fixtureProfileDiscarded: true }, failure: failure?.message };
+  const report = { passed: !failure, checks, pageErrors, consoleErrors, cleanup: { browserClosed: !browser?.isConnected(), serverClosed: !server?.httpServer?.listening, fixtureProfileDiscarded: true }, failure: failure?.message };
   await writeFile(resolve(folder, 'reader-fit-check.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 }
 if (failure) throw failure;
-if (knownIssues.length) process.exitCode = 2;

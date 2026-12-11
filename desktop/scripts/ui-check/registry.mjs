@@ -83,6 +83,7 @@ CHECKS.push(
   { name: 'opt-side-model', file: 'opt-174/side-model.mjs', what: '主对话换模型后，附属对话的模型按钮和「重试」跟着换，和实际发出去的一致', args: optArgs(true), result: 'report' },
   { name: 'opt-star-replay', file: 'opt-174/star-replay.mjs', what: '回到文档库时已收藏的星星不再播收藏动画', args: optArgs(), result: 'report' },
   { name: 'ui-176-fixes', file: 'ui-176/fixes.mjs', what: '0.10.176 的几条界面小改动：卡片对齐、助手栏很窄 / 宽度记住、学习设置粗体、构成主义节号、解释卡片跟着书页、预览小窗底边渐隐、组名黑带让开星标', args: c => [c.out, 'grid', 'narrow', 'width', 'learn', 'sec', 'explain', 'peek', 'chip', `port=${c.port}`, `model=${c.model}`], result: 'report' },
+  { name: 'fix-178', file: 'fix-178/checks.mjs', what: 'fix-178 的 5 个修复：标签条 End 焦点、中键关标签、最小窗口助手顶栏、收起目录后比例复原、页宽不一的 PDF 适应宽度时居中', args: c => [c.out, 'tabsend', 'midclose', 'topbar', 'outline', 'mixed', `port=${c.port}`, `model=${c.model}`], result: 'report' },
   { name: 'opt-md-reopen-shift', file: 'opt-174/md-reopen-shift.mjs', what: 'Markdown 框选、取消提问后关掉再开，阅读位置差多少（只量，没改）', kind: 'measure', optional: '只量，不判通过', args: optArgs(), result: 'report' },
   { name: 'ui-176-shoot', file: 'ui-176/shoot.mjs', what: '照主人的用法把界面拍一遍，同时量字被硬切、对比度、圆角、深色里的浅块、横向溢出（入口里只拍文档库；别的界面直接跑脚本）', kind: 'shots', optional: '只拍图、量给人看', minutes: 40, args: c => [c.out, 'library', String(c.port), String(c.model)], result: 'report' },
 )

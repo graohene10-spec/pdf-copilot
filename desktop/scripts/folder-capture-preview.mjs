@@ -18,7 +18,7 @@ const files = [
   samplePdf(2, false, true, { lines: { 1: ['Mathematical notes'], 2: ['Examples'] } }),
   Buffer.from('# 阅读清单\n\n## 正在阅读\n\n- 论文与资料\n- 数学笔记\n\n## 笔记\n\n记录问题、证据与新的想法。'),
 ];
-const errors = [], checks = passed(artifacts), knownIssues = [];
+const errors = [], checks = passed(artifacts);
 let server, browser;
 try {
   await mkdir(artifacts, { recursive: true });
@@ -107,32 +107,22 @@ try {
   await page.setViewportSize({ width: 1000, height: 680 });
   await page.getByRole('tab', { name: manyNames[0], exact: true }).focus();
   await page.keyboard.press('End');
-  // 已知应用问题（只记录，不改断言、不改应用）：中键关掉的那个标签退场时还留在标签条里（已 inert），
-  // FileTabs.vue navigate() 按 querySelectorAll('[role="tab"]')[next] 找要聚焦的标签时把它也数进去，End 选中了最后一个、焦点却落在倒数第二个。
-  // 不过时不抛错：记一条不过的结果、截一张图，接着往下查；其余全过时以退出码 2 结束。
-  const endFocus = await page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, manyNames.at(-1), { timeout: 5000 }).then(() => true, () => false);
-  if (!endFocus) {
+  // End：焦点和选中都落在最后一个标签上（中键关掉的那个标签还在退场时也一样；整理检查脚本时标成已知问题，fix-178 修好了）。
+  await page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, manyNames.at(-1), { timeout: 5000 }).catch(async () => {
     const detail = await page.evaluate(() => ({ focused: document.activeElement?.getAttribute('aria-label'), selected: document.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('aria-label') }));
-    await page.screenshot({ path: resolve(artifacts, 'folder-tabs-end-focus-known.png'), animations: 'disabled' });
-    knownIssues.push({ label: 'End moves keyboard focus to the last tab, which it also selects.', detail, screenshot: 'folder-tabs-end-focus-known.png' });
-    console.error(`[known-issue] End focus ${JSON.stringify(detail)}`);
-  }
+    await page.screenshot({ path: resolve(artifacts, 'folder-tabs-end-focus.png'), animations: 'disabled' });
+    assert.fail(`End moves keyboard focus to the last tab, which it also selects. ${JSON.stringify(detail)}`);
+  });
   const layout = await page.locator('.tab-strip').evaluate(element => {
     const active = element.querySelector('[aria-selected="true"]');
     const strip = element.getBoundingClientRect(), tab = active.getBoundingClientRect();
     return { overflow: element.scrollWidth > element.clientWidth, visible: tab.left >= strip.left - 1 && tab.right <= strip.right + 1, scrollTop: element.scrollTop, height: document.querySelector('.app-topbar').getBoundingClientRect().height, bodyOverflow: document.documentElement.scrollWidth > innerWidth };
   });
-  // 焦点落错时（上面的已知问题），选中的最后一个标签也没滚进可见区：同一个毛病，一并记成已知问题，其余几项照常严格比较。
-  if (!endFocus && !layout.visible) {
-    knownIssues.push({ label: 'The selected last tab scrolls into view after End.', detail: layout, screenshot: 'folder-tabs-end-focus-known.png' });
-    console.error(`[known-issue] Selected tab not visible after End ${JSON.stringify(layout)}`);
-    assert.deepEqual({ ...layout, visible: true }, { overflow: true, visible: true, scrollTop: 0, height: 48, bodyOverflow: false });
-  } else assert.deepEqual(layout, { overflow: true, visible: true, scrollTop: 0, height: 48, bodyOverflow: false });
-  checks.push(`48px header preserved; arrow-key focus and middle-click close; 12 tabs at 1000px: horizontal overflow and active tab visibility${endFocus ? '' : ' (known issue: End focus lands on the wrong tab)'}`);
+  assert.deepEqual(layout, { overflow: true, visible: true, scrollTop: 0, height: 48, bodyOverflow: false });
+  checks.push('48px header preserved; arrow-key focus and middle-click close; 12 tabs at 1000px: horizontal overflow, End focuses and selects the last tab, which scrolls into view');
   assert.deepEqual(errors, []);
-  await writeFile(resolve(artifacts, 'folder-capture-preview.json'), JSON.stringify({ checks, knownIssues, errors, headerHeight, layout, cursorPreview: 'Exact 32px asset placed at the pointer hotspot for screenshots only; production uses the CSS cursor.' }, null, 2));
-  process.stdout.write(JSON.stringify({ passed: !knownIssues.length, checks, knownIssues, artifacts }) + '\n');
-  if (knownIssues.length) process.exitCode = 2;
+  await writeFile(resolve(artifacts, 'folder-capture-preview.json'), JSON.stringify({ checks, errors, headerHeight, layout, cursorPreview: 'Exact 32px asset placed at the pointer hotspot for screenshots only; production uses the CSS cursor.' }, null, 2));
+  process.stdout.write(JSON.stringify({ passed: true, checks, artifacts }) + '\n');
 } finally {
   await browser?.close();
   await server?.close();

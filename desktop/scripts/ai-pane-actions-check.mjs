@@ -53,33 +53,22 @@ const geometry = () => pane().evaluate(element => {
   const modelText = element.querySelector('.picker-model'), picker = element.querySelector('.model-picker'), summary = element.querySelector('.task-summary');
   return { pane: bounds(element), header: bounds(element.querySelector('.ai-header')), title: bounds(element.querySelector('.conversation-title')), headingCount: element.querySelectorAll('.ai-heading,h2:not(.ai-welcome-lead),.heading-actions').length, composer: bounds(element.querySelector('.composer-actions')), close: bounds(element.querySelector('.close-assistant')), summary: summary ? bounds(summary) : null, summaryText: summary?.textContent || '', clear: bounds(element.querySelector('.header-button[aria-label="新对话"]')), context: bounds(element.querySelector('.context-switch')), send: bounds(element.querySelector('.send-button')), picker: bounds(picker), pickerText: picker.textContent, shortcutHints: element.querySelectorAll('.composer-actions kbd').length, model: bounds(modelText), modelEllipsis: getComputedStyle(modelText).textOverflow, modelOverflow: modelText.scrollWidth > modelText.clientWidth, pickerFont: getComputedStyle(picker).fontSize, bodyOverflow: document.documentElement.scrollWidth > innerWidth };
 });
-// 已知应用问题（只记录，不改断言、不改应用）：最小窗口 1000×680 下有提问在跑时，标题被挤到约 20px、和「N 进行中」叠在一起，
-// 任务数长到「2 进行中 · 1 排队」时新对话 / 关闭键还被挤出顶栏（顶栏后来多了「对话管理」「附属对话」两颗键）。
-// 这几条不过时不抛错：记一条不过的结果、截一张图，接着往下查；其余全过时以退出码 2 结束。
-const knownIssues = [];
-let knownShots = 0;
-async function known(label, ok, detail) {
-  if (ok) return true;
-  // 同一次量布局里不过的几条共用一张截图。
-  const same = knownIssues.findLast(item => item.detail === detail);
-  const screenshot = same?.screenshot || `ai-pane-actions-known-${++knownShots}.png`;
-  if (!same) await page.screenshot({ path: resolve(artifacts, screenshot), animations: 'disabled' });
-  knownIssues.push({ label, detail, screenshot });
-  console.error(`[known-issue] ${label} ${JSON.stringify(detail)}`);
-  return false;
-}
+// 最小窗口 1000×680 下顶栏不挤：标题不和「N 进行中」叠在一起、留得下可读的宽度，新对话 / 关闭键不被挤出顶栏。
+// （整理检查脚本时查出来、标成已知问题的那一条，fix-178 修好了，恢复成正常断言。）
 async function assertLayout(label) {
   await page.mouse.move(5, 5); await page.waitForTimeout(200);
   const value = await geometry();
   const header = { label, header: value.header, title: value.title, summary: value.summary, summaryText: value.summaryText, clear: value.clear, close: value.close };
   assert.equal(value.headingCount, 0, 'There is no separate assistant title row.');
-  assert.ok(value.close.width >= 32 && value.close.height >= 32 && value.clear.width >= 32 && value.clear.height >= 32);
+  // 顶栏挤的时候按钮收到 30px 宽（AiPane.vue 的 @container ai-header (max-width: 300px)：.header-button 30px，fix-178），高度不变。
+  assert.ok(value.close.width >= 30 && value.close.height >= 32 && value.clear.width >= 30 && value.clear.height >= 32, `Header buttons keep a usable hit area. ${JSON.stringify(header)}`);
   for (const part of [value.title, value.clear, value.close]) assert.ok(part.y >= value.header.y && part.bottom <= value.header.bottom + 1, 'Title, new conversation and close share the header row.');
-  const titleClear = await known('Title and task count do not overlap.', value.title.right <= (value.summary?.x ?? value.clear.x) + 1, header);
+  assert.ok(value.title.right <= (value.summary?.x ?? value.clear.x) + 1, `Title and task count do not overlap. ${JSON.stringify(header)}`);
   // 同一个毛病：任务数再长一点（「2 进行中 · 1 排队」）时，新对话和关闭键被挤出顶栏右沿。
-  const buttonsInside = await known('New conversation and close stay inside the header without overlapping.', value.clear.right <= value.close.x + 1 && value.close.right <= value.header.right + 1, header);
+  assert.ok(value.clear.right <= value.close.x + 1 && value.close.right <= value.header.right + 1, `New conversation and close stay inside the header without overlapping. ${JSON.stringify(header)}`);
   if (value.summary) assert.ok(value.summary.right <= value.clear.x + 1 && value.summary.bottom <= value.header.bottom);
-  const titleWide = await known('The conversation title keeps readable width at the minimum window size.', value.title.width > 60, header);
+  // 标题至少留 60px（fix-178 定的：AiPane.vue .history-host 的 min-width，fix-178/checks.mjs 的 topbar 也按 60 判）。
+  assert.ok(value.title.width >= 60, `The conversation title keeps readable width at the minimum window size. ${JSON.stringify(header)}`);
   assert.ok(parseFloat(value.pickerFont) >= 11);
   assert.ok(value.context.right <= value.picker.x + 1 && value.picker.right <= value.send.x + 1, 'Context switch, model picker and send occupy separate hit areas.');
   assert.ok(value.picker.width >= 60 && value.picker.height >= 28, 'The model picker keeps a usable hit area beside Send.');
@@ -87,7 +76,7 @@ async function assertLayout(label) {
   assert.ok(value.send.right <= value.composer.right + 1 && value.send.bottom <= innerHeightOf(value), 'Send remains inside the visible composer.');
   assert.equal(value.modelEllipsis, 'ellipsis'); assert.equal(value.modelOverflow, true);
   assert.equal(value.bodyOverflow, false);
-  checks.push({ label, ...value, ...(titleClear && titleWide && buttonsInside ? {} : { knownIssue: 'header too crowded: title squeezed under the task count / buttons pushed out' }) });
+  checks.push({ label, ...value });
 }
 const innerHeightOf = value => value.pane.bottom + 1;
 async function select(index) {
@@ -295,11 +284,10 @@ try {
   checks.push({ label: 'Close button in the header dismisses and reopens the assistant; no duplicate AI settings gear or message attachment thumbnail.' });
   assert.equal(await pane().locator('.ai-heading,.heading-actions,.attachment-image').count(), 0);
   assert.deepEqual(errors, []); assert.deepEqual(remoteRequests, []);
-  console.log(JSON.stringify({ passed: !knownIssues.length, checks, knownIssues, errors, remoteRequests }, null, 2));
-  if (knownIssues.length) { console.error(`[known-issue] ${knownIssues.length} known app issue result(s); everything else passed.`); process.exitCode = 2; }
+  console.log(JSON.stringify({ passed: true, checks, errors, remoteRequests }, null, 2));
 } finally {
   await mkdir(artifacts, { recursive: true });
-  await writeFile(resolve(artifacts, 'ai-pane-actions-check.json'), JSON.stringify({ checks, knownIssues, errors, remoteRequests }, null, 2));
+  await writeFile(resolve(artifacts, 'ai-pane-actions-check.json'), JSON.stringify({ checks, errors, remoteRequests }, null, 2));
   await browser?.close(); await server?.close();
   for (const socket of sockets) socket.destroy();
   await new Promise(done => model.close(done));
