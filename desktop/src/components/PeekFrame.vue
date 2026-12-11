@@ -51,8 +51,23 @@ function refit() {
   const [left, top] = inside(props.left, props.top)
   if (left !== props.left || top !== props.top) emit('move', left, top)
 }
-onMounted(() => { refit(); window.addEventListener('resize', refit) })
-onBeforeUnmount(() => window.removeEventListener('resize', refit))
+// 底边：内容还没到底时，最下面约一行高渐隐到底色，不露出被切成半截的一行字；已经到底（或本来就放得下）不渐隐。
+// 内容是用的人后放进来的（书页一页页画、段落副本），所以除了滚动，内容变高变矮时也要再看一次。
+const more = ref(false)
+function checkEnd() { const box = scroller.value; more.value = !!box && box.scrollTop + box.clientHeight < box.scrollHeight - 1 }
+let grown: ResizeObserver | undefined, added: MutationObserver | undefined
+onMounted(() => {
+  refit(); window.addEventListener('resize', refit)
+  const box = scroller.value
+  if (!box) return
+  grown = new ResizeObserver(checkEnd)
+  grown.observe(box)
+  added = new MutationObserver(() => { for (const child of box.children) grown!.observe(child); checkEnd() })
+  added.observe(box, { childList: true })
+  for (const child of box.children) grown.observe(child)
+  checkEnd()
+})
+onBeforeUnmount(() => { window.removeEventListener('resize', refit); grown?.disconnect(); added?.disconnect() })
 watch(() => props.hidden, hidden => { if (!hidden) refit() })
 defineExpose({ scroller, scale })
 </script>
@@ -68,7 +83,8 @@ defineExpose({ scroller, scale })
         <button type="button" class="peek-button" data-tip="关闭" aria-label="关闭" @click="emit('close')"><AppIcon name="close" :size="14" /></button>
       </template>
     </div>
-    <div ref="scroller" class="peek-scroll" :style="{ height: `${height}px` }" role="link" :aria-label="goLabel" @click="emit('go')" @scroll.passive="emit('scroll', ($event.target as HTMLElement).scrollTop)"></div>
+    <div ref="scroller" class="peek-scroll" :style="{ height: `${height}px` }" role="link" :aria-label="goLabel" @click="emit('go')" @scroll.passive="emit('scroll', ($event.target as HTMLElement).scrollTop); checkEnd()"></div>
+    <i class="peek-fade" :class="{ shown: more }" :style="em ? { height: `${Math.round(em * 1.7)}px` } : undefined" aria-hidden="true"></i>
   </div>
 </template>
 
@@ -92,6 +108,9 @@ defineExpose({ scroller, scale })
 /* 两个按钮挨着，中间不留标题栏那么宽的缝。 */
 .peek-follow { margin-right: -6px; }
 .peek-scroll { overflow-y: auto; overscroll-behavior: contain; cursor: pointer; scrollbar-width: thin; scrollbar-gutter: stable; }
+/* 底边渐隐：约一行高，渐到滚动区的底色（PDF 是书页的白纸 / 深色纸，Markdown 是小窗的底色，见 --peek-fade）；滚动条那一条不盖。 */
+.peek-fade { position: absolute; left: 0; right: 10px; bottom: 0; height: 24px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--peek-fade, var(--surface))); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.peek-fade.shown { opacity: 1; }
 /* 暖色的线条很淡：预览窗下沿切在一行字中间时，和底下书页露出的半行连成了「叠字」。描深一点。 */
 :root[data-style='warm'] .page-peek { border-color: var(--line-strong); }
 @keyframes peek-in { from { opacity: 0; transform: translateY(4px); } }
