@@ -48,11 +48,11 @@ export const CURRENT = 'c'
 export type Card = { id: string; title: string; way: string; phase: string; day: string; passed: number; total: number; now: string; go: string }
 export const BOARD: { book: string; cards: Card[] }[] = [
   { book: '线性代数讲义', cards: [
-    { id: 'a', title: '第5章 特征值', way: '深度理解', phase: '带读中', day: '今天', passed: 2, total: 8, now: '求特征向量', go: '接着学' },
+    { id: 'a', title: '第5章 特征值', way: '深度理解', phase: '带读中', day: '今天', passed: 2, total: 8, now: '求特征向量', go: '继续学习' },
     { id: 'b', title: '行列式', way: '复习', phase: '学完了', day: '3 天前', passed: 5, total: 5, now: '', go: '回顾' },
   ] },
   { book: 'Attention Is All You Need', cards: [
-    { id: 'c', title: '自注意力', way: '速通', phase: '摸底中', day: '昨天', passed: 0, total: 0, now: '', go: '接着学' },
+    { id: 'c', title: '自注意力', way: '速通', phase: '摸底中', day: '昨天', passed: 0, total: 0, now: '', go: '继续学习' },
   ] },
 ]
 

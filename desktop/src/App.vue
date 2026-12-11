@@ -561,7 +561,7 @@ function groupCount(id: string) { return documents.value.filter(doc => members.v
 function moveToGroup(ids: string[], group: string) { void assignGroup(ids, group).then(() => { const name = groups.value.find(item => item.id === group)?.name; notify(name ? `已把 ${ids.length} 份文档放进「${name}」。` : `已把 ${ids.length} 份文档移出分组。`) }).catch(error => notify(reason(error))) }
 function groupMenuItems(ids: string[]) {
   const single = ids.length === 1 ? members.value[ids[0]] : undefined, items: any[] = []
-  groups.value.forEach((group, index) => items.push({ label: `放进「${group.name}」`, icon: 'folder', hint: single === group.id ? '当前' : undefined, disabled: single === group.id, separator: index === 0, action: () => moveToGroup(ids, group.id) }))
+  groups.value.forEach((group, index) => items.push({ label: `放入「${group.name}」`, icon: 'folder', hint: single === group.id ? '当前' : undefined, disabled: single === group.id, separator: index === 0, action: () => moveToGroup(ids, group.id) }))
   items.push({ label: '新建分组…', icon: 'plus', separator: !groups.value.length, action: () => editGroup('new', '', ids) })
   if (ids.some(id => members.value[id])) items.push({ label: '移出分组', icon: 'close', action: () => moveToGroup(ids, '') })
   return items
@@ -963,7 +963,7 @@ function middleClick(event: MouseEvent) {
   // Shift + 中键：直接用图解讲。没用过的话，普通中键解释时提一句（一共两次）。
   const visual = event.shiftKey
   if (visual) hintLearned('visual-explain')
-  else if (!preferences.value.assistant.explainVisual) setTimeout(() => offerHint('visual-explain', ['Shift', '中键'], '直接用图解释'), 1200)
+  else if (!preferences.value.assistant.explainVisual) setTimeout(() => offerHint('visual-explain', ['Shift', '中键'], '用图解释'), 1200)
   // 翻译卡片正开着：解释卡片出现在同一个位置，内容从译文换成解释。
   const shown = hoverTranslation.value
   if (shown) { runExplain(target, shown.x, shown.y, shown.item.result || undefined, visual); closeHoverTranslation() }
@@ -1232,7 +1232,7 @@ function groupClick(id: string, event: MouseEvent) {
   if (event.ctrlKey || event.metaKey) { const next = new Set(pickedGroups.value); if (next.has(id)) next.delete(id); else next.add(id); pickedGroups.value = next; sidebarEl.value?.focus({ preventScroll: true }); return }
   clearSidePicks()
   chooseGroup(id)
-  offerSpaced('group-rename', ['F2'], '给分组改名，双击也可以')
+  offerSpaced('group-rename', ['F2'], '重命名分组（也可双击）')
 }
 function removeGroups(ids: string[]) {
   pickedGroups.value = new Set()
@@ -1823,7 +1823,7 @@ function selectedContext(value: typeof selection.value) {
   if (active.value && (value?.image || value?.imagePending)) {
     if (shiftCapture) hintLearned('shift-capture')
     else if (!rightCaptureDocs.value.has(sourceId(active.value.id))) offerHint('right-capture', ['右键菜单'], '可开启「右键拖动截图」')
-    else offerHint('shift-capture', ['Shift'], '按住再框选，可保留上一张截图')
+    else offerHint('shift-capture', ['Shift'], '按住后框选，保留上一张截图')
   }
   if (shiftCapture && active.value && previous && (value?.image || value?.imagePending) && toRaw(previous) !== toRaw(value)) {
     const key = sourceId(active.value.id)
@@ -2527,7 +2527,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <button v-else :class="{ selected: groupFilter === group.id, picked: pickedGroups.has(group.id) }" :data-group-id="group.id" @click="groupClick(group.id, $event)" @dblclick="editGroup(group.id, group.name)" @keydown.f2.prevent="editGroup(group.id, group.name)"><AppIcon name="folder" :size="16" />{{ group.name }}<span>{{ groupCount(group.id) }}</span></button>
         </template>
         <form v-if="groupEditing === 'new'" class="group-edit" @submit.prevent="commitGroup(true)"><input v-model="groupName" maxlength="40" placeholder="分组名称" aria-label="新分组的名称" @vue:mounted="({ el }: any) => el.focus()" @blur="blurGroup" @keydown.esc.stop="cancelGroup" /></form>
-        <p v-else-if="!groups.length" class="tag-empty" data-tip="点 + 新建，右键文档放进分组">还没有分组</p>
+        <p v-else-if="!groups.length" class="tag-empty" data-tip="单击 + 新建分组，右键文档放入分组">还没有分组</p>
       </nav>
       <div class="tag-heading"><p class="sidebar-label">书签<span v-if="bookmarkTotal" class="mark-total">{{ bookmarkTotal }}</span></p><AppIcon name="bookmark" :size="14" /></div>
       <nav ref="markNav" class="mark-nav" aria-label="全部书签">
@@ -2571,7 +2571,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <div class="library-heading"><h1>{{ currentTitle }}<span class="heading-count">{{ category === 'learn' ? Object.keys(sessions).length : visibleDocuments.length }}</span></h1></div>
           <div class="library-tools">
             <div class="library-search"><AppIcon name="search" :size="17" /><input ref="search" v-model="query" @input="searchDocuments" placeholder="搜索标题、标签或打开过的正文" aria-label="搜索文档" /><button v-if="query" @click="query = ''; refresh()" data-tip="清除搜索" aria-label="清除搜索"><AppIcon name="close" :size="14" /></button><kbd v-else-if="preferences.shortcuts.search">{{ shortcut('search') }}</kbd></div>
-            <button v-if="libraryOrder.length && canArrange" class="icon-button arrange-reset" @click="resetLibraryOrder" data-tip="恢复按最近阅读排列" aria-label="恢复按最近阅读排列"><AppIcon name="clock" :size="16" /></button><button class="library-sort" data-tip="排序方式（再选一次切换升降序）" aria-label="排序方式" aria-haspopup="menu" @click="openSortMenu($event)"><AppIcon name="list" :size="15" /><span>{{ SORTS.find(item => item.key === librarySort.key)?.label }}</span><AppIcon name="down" :size="12" /></button><button v-if="librarySort.key !== 'default'" class="icon-button sort-direction" :data-tip="librarySort.descending ? '降序（点一下改为升序）' : '升序（点一下改为降序）'" :aria-label="librarySort.descending ? '降序' : '升序'" @click="chooseSort(librarySort.key)"><span aria-hidden="true">{{ librarySort.descending ? '↓' : '↑' }}</span></button><div v-liquid-selection class="view-switch"><button :class="{ selected: display === 'grid' }" @click="setDisplay('grid')" data-tip="卡片视图" aria-label="卡片视图"><AppIcon name="grid" :size="16" /></button><button :class="{ selected: display === 'list' }" @click="setDisplay('list')" data-tip="列表视图" aria-label="列表视图"><AppIcon name="list" :size="17" /></button></div>
+            <button v-if="libraryOrder.length && canArrange" class="icon-button arrange-reset" @click="resetLibraryOrder" data-tip="恢复按最近阅读排列" aria-label="恢复按最近阅读排列"><AppIcon name="clock" :size="16" /></button><button class="library-sort" data-tip="排序方式（再选一次切换升降序）" aria-label="排序方式" aria-haspopup="menu" @click="openSortMenu($event)"><AppIcon name="list" :size="15" /><span>{{ SORTS.find(item => item.key === librarySort.key)?.label }}</span><AppIcon name="down" :size="12" /></button><button v-if="librarySort.key !== 'default'" class="icon-button sort-direction" :data-tip="librarySort.descending ? '降序（单击改为升序）' : '升序（单击改为降序）'" :aria-label="librarySort.descending ? '降序' : '升序'" @click="chooseSort(librarySort.key)"><span aria-hidden="true">{{ librarySort.descending ? '↓' : '↑' }}</span></button><div v-liquid-selection class="view-switch"><button :class="{ selected: display === 'grid' }" @click="setDisplay('grid')" data-tip="卡片视图" aria-label="卡片视图"><AppIcon name="grid" :size="16" /></button><button :class="{ selected: display === 'list' }" @click="setDisplay('list')" data-tip="列表视图" aria-label="列表视图"><AppIcon name="list" :size="17" /></button></div>
           </div>
         </header>
         <div class="library-summary"><div><AppIcon name="book" :size="15" /><strong>{{ documents.length }}</strong><span>份文档</span></div><span class="summary-divider"></span><div><AppIcon name="star" :size="15" /><strong>{{ starredCount }}</strong><span>份收藏</span></div><span class="summary-divider"></span><div><AppIcon name="file" :size="15" /><strong>{{ totalPages }}</strong><span>页 · 打开过的 PDF</span></div><span v-if="!isDesktop" class="summary-note">浏览器预览</span></div>
@@ -2594,7 +2594,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <div v-if="picked.size" class="batch-bar" role="toolbar" aria-label="批量操作">
             <span class="batch-count">已选 <b>{{ picked.size }}</b> 份</span>
             <span class="batch-divider" aria-hidden="true"></span>
-            <button @click="openPicked" data-tip="第一份打开，其余放进标签页"><AppIcon name="book" :size="15" />打开</button>
+            <button @click="openPicked" data-tip="打开第一份，其余放入标签页"><AppIcon name="book" :size="15" />打开</button>
             <button @click="starPicked"><AppIcon name="star" :size="15" />{{ pickedDocs.some(doc => !doc.starred) ? '收藏' : '取消收藏' }}</button>
             <form v-if="batchTag !== null" class="batch-tag" @submit.prevent="tagPicked"><input v-model="batchTag" placeholder="标签名" maxlength="40" aria-label="批量添加的标签" @vue:mounted="({ el }: any) => el.focus()" @blur="blurBatchTag" /></form>
             <button v-else @click="batchTag = ''"><AppIcon name="tag" :size="15" />加标签</button>

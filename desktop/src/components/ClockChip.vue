@@ -99,7 +99,7 @@ watch(tab, () => void nextTick(locate))
 
 <template>
   <button ref="chip" type="button" class="icon-button clock-chip" :class="{ active: open, running, paused: clock.paused, ringing: clock.ringing }" :aria-expanded="open" aria-label="计时与闹钟" :data-tip="open ? undefined : chipTip" @click="toggle">
-    <template v-if="clock.ringing"><AppIcon name="bell" :size="15" class="cc-bell" /><span>到点了</span></template>
+    <template v-if="clock.ringing"><AppIcon name="bell" :size="15" class="cc-bell" /><span>时间到</span></template>
     <template v-else>
       <!-- 计时中：时段图标换成一只圆环（剩下多少），旁边仍是现在几点；确切的剩余时间点开卡片看。 -->
       <svg v-if="running" class="cc-ring" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="6" pathLength="1" :stroke-dasharray="`${share} 1`" /></svg>
@@ -110,7 +110,7 @@ watch(tab, () => void nextTick(locate))
   <Teleport to="body">
     <!-- 顶栏收起时：左下角一只圆环，直接画在背板上，没有底。 -->
     <Transition name="clock-corner">
-      <button v-if="cornerShown" ref="corner" type="button" class="clock-corner" :class="{ paused: clock.paused, ringing: clock.ringing }" aria-label="计时与闹钟" :aria-expanded="open" :data-tip="open ? undefined : clock.ringing ? '到点了' : `${nowLabel} · ${timerTip}`" data-tip-fast @click="toggle">
+      <button v-if="cornerShown" ref="corner" type="button" class="clock-corner" :class="{ paused: clock.paused, ringing: clock.ringing }" aria-label="计时与闹钟" :aria-expanded="open" :data-tip="open ? undefined : clock.ringing ? '时间到' : `${nowLabel} · ${timerTip}`" data-tip-fast @click="toggle">
         <AppIcon v-if="clock.ringing" name="bell" :size="18" class="cc-bell" />
         <svg v-else width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="10" /><circle cx="13" cy="13" r="10" pathLength="1" :stroke-dasharray="`${share} 1`" /><circle class="cc-head" :cx="13 + 10 * head.cos" :cy="13 + 10 * head.sin" r="1.7" /></svg>
       </button>

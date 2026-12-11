@@ -397,7 +397,7 @@ const visual: Play = async (stage, scene, say) => {
     scene.lambda = value
     stage.place({ x: track.x + (value - .5) / 2.5 * track.width, y: track.y + track.height / 2 })
   }
-  say({ text: '直接用图解释', keys: ['Shift', '中键'], mouse: true })
+  say({ text: '用图解释', keys: ['Shift', '中键'], mouse: true })
   stage.place(ENTRY)
   await select(stage, scene, 1.9, 850)
   await stage.wait(300)
@@ -473,7 +473,7 @@ const assistant: Play = async (stage, scene, say) => {
   scene.draft = '/'; scene.commands = true
   await stage.wait(900)
 
-  say({ text: '/btw 顺便问一句，不写进对话记录', top: true })
+  say({ text: '/btw 顺便问一句，不写入对话记录', top: true })
   await click(stage, '.tw-cmd-btw')
   scene.commands = false
   await stage.type(`/btw ${TEXT.btwAsk}`, value => { scene.draft = value }, 40)
@@ -974,7 +974,7 @@ const summary: Play = async (stage, scene, say) => {
   await stage.tween(2800, k => { scene.sumWords = Math.round(k * sumLength) }, true)
   await stage.wait(800)
 
-  say({ text: '在草稿上划选一段，直接写怎么改；助手只改这一处', mouse: 'left' })
+  say({ text: '在草稿上划选一段，写下修改要求；助手只改这一处', mouse: 'left' })
   await stage.move('.tw-sum-a', { ms: 700 })
   stage.press()
   await stage.move('.tw-sum-b', { ms: 900, step: k => { scene.sumSel = Math.round(k * SUM.blocks[3]![1].length) } })

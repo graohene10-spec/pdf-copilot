@@ -189,7 +189,7 @@ watch(() => props.card.item.status, (status, previous) => { if (previous === 'ru
           <AppIcon class="ec-spark" name="sparkle" :size="13" />
           <ExplainTitle ref="title" :item="card.item" :limit="48" @ask="askExplain(card.item, $event)" />
           <button v-if="card.pinned && card.anchor" type="button" class="ec-tool" :aria-label="card.follow === 'page' ? '固定在屏幕' : '跟随书页'" :data-tip="card.follow === 'page' ? '固定在屏幕' : '跟随书页'" @click="toggleFollow"><AppIcon :name="card.follow === 'page' ? 'doc' : 'fullscreen'" :size="13" /></button>
-          <button type="button" class="ec-tool ec-pin" :class="{ on: card.pinned }" :aria-pressed="card.pinned" :aria-label="card.pinned ? '取消钉住' : '钉住'" :data-tip="card.pinned ? '取消钉住，点别处会关闭' : '钉住，点别处不关闭'" @click="togglePin"><AppIcon name="pin" :size="13" /></button>
+          <button type="button" class="ec-tool ec-pin" :class="{ on: card.pinned }" :aria-pressed="card.pinned" :aria-label="card.pinned ? '取消钉住' : '钉住'" :data-tip="card.pinned ? '取消钉住（单击别处即关闭）' : '钉住（单击别处不关闭）'" @click="togglePin"><AppIcon name="pin" :size="13" /></button>
         </div>
         <!-- 标题下面一道细线；解释还在写的时候有一点光顺着它滑过去。 -->
         <i class="ec-rule" :class="{ running: card.item.status === 'running' }" aria-hidden="true"></i>

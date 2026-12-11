@@ -298,7 +298,7 @@ try {
   await main().getByRole('button', { name: '对话记录', exact: true }).click(); await main().locator('.history-menu').waitFor()
   await page.keyboard.press('Escape'); await sleep(300)
   check('Esc 第 1 级：对话记录弹层开着，Esc 先关弹层，回答接着写', await main().locator('.history-menu').count() === 0 && await busy() && live.size === 1)
-  check('正在回答时「重试」是灰的，提示「正在回答，答完才能重试」', await answers().first().locator('.answer-meta button').nth(1).evaluate(button => button.disabled && button.dataset.tip === '正在回答，答完才能重试'))
+  check('正在回答时「重试」是灰的，提示「正在回答，完成后才能重试」', await answers().first().locator('.answer-meta button').nth(1).evaluate(button => button.disabled && button.dataset.tip === '正在回答，完成后才能重试'))
   // 第 2 级：停回答（焦点在输入框里）
   const abortedBefore = aborted
   await prompt().click(); await page.keyboard.press('Escape')

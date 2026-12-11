@@ -19,7 +19,7 @@ const emit = defineEmits<{ start: []; cancel: []; 'update:extra': [value: string
 const options = props.options
 // 说的是助手的输入框：显示在输入框正上方（这一栏的空白处），不压在书页底部的正文和页码上。
 const card = ref<HTMLElement>()
-onMounted(() => { if (!props.editing) offerSpaced('summary-setup', ['都可以不填'], '别的要求写进输入框，按发送开始', () => card.value?.closest('.ai-pane')?.querySelector('.ai-composer')) })
+onMounted(() => { if (!props.editing) offerSpaced('summary-setup', ['都可以不填'], '其他要求写入输入框，按发送开始', () => card.value?.closest('.ai-pane')?.querySelector('.ai-composer')) })
 const open = reactive(new Set<string>(props.editing ? [] : ['scope']))
 function toggleRow(key: string) { if (open.has(key)) open.delete(key); else open.add(key) }
 // 指着哪个选项：这一行下面立刻显示它是什么意思，方便一个个比着看。
