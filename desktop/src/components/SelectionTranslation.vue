@@ -21,9 +21,8 @@ function settle() {
 }
 // 中键是「解释」：不当作点了外面，卡片留着换内容。
 function outside(event: Event) { if ((event as PointerEvent).button === 1) return; if (!box.value?.contains(event.target as Node)) emit('close') }
-function key(event: KeyboardEvent) { if (event.key === 'Escape') emit('close') }
-onMounted(() => { settle(); document.addEventListener('pointerdown', outside, true); document.addEventListener('wheel', outside, { capture: true, passive: true }); document.addEventListener('keydown', key) })
-onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('wheel', outside, true); document.removeEventListener('keydown', key) })
+onMounted(() => { settle(); document.addEventListener('pointerdown', outside, true); document.addEventListener('wheel', outside, { capture: true, passive: true }) })
+onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('wheel', outside, true) })
 watch(() => [props.item.result, props.item.status, props.x, props.y], () => { void nextTick(settle) })
 </script>
 
