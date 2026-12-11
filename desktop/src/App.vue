@@ -2208,10 +2208,10 @@ function escapeAnswer(event: KeyboardEvent) {
   // 停下之后一直按着 Esc：自动重复的那几下不去退出放映、全屏，松开再按才算第二下。
   if (event.repeat && escapeStopped) { event.preventDefault(); return true }
   escapeStopped = false
+  // 快速解释卡片、划词翻译的小窗更临时：这一下留给它们自己收起（它们在后面接 Esc），回答接着写；没在回答时也不去退出放映、全屏。
+  if (hoverTranslation.value || explainCards.some(card => !card.pinned)) return true
   const stop = answerStopper(event.target)
   if (!stop) return false
-  // 快速解释卡片、划词翻译的小窗更临时：这一下留给它们自己收起（它们在后面接 Esc），回答接着写。
-  if (hoverTranslation.value || explainCards.some(card => !card.pinned)) return true
   event.preventDefault(); stop(); escapeStopped = true
   return true
 }
@@ -2229,6 +2229,8 @@ function keydown(event: KeyboardEvent) {
     else if (!active.value && batchTag.value !== null) { batchTag.value = null; event.preventDefault() }
     else if (!active.value && picked.value.size) { clearPicked(); event.preventDefault() }
     else if (reader.value?.cancelCapture?.()) event.preventDefault()
+    // 没钉住的悬停预览和快速解释卡片一样算临时的：先收起它，回答接着写。
+    else if (reader.value?.dismissPeek?.()) event.preventDefault()
     // 助手窗口看得见、正在生成回答：这一下只停回答（和点「停止」一样，写好的部分留着），不再去退出放映、全屏。
     else if (escapeAnswer(event)) return
     else if (presenting.value) { event.preventDefault(); void reader.value?.stopPresenting?.() }

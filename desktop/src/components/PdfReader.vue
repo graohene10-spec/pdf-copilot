@@ -707,6 +707,8 @@ function linkOut(event: PointerEvent) {
 }
 function hidePeekSoon() { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!inPeek) dropHoverPeek() }, 220) }
 function dropHoverPeek() { if (peeks.value.some(item => !item.pinned)) peeks.value = peeks.value.filter(item => item.pinned) }
+// Esc：先收起没钉住的悬停预览（钉住的不动），收了返回 true。hoverLink 留着：鼠标还停在原链接上时不会马上又弹出来。
+function dismissPeek() { if (!peeks.value.some(item => !item.pinned)) return false; clearTimeout(hoverTimer); clearTimeout(hideTimer); inPeek = false; dropHoverPeek(); return true }
 async function openPeek(link: HTMLElement) {
   const target = (link as any).refTarget as RefDefinition | undefined
   const spot: Spot | null = target || await spotOf((link as any).pdfDest).catch(() => null)
@@ -806,8 +808,11 @@ async function toggleOutline() {
 }
 function outlineKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.isComposing) return
+  // 页面上有没钉住的快速解释卡片、划词翻译的小窗：它们更临时，这一下不拦，照焦点在书页时的规矩先关它们。
+  if (document.querySelector('.selection-translation:not(.pinned)')) return
   event.preventDefault(); event.stopPropagation()
-  void toggleOutline()
+  // 按住 Esc：收起以后（栏的离场动画里焦点还在它上面）自动重复的那几下不再把它又打开。
+  if (!event.repeat) void toggleOutline()
 }
 /** 把目录里的一项滚到面板正中（一下到位）。面板弹出时带着缩放，量出来的距离按比例还原成滚动像素。 */
 function centerInPanel(panel: HTMLElement, item: HTMLElement) {
@@ -1399,7 +1404,7 @@ async function resume() {
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats() })
+defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, dismissPeek, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats() })
 </script>
 
 <template>
