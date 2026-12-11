@@ -83,6 +83,9 @@ const presenting = ref(false)
 const pageStack = shallowRef<HTMLElement>()
 watch([isConstructivist, presenting, pageStack], ([on, present, stack], _, onCleanup) => { if (on && !present && stack) onCleanup(attachLeaves(stack)) }, { flush: 'post' })
 let beforePresent: { fit: boolean; scale: number } | undefined
+// 进放映时停在哪：一页没翻就退出，回到这个确切位置（页内的比例、横向滚动），当前章节（刚点的那一条）也照旧亮着。
+// moved：进放映排好版以后页码变过（翻过页、跳过页，翻过去又翻回来也算），退出时照旧回到所在页的页顶。
+let presentReturn: { page: number; fraction: number; left: number; pinned?: number; armed: boolean; moved: boolean } | undefined
 let presentHeight = 0, presentAim = 0
 // 放映中先不让浏览器整页吸附（见 holdPresentSnap）。
 const snapHeld = ref(false)
@@ -1242,6 +1245,10 @@ async function startPresenting() {
   clearTimeout(hoverTimer); clearTimeout(hideTimer); hoverLink = null; inPeek = false; dropHoverPeek()
   const number = viewer.currentPage, stack: HTMLElement = viewer.stack
   beforePresent = { fit: fitMode, scale: viewer.displayScale }
+  const view = container.value, index = number - 1
+  presentReturn = view && viewer.offsets?.[index] !== undefined
+    ? { page: number, fraction: (view.scrollTop - stack.offsetTop - viewer.offsets[index]) / Math.max(1, viewer.heights[index]), left: view.scrollLeft, pinned: pinned.value?.index, armed: false, moved: false }
+    : undefined
   // 换排版的这一下先把页面藏起来，按新大小排好、画好再淡入，不让它从旧位置飞过去。
   stack.classList.add('relayout')
   presenting.value = true
@@ -1258,6 +1265,7 @@ async function startPresenting() {
     lastAvailableWidth = readingWidth()
     await renderZoom(viewer.getFitScale(lastAvailableWidth))
     if (presenting.value && active) await viewer.goToPage(number)
+    if (presentReturn) presentReturn.armed = true
     // 窗口大小没再变时也要放开吸附：排一次版（refreshLayout），一屏高度对上了就放开。
     scheduleLayout()
   } finally { requestAnimationFrame(() => stack.classList.remove('relayout')) }
@@ -1265,8 +1273,8 @@ async function startPresenting() {
 async function stopPresenting() {
   if (!presenting.value) return
   presentListeners(false)
-  const before = beforePresent, stack: HTMLElement | undefined = viewer?.stack
-  beforePresent = undefined; presentAim = 0
+  const before = beforePresent, stack: HTMLElement | undefined = viewer?.stack, back = presentReturn
+  beforePresent = undefined; presentAim = 0; presentReturn = undefined
   presenting.value = false
   snapHeld.value = false
   emit('present', false)
@@ -1282,8 +1290,17 @@ async function stopPresenting() {
     lastAvailableWidth = readingWidth()
     await renderZoom(fitMode || !before ? viewer.getFitScale(lastAvailableWidth) : clampPdfScale(before.scale))
     if (active && !presenting.value) await viewer.goToPage(number)
+    // 一页没翻：回到进放映之前的确切位置；刚点过的目录条目照旧亮着（和点目录时一样，记下这个落点，读者滚开才放开）。
+    const view = container.value, index = number - 1
+    if (back && !back.moved && back.page === number && active && !presenting.value && view && viewer.offsets?.[index] !== undefined) {
+      view.scrollTop = stack.offsetTop + viewer.offsets[index] + back.fraction * viewer.heights[index]
+      view.scrollLeft = back.left
+      viewer.explicitPosition = { page: number, top: view.scrollTop }
+      if (back.pinned !== undefined && shownOutline.value[back.pinned]) pinned.value = { index: back.pinned, mark: viewer.explicitPosition }
+    }
   } finally { requestAnimationFrame(() => stack.classList.remove('relayout')) }
 }
+watch(page, value => { if (presentReturn?.armed && value !== presentReturn.page) presentReturn.moved = true })
 /** F5：开始或退出放映（由 App 发给当前那个阅读器）。 */
 function togglePresenting() { return presenting.value ? stopPresenting() : startPresenting() }
 // 放映时目录的位置换成页面缩略图栏（PresentRail），目录面板卸下：退出放映、面板重新挂上时回到原来滚到的地方；放映中才打开的，照打开目录的规矩定位到当前章节。
