@@ -7,6 +7,8 @@
    改为：组的裁剪边界放宽到配件够得着的地方；节号和五种配件轮换按渲染时写在标题上的节序号取（MarkdownReader 的 data-sec）。 */
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper.heavy > div { overflow-clip-margin: 800px; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec]::before { content: attr(data-sec); }
+/* 两个二级标题挨得太近、两个大号节号会叠在一起：后一个不画（MarkdownReader 量了以后挂 data-sec-crowded）。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-crowded]::before { visibility: hidden; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='0']::after { background-image: url(../assets/typo/md-sec-0-l-light.svg), url(../assets/typo/md-sec-0-r-light.svg); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='1']::after { background-image: url(../assets/typo/md-sec-1-l-light.svg), url(../assets/typo/md-sec-1-r-light.svg); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .markdown-paper h2[data-sec-art='2']::after { background-image: url(../assets/typo/md-sec-2-l-light.svg), url(../assets/typo/md-sec-2-r-light.svg); }
