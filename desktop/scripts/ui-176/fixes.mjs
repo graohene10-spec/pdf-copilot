@@ -125,6 +125,19 @@ const RUN = {
     // 窗口矮时设置卡片占满这一栏，提示会压住卡片最下面一截（只记下，不算错）：要紧的是不压书页
     check(`${tag(c)} 总结设置的「都可以不填」提示在助手输入框正上方，不压在书页上`, !overReader && m.hint.bottom <= m.composer.top && m.hint.left >= m.pane.left - 40, { ...m, 压住设置卡片: m.hint.top < m.card.bottom })
   },
+  async polish(page, c) {
+    // 拍图后修的：文档库搜索框占位文字放不下时以「…」结尾；构成主义的底部手势提醒、学习进度刻度是直角
+    await seedOwnerLibrary(page); await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'list' }); await sleep(800)
+    const search = await page.locator('.library-search input').evaluate(el => ({ overflow: getComputedStyle(el).textOverflow, placeholderWider: (() => { const t = document.createElement('span'); t.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(el).font}`; t.textContent = el.placeholder; document.body.append(t); const w = t.offsetWidth; t.remove(); return w > el.clientWidth })() }))
+    const box = await page.locator('.library-search').boundingBox(); await page.screenshot({ path: join(out, `search-${tag(c)}.png`), clip: { x: box.x - 10, y: box.y - 10, width: box.width + 20, height: box.height + 20 } })
+    await page.evaluate(async () => { const h = await import('/src/ui/hints.ts'); h.dismissHint(); localStorage.removeItem('kaizhi.hints.tries.v1'); h.offerSpaced('ui-check', ['F2'], '重命名分组（也可双击）') }); await page.locator('.gesture-hint').waitFor(); await sleep(600)
+    const hint = await page.locator('.gesture-hint').evaluate(el => ({ radius: getComputedStyle(el).borderTopLeftRadius, kbd: getComputedStyle(el.querySelector('kbd')).borderTopLeftRadius }))
+    const hb = await page.locator('.gesture-hint').boundingBox(); await page.screenshot({ path: join(out, `hint-${tag(c)}.png`), clip: { x: hb.x - 20, y: hb.y - 20, width: hb.width + 40, height: hb.height + 40 } })
+    await page.locator('.app-sidebar button', { hasText: '学习进度' }).first().click(); await page.locator('.board-steps i').first().waitFor(); await sleep(500)
+    const steps = await page.locator('.board-steps i').first().evaluate(el => getComputedStyle(el).borderTopLeftRadius)
+    const cx = c.style === 'constructivist'
+    check(`${tag(c)} 文档库搜索框：占位文字放不下时以省略号结尾${cx ? '；手势提醒和按键框、学习进度刻度是直角' : ''}`, search.overflow === 'ellipsis' && (!cx || (parseFloat(hint.radius) === 0 && parseFloat(hint.kbd) === 0 && parseFloat(steps) === 0)), { search, hint, steps })
+  },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
     await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })

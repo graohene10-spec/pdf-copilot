@@ -558,6 +558,8 @@
   & .gesture-hint { border-radius: 0; border: 1.5px solid var(--cx-rule); background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
     box-shadow: inset 3px 0 0 var(--cx-red), 3px 3px 0 rgb(22 20 18 / .12); }
   & .gesture-hint kbd { border-radius: 0; font-family: var(--cx-display); }
+  /* 学习进度卡片上的刻度：直角，同文档卡片上的学习进度。 */
+  & .board-steps i { border-radius: 0; }
 
   /* ---- G10 阅读助手的空对话：头像上方一道半圆弧，弧的一端一个朱红点 ---- */
   & .ai-welcome { position: relative; }
