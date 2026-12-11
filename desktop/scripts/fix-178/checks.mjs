@@ -63,6 +63,31 @@ const RUN = {
     await page.screenshot({ path: join(out, `midclose-${tag(c)}.png`), clip: { x: 0, y: 0, width: c.width, height: 60 } })
     check(`${tag(c)} 中键点标签：按下时拦掉浏览器的默认行为（不进自动滚动），松开就关掉标签`, after === before - 1 && prevented.length === 1 && prevented[0] === true, { before, after, prevented })
   },
+  async topbar(page, c) {
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'list' }); await configureAi(page, model.origin, 'deepseek-v3.2-exp-thinking-long-context-preview-2026-12')
+    await openDoc(page, '群与同态.pdf', { outline: false, assistant: true })
+    const measure = () => page.evaluate(() => {
+      const header = document.querySelector('.ai-pane:not(.embedded) .ai-header'), r = el => { const b = el.getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width) } }
+      const h = r(header), title = r(header.querySelector('.conversation-title')), summary = header.querySelector('.task-summary'), buttons = [...header.querySelectorAll('.header-button')].map(b => ({ name: b.getAttribute('aria-label'), ...r(b) }))
+      const parts = [...header.children].filter(e => e.getBoundingClientRect().width > 0).map(r).sort((a, b) => a.left - b.left)
+      const overlap = parts.some((p, i) => i && p.left < parts[i - 1].right - 1)
+      return { header: h, title, summary: summary && { ...r(summary), text: summary.textContent.trim(), clipped: summary.scrollWidth > summary.clientWidth + 1 }, buttons, inside: buttons.every(b => b.left >= h.left - 1 && b.right <= h.right + 1 && b.width >= 30), overlap, pane: Math.round(header.closest('.ai-pane').getBoundingClientRect().width) }
+    })
+    const set = (running, queued) => page.evaluate(async ([running, queued]) => { const w = await import('/src/ai/workspace.ts'); w.taskSummary.running = running; w.taskSummary.queued = queued }, [running, queued])
+    const results = []
+    for (const width of ['默认', 300]) {
+      if (width === 300) { const hd = page.locator('.panel-resizer').first(), hb = await hd.boundingBox(); await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2); await page.mouse.down(); await page.mouse.move(hb.x + 600, hb.y + hb.height / 2, { steps: 10 }); await page.mouse.up(); await sleep(900) }
+      for (const [running, queued] of [[1, 0], [2, 1], [12, 30]]) {
+        await set(running, queued); await page.mouse.move(5, 5); await sleep(400)
+        const m = await measure(); results.push({ width, running, queued, ...m })
+        const hb = m.header; await page.screenshot({ path: join(out, `topbar-${tag(c)}-${width}-${running}-${queued}.png`), clip: { x: hb.left - 10, y: 50, width: hb.width + 20, height: 70 } })
+      }
+    }
+    await set(0, 0)
+    const bad = results.filter(r => !r.inside || r.overlap || r.title.width < 60)
+    check(`${tag(c)} 助手顶栏（默认宽 / 最窄 300）：有提问在跑、排队时，按钮都在栏内、不重叠，标题至少留 60px`, !bad.length, results.map(r => ({ 宽: r.pane, 任务: `${r.running}/${r.queued}`, 标题: r.title.width, 任务块: r.summary && `${r.summary.text}${r.summary.clipped ? '（省略）' : ''}`, 按钮在栏内: r.inside, 重叠: r.overlap, ...(r.inside ? {} : { 栏: [r.header.left, r.header.right], 按钮: r.buttons.map(x => `${x.name}:${x.left}-${x.right}`) }) })))
+  },
 }
 
 try {
