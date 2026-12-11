@@ -554,6 +554,10 @@
   & .toast-message::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; pointer-events: none;
     background: linear-gradient(var(--cx-red), var(--cx-red)) 0 0 / 6px 12px no-repeat, var(--cx-block); }
   & .toast-message::after { height: 2px; border-radius: 0; left: 6px; right: 0; bottom: 0; background: var(--cx-red); }
+  /* 底部的手势提醒同浮动提示：直角墨线框、左边一道朱红短杠，按键框也是直角。 */
+  & .gesture-hint { border-radius: 0; border: 1.5px solid var(--cx-rule); background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: inset 3px 0 0 var(--cx-red), 3px 3px 0 rgb(22 20 18 / .12); }
+  & .gesture-hint kbd { border-radius: 0; font-family: var(--cx-display); }
 
   /* ---- G10 阅读助手的空对话：头像上方一道半圆弧，弧的一端一个朱红点 ---- */
   & .ai-welcome { position: relative; }
