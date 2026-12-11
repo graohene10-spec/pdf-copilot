@@ -215,6 +215,8 @@ function toggleOutline() {
 }
 function outlineKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.isComposing) return
+  // 同 PDF 的目录面板：页面上有没钉住的快速解释卡片、划词翻译的小窗，它们更临时，这一下不拦，先关它们。
+  if (document.querySelector('.selection-translation:not(.pinned)')) return
   event.preventDefault(); event.stopPropagation()
   toggleOutline()
 }

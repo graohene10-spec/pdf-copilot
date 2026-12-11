@@ -13,6 +13,9 @@ import './styles/constructivist-app.css';
 import { installLiquidGlass } from './ui/liquid-glass';
 import { installTooltips } from './ui/tooltip';
 import { installRefraction } from './ui/refraction';
+import { installEscapeRepeatGuard } from './ui/escape';
+// 按住 Esc 只算一下：在挂载应用之前装上，排在所有组件的 keydown 监听前面。
+installEscapeRepeatGuard(window);
 const app = createApp(App);
 app.mount('#app');
 const disposeGlass = installLiquidGlass(document.getElementById('app')!);
