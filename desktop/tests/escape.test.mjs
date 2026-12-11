@@ -122,3 +122,24 @@ test('书页里的卡片：点它时焦点落到外面的滚动层（卡片的�
   owner.touch(pageScroll)                            // 直接点在滚动层的空白处：明明白白点了书页，归书页
   assert.equal(owner.owner(pageScroll), pageScroll)
 })
+
+test('点了卡片里的关闭、卡片没了：不在了的东西不占着 Esc，照焦点所在的元素算', () => {
+  const removed = new Set()
+  const owner = createEscapeOwner(node => !node || node === BODY, undefined, node => removed.has(node))
+  const closing = el('selection-translation explain-card', app)
+  owner.touch(prompt, true); owner.touch(escapeRoot(el('ex-action', closing)))
+  assert.equal(looseCard(owner.owner(prompt)), closing)   // 卡片还在：Esc 归它
+  removed.add(closing)                                    // 卡片关掉了，焦点一直留在输入框里
+  assert.equal(owner.owner(prompt), prompt)
+  assert.equal(owner.owner(BODY), null)                   // 焦点在 body：不算任何一块，不会白吞一下 Esc
+})
+
+test('点预览跳走、预览没了：下一下 Esc 归书页，不再去找那张预览', () => {
+  const removed = new Set()
+  const owner = createEscapeOwner(node => !node || node === BODY, (outer, inner) => { for (let n = inner.parent; n; n = n.parent) if (n === outer) return true; return false }, node => removed.has(node))
+  const hover = el('page-peek', pageScroll)
+  owner.touch(escapeRoot(el('peek-scroll', hover))); owner.touch(pageScroll, true)
+  removed.add(hover)
+  assert.equal(owner.owner(pageScroll), pageScroll)
+  assert.equal(looseCard(owner.owner(pageScroll)), null)
+})

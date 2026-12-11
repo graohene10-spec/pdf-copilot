@@ -2245,7 +2245,7 @@ watch(() => preferences.value.pdf.quickAskOnCapture, value => { if (!value) dism
 // ---- Esc 停止回答 ----
 // 只有 Esc 算在助手栏（主对话或附属对话）、翻译栏头上时才停它：焦点在它里面，或者焦点掉到了 body、而最近一次点 / 聚焦的是它
 // （ui/escape.ts 的 createEscapeOwner）。焦点在书页、缩略图栏、目录、文档库这些地方时，Esc 只做那一块自己的事，回答接着写。
-const escapeOwner = createEscapeOwner<EventTarget>(node => !(node instanceof Element) || node === document.body || node === document.documentElement, (outer, inner) => outer instanceof Node && inner instanceof Node && outer.contains(inner))
+const escapeOwner = createEscapeOwner<EventTarget>(node => !(node instanceof Element) || node === document.body || node === document.documentElement, (outer, inner) => outer instanceof Node && inner instanceof Node && outer.contains(inner), node => node instanceof Node && !node.isConnected)
 // 点在助手栏、附属对话、翻译栏、小卡片里，记它们的根（ui/escape.ts 的 escapeRoot）：里面的编辑框、菜单被 Esc 收掉、焦点掉到 body 以后，仍算这一块的。
 const touchEscape = (event: Event) => escapeOwner.touch(event.target instanceof Element ? escapeRoot(event.target) : event.target, event.type === 'focusin')
 // 返回停它的办法（还没停），没有可停的返回 null。助手收起、看不见时在后台写的回答不算。

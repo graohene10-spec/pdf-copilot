@@ -287,6 +287,20 @@ try {
     const clicked = await snap()
     check('A2 PDF 预览卡片：点进预览再按 Esc，收起它，回答接着写', clicked.peek === 0 && clicked.live === 1, brief(clicked))
   })
+  await scenario('A2-预览卡片-点预览跳走', async () => {
+    // 点预览的正文会跳到那一页、预览收掉。记下的「最近一次点的」那张预览已经不在了：下一下 Esc 不该被它白吞掉，照焦点（书页）办。
+    await reset(); await openDoc(SAMPLE); await ensureOutline(false)
+    await focusPage(); await page.keyboard.press('F11'); await until(() => page.evaluate(() => !!document.fullscreenElement), '进全屏'); await sleep(600)
+    const link = page.locator(`${R} button.pdf-link`).first()
+    await link.scrollIntoViewIfNeeded(); await sleep(300); await page.mouse.move(5, 300); await link.hover()
+    await page.locator('.page-peek:not(.pinned)').first().waitFor(); await sleep(500)
+    await page.locator('.page-peek:not(.pinned) .peek-scroll').click(); await sleep(900)
+    const jumped = await snap()
+    check('A2 点预览跳走：预览收掉，还在全屏', jumped.peek === 0 && jumped.fullscreen, brief(jumped))
+    await page.keyboard.press('Escape'); await sleep(1000)
+    const after = await snap()
+    check('A2 点预览跳走：下一下 Esc 就退出全屏，不被那张已经没了的预览吞掉', !after.fullscreen, brief(after))
+  })
   await scenario('A2-预览卡片-Markdown', async () => {
     await reset(); await openDoc(MD)
     const reader = page.locator('.reader-pane:visible .markdown-reader').first()

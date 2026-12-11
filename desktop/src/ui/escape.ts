@@ -21,15 +21,17 @@ export function installEscapeRepeatGuard(target: KeyTarget) {
 // blank：哪些算「没有焦点」（body、html、不是元素的）。contains(a, b)：a 是不是 b 的祖先。由调用的人给，这里只是纯逻辑，便于单测。
 // 点在一个不能聚焦的东西上（比如书页里的小卡片），焦点会落到包着它的可聚焦的那一层（阅读区的滚动层）上：
 // 这时算点到的那个更具体的东西，不算外面那一层。
-export function createEscapeOwner<T>(blank: (node: T | null | undefined) => boolean, contains: (outer: T, inner: T) => boolean = () => false) {
+// gone：记下的那个东西已经不在页面上了（点了卡片的关闭、点预览跳走以后卡片没了，菜单项点完就收了）。
+// 不在了的东西不占着 Esc：这时照焦点所在的元素算。
+export function createEscapeOwner<T>(blank: (node: T | null | undefined) => boolean, contains: (outer: T, inner: T) => boolean = () => false, gone: (node: T) => boolean = () => false) {
   let last: T | null = null
   const inside = (outer: T) => last !== null && last !== outer && contains(outer, last)
   return {
     /** pointerdown 时记下点到的；focusin 时（focused = true）记下聚焦的，但焦点只是落到刚点的那个东西外面一层时不改。
      *  点在空白处（blank）也算「点了别处」，之前记的就作废。 */
     touch(node: T | null | undefined, focused = false) { if (blank(node)) { last = null; return } if (!(focused && inside(node as T))) last = node as T },
-    /** 按 Esc 时：最近一次点 / 聚焦的那个；一次都没点过、没聚焦过时，焦点所在的元素（在 body 上时 null）。 */
-    owner(focused: T | null | undefined): T | null { return last ?? (blank(focused) ? null : focused as T) },
+    /** 按 Esc 时：最近一次点 / 聚焦的那个；一次都没点过、没聚焦过，或者那个东西已经不在了，算焦点所在的元素（在 body 上时 null）。 */
+    owner(focused: T | null | undefined): T | null { if (last !== null && gone(last)) last = null; return last ?? (blank(focused) ? null : focused as T) },
   }
 }
 
