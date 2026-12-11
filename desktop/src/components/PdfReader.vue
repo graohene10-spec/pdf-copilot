@@ -1234,6 +1234,9 @@ function collectedText() { return [...indexedText.entries()].sort(([a], [b]) => 
 // 全屏、收起顶栏和侧栏由外面（App）跟着 present 事件做。
 async function startPresenting() {
   if (presenting.value || !active || loading.value || !viewer?.pdf) return
+  // 页码框里输了数、还没按回车就按 F5：先照回车那样用上它（不合法、超出页数的照回车时的办法），从那一页开始放映。
+  // 跳页的前半截（滚过去、记下当前页）是同步做完的，不用等那一页画好。
+  if (Number(pageInput.value) !== page.value) void typedPage()
   pageMenu.value = false
   // 悬停的预览收掉；钉住的只是藏起来（PagePeek 的 hidden），退出放映时原样回来。
   clearTimeout(hoverTimer); clearTimeout(hideTimer); hoverLink = null; inPeek = false; dropHoverPeek()

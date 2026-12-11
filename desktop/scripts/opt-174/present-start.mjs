@@ -1,5 +1,5 @@
 // 第 8 条：在页码框里输入页码、马上按 F5 进放映，应当从输入的那一页开始（原来输 300 落在 287–296）。
-// 600 页的 refbook.pdf，每次都从第 1 页开始：输 300 → 回车 → 立刻 F5；输 300 不回车直接 F5；回车等 1.5 秒再 F5。
+// 600 页的 refbook.pdf，每次都从第 1 页开始：输 300 → 回车 → 立刻 F5；回车等 1.5 秒再 F5；输 300 / 9999 / 0 不回车直接 F5（先用上框里的数，同回车）。
 // 量屏幕正中是第几页、页码框写的是几，进放映后吸附有没有放开（下一页 / 上一页仍一页一页对齐）。五套风格、深浅两色、两种窗口。
 //   node scripts/opt-174/present-start.mjs <outDir> [port=1650] [styles=…]
 import { join } from 'node:path'
@@ -28,13 +28,16 @@ async function leave(page) {
 async function round(page, mode) {
   await leave(page)
   const input = page.locator('.pdf-reader:visible input[aria-label="页码"]').first()
-  await input.click(); await input.fill('1'); await input.press('Enter'); await sleep(1200) // 先回到第 1 页
-  await input.click(); await input.fill('300')
+  // 先回到第 1 页：上一轮退出放映时还在按退出那一页重排，等它排完、停在第 1 页再往下
+  for (let i = 0; i < 4; i++) { await input.click(); await input.fill('1'); await input.press('Enter'); await sleep(1200); if ((await state(page)).center === 1) break }
+  const typed = mode.startsWith('输 ') ? mode.split(' ')[1] : '300'
+  const was = (await state(page)).center
+  await input.click(); await input.fill(typed)
   if (mode === '回车后马上 F5') { await input.press('Enter'); await page.keyboard.press('F5') }
   else if (mode === '回车等 1.5 秒再 F5') { await input.press('Enter'); await sleep(1500); await page.keyboard.press('F5') }
   else await page.keyboard.press('F5')
   await sleep(2200)
-  return state(page)
+  return { ...(await state(page)), was }
 }
 
 try {
@@ -46,12 +49,13 @@ try {
         for (const [index, style] of styles.entries()) {
           await leave(page); await toLibrary(page); await setAppearance(page, { style, theme })
           await openDoc(page, DOC, { outline: false, assistant: false })
-          // 不回车直接按 F5：页码框里的 300 没有生效（原来就这样，改不改留给主人定），这里不查。
-          const modes = index === 0 ? ['回车后马上 F5', '回车等 1.5 秒再 F5'] : ['回车后马上 F5']
+          // 不回车直接按 F5：先用上框里的数（超出页数的按最后一页，不合法的不跳，同回车）。
+          const modes = index === 0 ? ['回车后马上 F5', '回车等 1.5 秒再 F5', '不回车直接 F5', '输 9999 不回车直接 F5', '输 0 不回车直接 F5', '不回车直接 F5'] : ['回车后马上 F5', '不回车直接 F5']
           for (const mode of modes) {
             const m = await round(page, mode)
-            if (mode === '回车后马上 F5') await page.screenshot({ path: join(out, `${style}-${tone(theme)}-${size.width}x${size.height}-输300马上F5.png`) })
-            check(`${style} ${tone(theme)} ${size.width}×${size.height}：输 300，${mode}——放映从第 300 页开始，整页在屏幕正中`, m.presenting && m.center === 300 && m.input === '300' && Math.abs(m.off) <= 2, m)
+            const want = mode.includes('9999') ? 600 : mode.includes('输 0') ? m.was : 300 // 输 0（不合法）：不跳，从原来那页开始
+            if (mode === '回车后马上 F5' || mode === '不回车直接 F5') await page.screenshot({ path: join(out, `${style}-${tone(theme)}-${size.width}x${size.height}-${mode === '回车后马上 F5' ? '输300马上F5' : '输300不回车F5'}.png`) })
+            check(`${style} ${tone(theme)} ${size.width}×${size.height}：${mode.startsWith('输 ') ? mode : `输 300，${mode}`}——放映从第 ${mode.includes('输 0') ? '原来那' : want} 页开始，整页在屏幕正中`, m.presenting && m.center === want && m.input === String(want) && Math.abs(m.off) <= 2, m)
           }
           // 吸附放开了：往下翻一页、往上翻一页，仍然整页对齐
           const snapped = await state(page)
