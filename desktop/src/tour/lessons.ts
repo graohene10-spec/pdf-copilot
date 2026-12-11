@@ -369,7 +369,7 @@ const explain: Play = async (stage, scene, say) => {
   scene.card = 'pinned'
   await stage.wait(520)
 
-  say('固定的卡片默认跟着书页走')
+  say('固定的卡片默认跟随书页')
   stage.look('.tw-page', 1.25, [.5, .42])
   await stage.move('.tw-page', { at: [.14, .7] })
   await stage.tween(800, k => { scene.scroll = k * 150 })
@@ -377,7 +377,7 @@ const explain: Play = async (stage, scene, say) => {
   await stage.tween(700, k => { scene.scroll = 150 - k * 150 })
   await stage.wait(250)
 
-  say('点图钉旁的图标，改成停在屏幕上')
+  say('单击图钉旁的图标，改为固定在屏幕')
   const head = stage.locate('.tw-follow')
   stage.look({ x: head.x - 60, y: head.y + 110 }, 1.6)
   await click(stage, '.tw-follow')

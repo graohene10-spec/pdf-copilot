@@ -108,7 +108,7 @@ const position = computed(() => ({
 function togglePin() {
   props.card.pinned = !props.card.pinned
   // 钉住之后能切换「跟着书页走 / 停在屏幕上」：没用过的话提一句（一共两次）。
-  if (props.card.pinned && props.card.anchor) offerHint('explain-layer', ['📄'], '切换跟着书页走或停在屏幕上')
+  if (props.card.pinned && props.card.anchor) offerHint('explain-layer', ['📄'], '切换跟随书页 / 固定在屏幕')
 }
 function toggleFollow() { props.card.follow = props.card.follow === 'page' ? 'screen' : 'page'; hintLearned('explain-layer') }
 // 右键：交给应用的菜单（复制、换个讲法、钉住、图层、关闭），不弹浏览器自带的那个。
@@ -188,7 +188,7 @@ watch(() => props.card.item.status, (status, previous) => { if (previous === 'ru
         <div class="ec-head" @pointerdown.stop="startDrag" @dblclick.stop="startAsk">
           <AppIcon class="ec-spark" name="sparkle" :size="13" />
           <ExplainTitle ref="title" :item="card.item" :limit="48" @ask="askExplain(card.item, $event)" />
-          <button v-if="card.pinned && card.anchor" type="button" class="ec-tool" :aria-label="card.follow === 'page' ? '跟着书页走' : '停在屏幕上'" :data-tip="card.follow === 'page' ? '跟着书页走，点击改为停在屏幕上' : '停在屏幕上，点击改为跟着书页走'" @click="toggleFollow"><AppIcon :name="card.follow === 'page' ? 'doc' : 'fullscreen'" :size="13" /></button>
+          <button v-if="card.pinned && card.anchor" type="button" class="ec-tool" :aria-label="card.follow === 'page' ? '固定在屏幕' : '跟随书页'" :data-tip="card.follow === 'page' ? '固定在屏幕' : '跟随书页'" @click="toggleFollow"><AppIcon :name="card.follow === 'page' ? 'doc' : 'fullscreen'" :size="13" /></button>
           <button type="button" class="ec-tool ec-pin" :class="{ on: card.pinned }" :aria-pressed="card.pinned" :aria-label="card.pinned ? '取消钉住' : '钉住'" :data-tip="card.pinned ? '取消钉住，点别处会关闭' : '钉住，点别处不关闭'" @click="togglePin"><AppIcon name="pin" :size="13" /></button>
         </div>
         <!-- 标题下面一道细线；解释还在写的时候有一点光顺着它滑过去。 -->
