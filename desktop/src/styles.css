@@ -1088,6 +1088,8 @@ kbd {
 .library-search input {
   min-width: 0;
   flex: 1;
+  /* 搜索框窄（窗口小、旁边按钮多）时占位文字放不下：以「…」结尾，不切半个字。 */
+  text-overflow: ellipsis;
   border: 0;
   border-radius: 0;
   background: none;
