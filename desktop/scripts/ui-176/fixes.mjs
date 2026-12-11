@@ -189,6 +189,27 @@ const RUN = {
     const zero = v => parseFloat(v) === 0
     check(`${tag(c)} 构成主义：总结设置、页面视图菜单里的开关是方轨方钮（同设置里的开关）`, sum.every(x => zero(x.radius) && zero(x.knob)) && zero(cover.radius) && zero(cover.knob), { sum, cover })
   },
+  async cxsecond(page, c) {
+    // 拍图后修的（构成主义次要界面）：总结 / 学习设置卡片、翻译栏输入框、检查更新按钮是直角
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: '# 群论讲义\n\n## 第 1 章 群的定义\n\n正文。\n\n## 第 2 章 同态\n\n正文。\n' }] }); await configureAi(page, model.origin, 'deepseek-flash')
+    await openDoc(page, '群论讲义.md', { outline: false, assistant: true })
+    const pane = page.locator('.ai-pane').first(), r = (sel, root = page) => root.locator(sel).first().evaluate(el => getComputedStyle(el).borderTopLeftRadius)
+    await pane.getByRole('button', { name: '总结这份文档', exact: true }).click(); await pane.locator('.sum-card').waitFor(); await sleep(400)
+    const sum = { card: await r('.sum-card'), start: await r('.sum-card .sum-start') }
+    await page.screenshot({ path: join(out, `cxsecond-sum-${tag(c)}.png`), clip: await pane.locator('.sum-card').boundingBox() })
+    await pane.locator('.sum-card').getByRole('button', { name: '取消', exact: true }).first().click(); await sleep(500)
+    await pane.getByRole('button', { name: '学习这一段', exact: true }).click(); await pane.locator('.learn-card').waitFor(); await sleep(400)
+    const learn = { card: await r('.learn-card'), seg: await r('.learn-card .learn-seg'), start: await r('.learn-card .learn-start') }
+    await page.screenshot({ path: join(out, `cxsecond-learn-${tag(c)}.png`), clip: await pane.locator('.learn-card').boundingBox() })
+    await page.locator('.topbar-actions .translate-toggle').first().click(); await page.locator('.tp-composer').waitFor(); await sleep(600)
+    const tp = { composer: await r('.tp-composer'), send: await r('.tp-send'), auto: await r('.tp-auto i') }
+    const tb = await page.locator('.tp-composer').boundingBox(); await page.screenshot({ path: join(out, `cxsecond-tp-${tag(c)}.png`), clip: { x: tb.x - 10, y: tb.y - 60, width: tb.width + 20, height: tb.height + 70 } })
+    await page.locator('.topbar-actions .translate-toggle').first().click(); await sleep(400)
+    await page.getByRole('button', { name: '打开设置', exact: true }).click(); const dlg = page.getByRole('dialog', { name: '设置', exact: true }); await dlg.waitFor(); await dlg.getByRole('button', { name: '更新', exact: true }).click(); await sleep(600)
+    const upd = await r('.update-check')
+    const all = [...Object.values(sum), ...Object.values(learn), ...Object.values(tp), upd]
+    check(`${tag(c)} 构成主义次要界面：总结 / 学习设置卡片、翻译栏输入框和开关、检查更新按钮是直角`, all.every(v => parseFloat(v) === 0), { sum, learn, tp, upd })
+  },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
     await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })

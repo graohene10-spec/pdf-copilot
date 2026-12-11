@@ -265,6 +265,8 @@
   & .tp-auto i, & .tp-auto i::after { border-radius: 0; }
   & .tp-auto.on i { background: var(--cx-block); }
   & .tp-auto.on i::after { background: var(--cx-red); box-shadow: none; }
+  /* 设置「更新」页的「检查更新」按钮：直角。 */
+  & .update-check { border-radius: 0; }
   & :is(.settings-save, .settings-footer .primary, .primary-button) { border-radius: 0; background: var(--cx-red); color: #fff; border: 0; font-family: var(--cx-display); letter-spacing: .1em; }
   & .settings-footer button:not(.settings-save):not(.text-action) { border-radius: 0; border: 1px solid var(--cx-rule); background: transparent; }
   & .settings-footer .text-action { color: var(--cx-red); font-family: var(--cx-display); }
