@@ -571,6 +571,8 @@
   & .bookmark-label { border-radius: 0; border-color: var(--cx-rule); background: var(--surface); }
   /* 划词翻译 / 快速解释的卡片：直角（其余沿用暖色的细线框、左边强调色竖线）。 */
   & .selection-translation { border-radius: 0; }
+  /* 附属对话标题旁的「附属对话」小牌子：直角。 */
+  & .side-badge { border-radius: 0; }
 
   /* ---- G10 阅读助手的空对话：头像上方一道半圆弧，弧的一端一个朱红点 ---- */
   & .ai-welcome { position: relative; }
