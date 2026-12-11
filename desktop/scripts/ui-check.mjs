@@ -2,7 +2,7 @@
 // 统一分配端口和输出目录，最后出一张汇总表和一份汇总 JSON。
 //   node scripts/ui-check.mjs [名字…] [--quick] [out=目录] [ports=1700-1719] [compare=上次的 ui-check.json] [--resume] [--list]
 //   npm run ui-check -- [同上]
-//   名字      不写就全跑（在浏览器预览里测不了的那几个除外，见 --list）；可以用清单里的名字，也可以用文件名
+//   名字      不写就全跑（只拍图 / 只量的、在浏览器预览里测不了的除外，见 --list）；可以用清单里的名字，也可以用文件名
 //   --quick   跳过耗时长的那一组
 //   out       输出目录，默认 artifacts/ui-check。每个检查的截图、报告放 <out>/<名字>/，控制台输出放 <out>/<名字>.log，
 //             汇总写 <out>/ui-check.json（每跑完一个就更新一次，断了可以 --resume 接着跑）
@@ -27,7 +27,9 @@ const names = argv.filter(item => !item.startsWith('--') && !item.includes('='))
 
 if (flags.has('--list')) {
   console.log('会跑的（[慢] 的 --quick 时跳过）：')
-  for (const item of CHECKS) console.log(`  ${item.slow ? '[慢] ' : '     '}${item.name.padEnd(18)} ${item.file.padEnd(34)} ${item.what}`)
+  for (const item of CHECKS.filter(item => !item.optional)) console.log(`  ${item.slow ? '[慢] ' : '     '}${item.name.padEnd(18)} ${item.file.padEnd(34)} ${item.what}`)
+  console.log('\n只拍图 / 只量、默认不跑（点名才跑）的：')
+  for (const item of CHECKS.filter(item => item.optional)) console.log(`       ${item.name.padEnd(18)} ${item.file.padEnd(34)} ${item.optional}：${item.what}`)
   console.log('\n在浏览器预览里测不了、入口不跑的：')
   for (const item of MANUAL) console.log(`       ${item.name.padEnd(18)} ${item.file.padEnd(34)} ${item.manual}`)
   process.exit(0)
@@ -36,7 +38,7 @@ if (flags.has('--list')) {
 const find = name => CHECKS.find(item => item.name === name || item.file === name || item.file === `${name}.mjs`)
 const manualOf = name => MANUAL.find(item => item.name === name || item.file === name || item.file === `${name}.mjs`)
 for (const name of names) if (!find(name)) { console.error(manualOf(name) ? `${name}：在浏览器预览里测不了（${manualOf(name).manual}），入口不跑，请照脚本开头的说明手动跑。` : `不认识的检查：${name}（node scripts/ui-check.mjs --list 看清单）`); process.exit(2) }
-const picked = names.length ? names.map(find) : CHECKS.filter(item => !(flags.has('--quick') && item.slow))
+const picked = names.length ? names.map(find) : CHECKS.filter(item => !item.optional && !(flags.has('--quick') && item.slow))
 
 const [low, high] = (opts.ports || '1700-1719').split('-').map(Number)
 if (!(low > 0 && high >= low + 2)) { console.error('ports 要写成 起-止，至少 3 个端口，例如 1700-1719'); process.exit(2) }
@@ -114,7 +116,7 @@ const table = ['| 检查 | 通过 / 总数 | 用时（分钟） | 退出码 | �
   ...rows.map(([name, r]) => `| ${name} | ${cell(r)} | ${r.minutes} | ${r.exitCode} | ${[r.known ? `已知应用问题 ${r.known} 条` : '', r.note, r.blocked ? `拦下外部请求 ${r.blocked} 个` : ''].filter(Boolean).join('；').replace(/\|/g, '/')} |`)]
 const minutes = rows.reduce((sum, [, r]) => sum + r.minutes, 0)
 table.push('', `共 ${rows.length} 个：全过 ${rows.filter(([, r]) => r.exitCode === 0).length} 个，只有已知应用问题 ${rows.filter(([, r]) => r.exitCode === 2).length} 个，不过 ${rows.filter(([, r]) => r.exitCode !== 0 && r.exitCode !== 2).length} 个；合计 ${minutes.toFixed(1)} 分钟。`)
-if (!names.length) table.push(`没跑的（在浏览器预览里测不了）：${MANUAL.map(item => item.name).join('、')}${flags.has('--quick') ? `；--quick 跳过的：${CHECKS.filter(item => item.slow).map(item => item.name).join('、')}` : ''}。`)
+if (!names.length) table.push(`没跑的：只拍图 / 只量的 ${CHECKS.filter(item => item.optional).map(item => item.name).join('、')}；在浏览器预览里测不了的 ${MANUAL.map(item => item.name).join('、')}${flags.has('--quick') ? `；--quick 跳过的：${CHECKS.filter(item => item.slow && !item.optional).map(item => item.name).join('、')}` : ''}。`)
 if (opts.compare) {
   const before = json(resolve(opts.compare)).results, changed = []
   for (const [name, r] of rows) { const b = before[name]; if (!b) changed.push(`${name}：上次没有`); else if (b.exitCode !== r.exitCode || b.passed !== r.passed || b.total !== r.total) changed.push(`${name}：${cell(b)}（退出码 ${b.exitCode}）→ ${cell(r)}（退出码 ${r.exitCode}）`) }
