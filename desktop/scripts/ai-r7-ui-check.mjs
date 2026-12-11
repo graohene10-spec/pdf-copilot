@@ -162,7 +162,7 @@ try {
   const bubble = page.locator('.gesture-hint');
   await bubble.waitFor();
   assert.deepEqual(await bubble.locator('kbd').allTextContents(), ['Tab'], 'The first suggestion raises the Tab hint bubble.');
-  assert.match(await bubble.innerText(), /采用猜到的下一问/);
+  assert.match(await bubble.innerText(), /采用预测的问题/);
   await pane().locator('.ai-composer').screenshot({ path: resolve(artifacts, 'ai-r7-prediction.png') });
   await page.screenshot({ path: resolve(artifacts, 'ai-r7-prediction-hint.png') });
   const tries = () => page.evaluate(() => JSON.parse(localStorage.getItem('kaizhi.hints.tries.v1') || '{}')['predict-accept']);
