@@ -353,6 +353,7 @@ async function renderZoom(value: number | null, deferLayout = false) {
     })
     if (active && revision === renderRevision && current === epoch && document === pdf) {
       scale.value = viewer.displayScale || 1
+      centerAcross()
       // Scrolling can release the staged page. Refit the new active page
       // rather than leaving a canceled resize as the last measured width.
       if (deferLayout && !panelResizeHeld && !outlineResizeHeld && !viewer.active?.failed && Math.abs(target - viewer.displayScale) > .000001) {
@@ -376,6 +377,15 @@ function springFromPrevious(box: DOMRect, previousScale: number) {
   element.style.transformOrigin = '0 0'
   const animation = morph = element.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${ratio})` }, { transform: 'none' }], { duration: 520, easing: spring })
   animation.finished.then(() => { if (morph === animation && container.value) container.value.style.transformOrigin = '' }, () => {})
+}
+// 页宽不一的书适应宽度时：页面栈跟着最宽的一页变宽，各页在栈里居中，横向滚动却停在最左，窄页就被推到右边、一截在屏幕外。
+// 适应宽度是按当前页算的：横向滚到正中，当前页就完整落在阅读区正中，比它宽的页向两边等量伸出（可以横向滚去看）。
+// 每页都在栈里居中，所以翻到哪页哪页居中；读者自己横向滚过，翻页时也回到正中。缩放怎么算不变。
+function centerAcross() {
+  const element = container.value
+  if (!element || !fitMode || presenting.value || panelResizeHeld || outlineResizeHeld) return
+  const extra = element.scrollWidth - element.clientWidth
+  if (extra > 1 && Math.abs(element.scrollLeft - extra / 2) > 1) element.scrollLeft = extra / 2
 }
 async function renderFit() {
   // The desktop viewer computes this once from the current page's measured
@@ -458,7 +468,7 @@ async function refreshLayout() {
     try {
       const target = viewer.getFitScale(width)
       if (widthChanged || Math.abs(target - viewer.displayScale) > .000001) await renderZoom(target, true)
-      else { viewer.cancelDeferredZoom(); releaseViewport() }
+      else { viewer.cancelDeferredZoom(); releaseViewport(); centerAcross() }
     } finally { releasePresentSnap() }
     return
   }
@@ -949,6 +959,7 @@ function holdPanelResize(held: boolean, fitOverflow = false) {
     lastAvailableWidth = readingWidth()
     releaseCommitWaiters()
     if (Math.abs(target - viewer.displayScale) > .000001) void renderZoom(target)
+    else centerAcross()
     return
   }
   finishPanelLayout()
@@ -1067,7 +1078,7 @@ onMounted(async () => {
   await nextTick()
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; scale.value = presenting.value ? viewer.pageScale(number) : zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
     async onPageReady(view: any) {
       if (!active) return
       highlightSearch(view)
@@ -1265,6 +1276,8 @@ async function startPresenting() {
     if (!presenting.value || !active) return
     viewer.setSpread(false)
     viewer.setPresent(true)
+    // 适应宽度时横向滚在正中（centerAcross）；放映每页各自占满一屏，横向从最左排起，不带着刚才的横向位置。退出时回到进放映前的位置。
+    if (container.value) container.value.scrollLeft = 0
     presentHeight = viewportHost.value?.clientHeight || 0
     fitMode = true; fitting.value = true; pendingPanelFit = false; wantedScale = null
     lastAvailableWidth = readingWidth()

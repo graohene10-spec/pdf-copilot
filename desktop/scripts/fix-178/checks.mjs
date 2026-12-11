@@ -121,6 +121,50 @@ const RUN = {
     const others = [await cycle('侧栏', () => page.getByRole('button', { name: '切换侧栏', exact: true }), '.app-sidebar'), await cycle('阅读助手', () => page.getByRole('button', { name: '阅读助手', exact: true }).first(), '.ai-pane')]
     check(`${tag(c)} 自定义 100%：打开目录时为它缩小，收起目录后回到 100%；侧栏、阅读助手照旧会复原`, before === '100%' && opened !== '100%' && closed === '100%' && others.every(o => o.closed === '100%'), { before, opened, closed, others })
   },
+  async mixed(page, c) {
+    // 500pt 的书里夹一页 900pt（第 3 页）：适应宽度时当前页完整落在阅读区里、左右居中；宽页向两边等量伸出；翻到哪页哪页居中
+    const lines = n => [{ text: `第 ${n} 页`, size: 28, x: 40, y: 640 }, ...Array.from({ length: 14 }, (_, i) => ({ text: `第 ${n} 页第 ${i + 1} 行正文`, size: 13, x: 40, y: 590 - i * 34 }))]
+    const pdf = writePdf([1, 2, 3, 4, 5, 6].map(lines), { boxes: [1, 2, 3, 4, 5, 6].map(n => n === 3 ? [900, 700] : [500, 700]) })
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '宽窄混排.pdf', type: 'application/pdf', data: pdf }] })
+    await openDoc(page, '宽窄混排.pdf', { outline: false, assistant: false })
+    const settle = async () => { await page.waitForFunction(() => !document.querySelector('[class*="-enter-active"],[class*="-leave-active"]'), null, { timeout: 15000 }); await sleep(1500) }
+    const measure = n => page.evaluate(n => {
+      const view = document.querySelector('.reader-pane:not([hidden]) .pdf-scroll'), slot = view.querySelector(`.page-slot[data-page="${n}"]`)
+      const v = view.getBoundingClientRect(), r = slot.getBoundingClientRect(), left = v.left + view.clientLeft, right = left + view.clientWidth
+      return { page: n, view: [Math.round(left), Math.round(right)], slot: [Math.round(r.left), Math.round(r.right)], inside: r.left >= left - 1 && r.right <= right + 1, offCenter: Math.round(((r.left + r.right) / 2 - (left + right) / 2) * 10) / 10, zoom: document.querySelector('.reader-pane:not([hidden]) .reader-zoom .zoom-fit')?.textContent.trim() }
+    }, n)
+    const go = async n => { const input = page.locator('.reader-pane:visible input[aria-label="页码"]').first(); await input.fill(String(n)); await input.press('Enter'); await settle() }
+    const steps = []
+    await settle(); steps.push({ what: '打开（第 1 页）', ...await measure(1) })
+    await page.screenshot({ path: join(out, `mixed-open-${tag(c)}.png`) })
+    await go(3); steps.push({ what: '翻到宽的第 3 页', ...await measure(3) })
+    await page.screenshot({ path: join(out, `mixed-wide-${tag(c)}.png`) })
+    await go(5); steps.push({ what: '翻到第 5 页', ...await measure(5) })
+    await page.getByRole('button', { name: '切换侧栏', exact: true }).click(); await settle(); steps.push({ what: '开 / 关侧栏后', ...await measure(5) })
+    await page.getByRole('button', { name: '切换侧栏', exact: true }).click(); await settle(); steps.push({ what: '再开 / 关侧栏后', ...await measure(5) })
+    await page.setViewportSize({ width: c.width - 220, height: c.height }); await settle(); steps.push({ what: '窗口变窄后', ...await measure(5) })
+    await page.setViewportSize({ width: c.width, height: c.height }); await settle(); steps.push({ what: '窗口变回来后', ...await measure(5) })
+    await page.screenshot({ path: join(out, `mixed-after-${tag(c)}.png`) })
+    // 宽页：两边等量伸出；窄页：完整在阅读区里、居中
+    const good = x => x.page === 3 ? Math.abs(x.offCenter) <= 1.5 : x.inside && Math.abs(x.offCenter) <= 1.5
+    check(`${tag(c)} 页宽不一的 PDF 适应宽度：当前页完整在阅读区里、左右居中，宽页两边等量伸出；开关侧栏、改窗口宽度后照样`, steps.every(good), steps)
+    // 放映：每页各自占满一屏（不退步）；双页：当前那一页在阅读区里
+    await go(1)
+    const r = page.locator('.reader-pane:visible .pdf-scroll').first(), rb = await r.boundingBox(); await page.mouse.click(rb.x + rb.width / 2, rb.y + 200)
+    await page.keyboard.press('F5'); await page.waitForFunction(() => !!document.querySelector('.pdf-reader.presenting'), null, { timeout: 8000 }); await sleep(1800)
+    const present = []
+    for (const n of [1, 3]) {
+      if (n === 3) { await page.keyboard.press('PageDown'); await sleep(900); await page.keyboard.press('PageDown'); await sleep(1500) }
+      present.push(await page.evaluate(n => { const v = document.querySelector('.pdf-reader.presenting .pdf-scroll'), s = v.querySelector(`.page-slot[data-page="${n}"]`).getBoundingClientRect(), b = v.getBoundingClientRect(); return { page: n, inside: s.left >= b.left - 1 && s.right <= b.right + 1 && s.top >= b.top - 1 && s.bottom <= b.bottom + 1, fills: Math.max(s.width / b.width, s.height / b.height) > .9 } }, n))
+    }
+    await page.screenshot({ path: join(out, `mixed-present-${tag(c)}.png`) })
+    await page.keyboard.press('Escape'); await sleep(1200)
+    await page.locator('.reader-pane:visible .reader-tools button[aria-label="页面视图"], .reader-pane:visible .reader-tools button[data-tip="页面视图"]').first().click(); await page.locator('.page-view-menu').waitFor()
+    await page.locator('.page-view-menu').getByText('双页', { exact: false }).first().click(); await settle(); await page.keyboard.press('Escape'); await sleep(600)
+    const spread = await measure(1)
+    await page.screenshot({ path: join(out, `mixed-spread-${tag(c)}.png`) })
+    check(`${tag(c)} 页宽不一的 PDF：放映每页照旧占满一屏、整页在屏幕里；双页时当前页在阅读区里`, present.every(x => x.inside && x.fills) && spread.inside, { present, spread })
+  },
 }
 
 try {
