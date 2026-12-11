@@ -210,6 +210,21 @@ const RUN = {
     const all = [...Object.values(sum), ...Object.values(learn), ...Object.values(tp), upd]
     check(`${tag(c)} 构成主义次要界面：总结 / 学习设置卡片、翻译栏输入框和开关、检查更新按钮是直角`, all.every(v => parseFloat(v) === 0), { sum, learn, tp, upd })
   },
+  async neterr(page, c) {
+    // 收尾第 1 条：连不上 AI 服务时，回答出错的气泡显示中文说明；服务端回的具体报错照旧显示原文
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: '# 群论讲义\n\n正文。\n' }] })
+    await configureAi(page, 'http://127.0.0.1:9', 'deepseek-flash')
+    await openDoc(page, '群论讲义.md', { outline: false, assistant: true })
+    const pane = page.locator('.ai-pane').first(), box = pane.locator('textarea[aria-label="向 AI 提问"]').first()
+    await box.fill('这一次连不上'); await box.press('Enter'); await pane.locator('.ai-error').waitFor({ timeout: 20000 }); await sleep(500)
+    const offline = (await pane.locator('.ai-error').textContent()).trim()
+    const eb = await pane.locator('.ai-error').boundingBox(); await page.screenshot({ path: join(out, `neterr-offline-${tag(c)}.png`), clip: { x: eb.x - 20, y: eb.y - 140, width: eb.width + 40, height: eb.height + 160 } })
+    await configureAi(page, model.origin, 'deepseek-flash'); model.state.fail = { status: 401, body: { error: { message: 'Invalid API key（测试用）' } } }
+    await box.fill('这一次服务端报错'); await box.press('Enter'); await sleep(3000); await pane.locator('.ai-error').waitFor({ timeout: 20000 })
+    const server = (await pane.locator('.ai-error').textContent()).trim(); model.state.fail = null
+    const sb = await pane.locator('.ai-error').boundingBox(); await page.screenshot({ path: join(out, `neterr-server-${tag(c)}.png`), clip: { x: sb.x - 20, y: sb.y - 140, width: sb.width + 40, height: sb.height + 160 } })
+    check(`${tag(c)} 回答出错：连不上时显示「无法连接 AI 服务，请检查网络或服务地址」；服务端报错照旧显示原文`, offline === '无法连接 AI 服务，请检查网络或服务地址' && /Invalid API key|401/.test(server), { offline, server })
+  },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
     await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })

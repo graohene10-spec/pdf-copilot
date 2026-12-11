@@ -2,6 +2,7 @@
  * 快速解释：选中一个词或一句话，按鼠标中键（或右键「解释」），用专门配的 AI 就地解释。
  * AI 只拿到解释的要求、选中的文字和它周围的一小段上下文。PDF 里弹一张卡片；Markdown 里直接插在那一段下面，可以留在笔记里。
  */
+import { aiErrorText } from './unreachable'
 import { createApp, reactive, ref, shallowReactive, watch, type App } from 'vue'
 import { looksMathy, selectionImage } from '../reader/selection-image'
 import { IMAGE_NOTE } from './translate'
@@ -51,7 +52,7 @@ function run(item: Explain, previous = '') {
   // 唯一的例外不算重发：模型清单里写明这个模型看不了图时，请求在本地就被拦下、根本没发出去，这时去掉截图只用文字问一次。
   void ask(item.image).catch(cause => { if (!item.image || controller.signal.aborted || !/不支持图片/.test(cause?.message || '')) throw cause; return ask() })
     .then(text => { if (controllers.get(item.id) !== controller) return; item.text = text.trim(); item.status = item.text ? 'done' : 'error'; if (!item.text) item.error = '没有得到解释' })
-    .catch(cause => { if (controllers.get(item.id) !== controller || controller.signal.aborted) return; item.status = 'error'; item.error = cause?.message || String(cause) })
+    .catch(cause => { if (controllers.get(item.id) !== controller || controller.signal.aborted) return; item.status = 'error'; item.error = aiErrorText(cause) })
     .finally(() => { if (controllers.get(item.id) === controller) { controllers.delete(item.id); item.ms = Date.now() - item.startedAt } })
 }
 export function startExplain(term: string, context: string, mode: ExplainMode = 'plain', image?: string): Explain {
