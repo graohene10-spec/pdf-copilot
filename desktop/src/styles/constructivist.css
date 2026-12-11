@@ -231,6 +231,11 @@
   & .context-menu button.current { color: var(--cx-block-ink); }
   & .context-menu hr { border-color: var(--cx-hair); }
   & .context-menu .danger { color: var(--cx-red); }
+  /* 助手的斜杠命令菜单同右键菜单：方角，当前项是墨黑块。 */
+  & .command-menu button { border-radius: 0; }
+  & .command-menu button.on { background: var(--cx-block); color: var(--cx-block-ink); box-shadow: inset 4px 0 0 var(--cx-red); }
+  & .command-menu button.on :is(b, .command-args, .command-label) { color: var(--cx-block-ink); }
+  & .command-menu button.on small { color: color-mix(in srgb, var(--cx-block-ink) 74%, transparent); }
 
   /* ---- 设置 ---- */
   & :is(.settings-dialog, .confirm-dialog) { border-radius: 0; border: 2px solid var(--cx-rule); box-shadow: 0 30px 60px -30px rgb(22 20 18 / .5); background: var(--surface); }

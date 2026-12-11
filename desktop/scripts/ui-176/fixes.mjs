@@ -138,6 +138,26 @@ const RUN = {
     const cx = c.style === 'constructivist'
     check(`${tag(c)} 文档库搜索框：占位文字放不下时以省略号结尾${cx ? '；手势提醒和按键框、学习进度刻度是直角' : ''}`, search.overflow === 'ellipsis' && (!cx || (parseFloat(hint.radius) === 0 && parseFloat(hint.kbd) === 0 && parseFloat(steps) === 0)), { search, hint, steps })
   },
+  async cxai(page, c) {
+    // 拍图后修的（构成主义）：回答里的代码块、页边书签名字条直角；斜杠命令菜单当前项是墨黑块
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme }); await configureAi(page, model.origin, 'deepseek-flash')
+    await openDoc(page, '群与同态.pdf', { outline: false, assistant: true })
+    const pane = page.locator('.ai-pane').first(), box = pane.locator('textarea[aria-label="向 AI 提问"]').first()
+    model.state.answer = '例子：\n\n```python\nprint("代码块")\n```'
+    await box.fill('举个例子'); await box.press('Enter'); await pane.locator('.ai-message.assistant .answer-meta').last().waitFor({ timeout: 30000 }); await sleep(800)
+    await box.click(); await box.fill('/'); await pane.locator('.command-menu').waitFor(); await sleep(500)
+    const m = await page.evaluate(() => {
+      const st = sel => { const el = document.querySelector(sel); return el ? getComputedStyle(el) : null }
+      const on = st('.command-menu button.on'), code = st('.answer-body .answer-code-block'), label = st('.bookmark-label')
+      return { menuOn: on && { radius: on.borderTopLeftRadius, bg: on.backgroundColor, color: on.color }, code: code?.borderTopLeftRadius, label: label?.borderTopLeftRadius, block: getComputedStyle(document.documentElement).getPropertyValue('--cx-block').trim() }
+    })
+    const mb = await pane.locator('.command-menu').boundingBox(); await page.screenshot({ path: join(out, `cxai-menu-${tag(c)}.png`), clip: { x: mb.x - 10, y: mb.y - 10, width: mb.width + 20, height: mb.height + 120 } })
+    await box.fill(''); await sleep(300)
+    const cb = await pane.locator('.answer-code-block').last().boundingBox(); await page.screenshot({ path: join(out, `cxai-code-${tag(c)}.png`), clip: { x: cb.x - 10, y: cb.y - 10, width: cb.width + 20, height: cb.height + 20 } })
+    const lb = await page.locator('.bookmark-label').first().boundingBox().catch(() => null); if (lb) await page.screenshot({ path: join(out, `cxai-bookmark-${tag(c)}.png`), clip: { x: lb.x - 80, y: lb.y - 20, width: lb.width + 100, height: lb.height + 40 } })
+    check(`${tag(c)} 构成主义：斜杠命令菜单当前项是直角墨黑块，回答里的代码块、页边书签名字条是直角`, m.menuOn && parseFloat(m.menuOn.radius) === 0 && parseFloat(m.code) === 0 && (m.label === undefined || parseFloat(m.label) === 0), m)
+  },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`
     await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: TEXT }] })
