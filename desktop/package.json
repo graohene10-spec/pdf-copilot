@@ -1,6 +1,6 @@
 {
   "name": "phydog-desktop",
-  "version": "0.10.172",
+  "version": "0.10.173",
   "private": true,
   "type": "module",
   "scripts": {
