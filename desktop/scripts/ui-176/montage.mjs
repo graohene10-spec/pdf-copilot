@@ -29,7 +29,8 @@ try {
     const chunk = 12
     for (let at = 0; at < images.length; at += chunk) {
       const data = await page.evaluate(async ({ images, columns, tile, title }) => {
-        const loaded = await Promise.all(images.map(async item => { const img = new Image(); img.src = 'data:image/png;base64,' + item.b64; await img.decode(); return { ...item, img } }))
+        // 一张张解码（一起解大图会解不出来）；解不出来的跳过
+        const loaded = []; for (const item of images) { try { const img = new Image(); img.src = 'data:image/png;base64,' + item.b64; await img.decode(); loaded.push({ ...item, img }) } catch { /* 跳过 */ } }
         const rows = Math.ceil(loaded.length / columns), cellH = Math.max(...loaded.map(({ img }) => img.height * tile / img.width)) + 22
         const c = document.createElement('canvas'); c.width = columns * (tile + 8) + 8; c.height = rows * (cellH + 8) + 36
         const g = c.getContext('2d'); g.fillStyle = '#777'; g.fillRect(0, 0, c.width, c.height)
@@ -47,7 +48,8 @@ try {
       if (!files.length) continue
       const images = files.map(name => ({ name: name.replace('.png', ''), b64: readFileSync(join(base, state, name)).toString('base64') }))
       const data = await page.evaluate(async ({ images, columns, tile, title }) => {
-        const loaded = await Promise.all(images.map(async item => { const img = new Image(); img.src = 'data:image/png;base64,' + item.b64; await img.decode(); return { ...item, img } }))
+        // 一张张解码（一起解大图会解不出来）；解不出来的跳过
+        const loaded = []; for (const item of images) { try { const img = new Image(); img.src = 'data:image/png;base64,' + item.b64; await img.decode(); loaded.push({ ...item, img }) } catch { /* 跳过 */ } }
         const rows = Math.ceil(loaded.length / columns), cellH = Math.max(...loaded.map(({ img }) => img.height * tile / img.width)) + 22
         const c = document.createElement('canvas'); c.width = columns * (tile + 8) + 8; c.height = rows * (cellH + 8) + 36
         const g = c.getContext('2d'); g.fillStyle = '#777'; g.fillRect(0, 0, c.width, c.height)

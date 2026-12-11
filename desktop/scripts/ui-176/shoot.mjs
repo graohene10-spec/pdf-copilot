@@ -1,5 +1,5 @@
 // 界面系统拍图：照主人的用法（2576×1378、构成主义、列表视图、分组、二三十份文档、书签、几个标签页）把各个界面拍一遍，
-// 每张图同时量一遍常见的毛病（字被硬切、对比度不够、构成主义里冒出圆角、深色里冒出一块浅色、整页横向溢出），写进 findings.json。
+// 每张图同时量一遍常见的毛病（字被硬切、对比度不够、构成主义里冒出圆角、深色里冒出一块浅色、整页横向溢出），写进 findings-<section>.json。
 // 浏览器预览（Vite + 浏览器 mock）+ 本机假模型；页面只放行本机请求。背景画面固定成一个（seed 的 loops），同一界面几张图背景一致。
 //   node scripts/ui-176/shoot.mjs <outDir> <section> [port=1655] [modelPort=1656] [combos]
 //   section：library pdf md ai second loops（second 是次要界面：设置、翻译栏、总结 / 学习、对话管理、放映、教程、对话框；
@@ -143,7 +143,9 @@ async function verifyContrast(page, png, list) {
 const { server, origin } = await startVite(port)
 const model = await startModel(modelPort)
 const browser = await launch(GPU_ARGS)
-const findings = existsSync(join(OUT, 'findings.json')) ? JSON.parse(readFileSync(join(OUT, 'findings.json'), 'utf8')) : {}
+// 每个 section 各写各的 findings-<section>.json：几组同时跑时不互相覆盖
+const FINDINGS = join(OUT, `findings-${section}.json`)
+const findings = existsSync(FINDINGS) ? JSON.parse(readFileSync(FINDINGS, 'utf8')) : {}
 const missed = []
 let current = null
 async function shot(name, options = {}) {
@@ -156,7 +158,7 @@ async function shot(name, options = {}) {
   const found = await audit(page).catch(error => ({ error: String(error).slice(0, 200) }))
   if (found.contrast?.length && !options.clip) found.contrast = await verifyContrast(page, png, found.contrast).catch(() => found.contrast)
   ;(findings[`${section}/${name}`] ||= {})[file] = found
-  writeFileSync(join(OUT, 'findings.json'), JSON.stringify(findings, null, 1))
+  writeFileSync(FINDINGS, JSON.stringify(findings, null, 1))
 }
 async function state(name, run) {
   try { if (!(await run())) await shot(name) }
@@ -284,6 +286,8 @@ const SECTIONS = {
     await state('搜索', async () => { const s = reader().locator('.reader-search input').first(); await s.click(); await s.fill('正文'); await s.press('Enter'); await sleep(1200) })
     await reader().locator('.reader-search input').first().fill('').catch(() => {})
     await state('框选后', async () => {
+      // 先把那一段滚到屏幕中间：小窗口里它可能在屏幕外，拖到窗口外松手就框不成
+      await reader().locator('.markdown-paper p').nth(3).evaluate(el => el.scrollIntoView({ block: 'center' })); await sleep(500)
       await reader().locator('.reader-tools button', { hasText: '框选' }).first().click(); const p = await reader().locator('.markdown-paper p').nth(3).boundingBox()
       await page().mouse.move(p.x - 4, p.y - 4); await page().mouse.down(); await page().mouse.move(p.x + p.width * .8, p.y + p.height + 4, { steps: 8 }); await page().mouse.up()
       await page().getByRole('dialog', { name: '框选快捷提问', exact: true }).waitFor(); await sleep(900); await shot('框选后', { keepMouse: true, mouse: [p.x + p.width * .8, p.y + p.height] })
@@ -335,30 +339,37 @@ const SECTIONS = {
   // ---------------------------------------------------------------- 次要界面
   async second() {
     await configureAi(page(), model.origin, 'deepseek-flash')
-    // 设置的每一页
+    // 每一组之前重新载入一次：上一组没收干净的弹窗、栏目不带到下一组
+    const fresh = async () => { await page().reload(); await page().locator('.app-shell').waitFor(); await sleep(900); await toLibrary(page()) }
+    // 设置的每一页（每页拍完点「取消」关掉）
     for (const tab of ['外观', '阅读', '快捷键', 'AI', '记忆', '更新'])
-      await state(`设置-${tab}`, async () => { await openSettings(page(), tab); await sleep(400) })
-    // 确认框：删除一份文档
-    await state('确认框-删除文档', async () => { await card('群与同态.pdf').click({ button: 'right' }); await page().locator('.context-menu').waitFor(); await page().locator('.context-menu').getByRole('menuitem', { name: '删除', exact: true }).or(page().locator('.context-menu button', { hasText: /^删除$/ })).first().click(); await page().locator('.confirm-dialog').waitFor(); await sleep(500); await shot('确认框-删除文档'); await page().locator('.confirm-dialog').getByRole('button', { name: '取消', exact: true }).click(); await sleep(400); return true })
-    // 阅读器里的：翻译栏、放映、提示条
-    await openTabs()
-    await openDoc(page(), PDF_TOC, { outline: true, assistant: false })
-    await state('翻译栏', async () => { await page().getByRole('button', { name: '翻译', exact: true }).first().click(); await page().locator('.translate-pane, .tp-header').first().waitFor(); await sleep(900); await shot('翻译栏'); await page().getByRole('button', { name: '翻译', exact: true }).first().click(); await sleep(700); return true })
-    await state('放映', async () => { await reader().locator('.pdf-scroll').first().click({ position: { x: 5, y: 300 } }).catch(() => {}); await page().keyboard.press('F5'); await page().locator('.pdf-reader.presenting, .presenting').first().waitFor({ timeout: 8000 }); await sleep(1500); await shot('放映'); await page().keyboard.press('Control+Shift+O'); await sleep(1200); await shot('放映-缩略图栏'); await page().keyboard.press('Control+Shift+O'); await sleep(400); return true })
-    // 总结 / 学习的设置、学习进行中、对话管理（提示条：总结设置第一次打开时那条）
-    await page().evaluate(() => { localStorage.removeItem('kaizhi.hints.tries.v1') })
-    await ensureAssistant()
+      await state(`设置-${tab}`, async () => { await openSettings(page(), tab); await sleep(400); await shot(`设置-${tab}`); await closeSettings(page()).catch(() => {}); await sleep(300); return true })
+    // 确认框：从文档库移除一份文档（拍完点「取消」）
+    await fresh()
+    await state('确认框-移除文档', async () => { await card('群与同态.pdf').click({ button: 'right' }); await page().locator('.context-menu').waitFor(); await page().locator('.context-menu button', { hasText: '从文档库移除' }).first().click(); await page().locator('.confirm-dialog').waitFor(); await sleep(500); await shot('确认框-移除文档'); await page().locator('.confirm-dialog').getByRole('button', { name: '取消', exact: true }).click(); await sleep(400); return true })
+    // 翻译栏
+    await fresh(); await openDoc(page(), PDF_TOC, { outline: true, assistant: false })
+    await state('翻译栏', async () => { await page().getByRole('button', { name: '翻译', exact: true }).first().click(); await page().locator('.tp-header').first().waitFor(); await sleep(900) })
+    // 放映（先点一下书页让焦点在阅读区）
+    await fresh(); await openDoc(page(), PDF_TOC, { outline: false, assistant: false })
+    await state('放映', async () => {
+      const r = reader().locator('.pdf-scroll').first(), b = await r.boundingBox(); await page().mouse.click(b.x + b.width / 2, b.y + 200)
+      await page().keyboard.press('F5'); await page().waitForFunction(() => !!document.querySelector('.pdf-reader.presenting'), null, { timeout: 8000 }); await sleep(1500); await shot('放映')
+      await page().keyboard.press('Control+Shift+O'); await sleep(1200); await shot('放映-缩略图栏'); await page().keyboard.press('Control+Shift+O'); await sleep(400); return true })
+    // 总结 / 学习的设置（提示条：总结设置第一次打开时那条）、学习进行中、对话管理
+    await fresh(); await page().evaluate(() => { localStorage.removeItem('kaizhi.hints.tries.v1') })
+    await openDoc(page(), PDF_TOC, { outline: false, assistant: true })
     const pane = () => page().locator('.ai-pane:not(.embedded)').first()
-    await state('总结设置-含提示条', async () => { await pane().getByRole('button', { name: '总结这份文档', exact: true }).click(); await pane().locator('.sum-card').waitFor(); await page().locator('.gesture-hint').waitFor({ timeout: 4000 }).catch(() => {}); await sleep(900) })
-    await pane().getByRole('button', { name: '取消', exact: true }).first().click().catch(() => {}); await sleep(600)
+    await state('总结设置-含提示条', async () => { await pane().getByRole('button', { name: '总结这份文档', exact: true }).click(); await pane().locator('.sum-card').waitFor(); await page().locator('.gesture-hint').first().waitFor({ timeout: 4000 }).catch(() => {}); await sleep(900) })
+    await pane().locator('.sum-card').getByRole('button', { name: '取消', exact: true }).first().click().catch(() => {}); await sleep(600)
     await state('学习设置', async () => { await pane().getByRole('button', { name: '学习这一段', exact: true }).click(); await pane().locator('.learn-card').waitFor(); await pane().locator('.learn-chapter').first().click().catch(() => {}); await sleep(700) })
     await state('学习进行中', async () => {
       model.state.answer = '我们先从定义说起：群是带一个运算的集合，运算满足结合律、有单位元、每个元素有逆元。\n\n**想一想**：整数在加法下是不是群？'
-      await pane().locator('.learn-card').getByRole('button', { name: /开始/ }).first().click(); await pane().locator('.ai-message.assistant .answer-meta').last().waitFor({ timeout: 30000 }); await sleep(1200)
+      await pane().locator('.learn-card .learn-start').first().click(); await pane().locator('.ai-message.assistant .answer-meta').last().waitFor({ timeout: 30000 }); await sleep(1200)
     })
-    await state('对话管理', async () => { await pane().getByRole('button', { name: '对话管理', exact: true }).click(); await page().locator('.conversation-manager, [aria-label="对话管理"][role="dialog"]').first().waitFor({ timeout: 8000 }).catch(() => {}); await sleep(1200) })
-    await closeAssistant()
+    await state('对话管理', async () => { await pane().getByRole('button', { name: '对话管理', exact: true }).click(); await sleep(1500) })
     // 教程：列表和每一课（开始后约 4 秒的那一帧）
+    await fresh()
     await state('教程-列表', async () => { await openSettings(page()); await page().locator('.tour-entry').click(); await page().locator('.tour-list').waitFor(); await sleep(1500); await shot('教程-列表')
       const count = await page().locator('.tour-list button').count()
       for (let i = 0; i < count; i++) {

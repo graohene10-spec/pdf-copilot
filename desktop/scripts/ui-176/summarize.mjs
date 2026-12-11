@@ -1,11 +1,12 @@
 // 把 shoot.mjs 量到的毛病按「界面 / 哪一类 / 在哪个元素上」合并：同一个元素在几张图里都有，只列一次、记下出现在哪几张图里。
 //   node scripts/ui-176/summarize.mjs <outDir> [kind=clipped,contrast,radius,light]
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const [outArg, kindsArg] = process.argv.slice(2)
 const OUT = resolve(outArg)
-const findings = JSON.parse(readFileSync(join(OUT, 'findings.json'), 'utf8'))
+// shoot.mjs 每个 section 写一份 findings-<section>.json（老的 findings.json 也认）
+const findings = Object.assign({}, ...readdirSync(OUT).filter(name => /^findings(-[a-z]+)?\.json$/.test(name)).map(name => JSON.parse(readFileSync(join(OUT, name), 'utf8'))))
 const kinds = (kindsArg || 'clipped,contrast,radius,light').split(',')
 const lines = []
 for (const [state, files] of Object.entries(findings)) {
