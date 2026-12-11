@@ -195,11 +195,11 @@ const RUN = {
     await openDoc(page, '群论讲义.md', { outline: false, assistant: true })
     const pane = page.locator('.ai-pane').first(), r = (sel, root = page) => root.locator(sel).first().evaluate(el => getComputedStyle(el).borderTopLeftRadius)
     await pane.getByRole('button', { name: '总结这份文档', exact: true }).click(); await pane.locator('.sum-card').waitFor(); await sleep(400)
-    const sum = { card: await r('.sum-card'), start: await r('.sum-card .sum-start') }
+    const sum = { card: await r('.sum-card'), start: await r('.sum-card .sum-start'), chapters: await r('.sum-card .sum-chapters') }
     await page.screenshot({ path: join(out, `cxsecond-sum-${tag(c)}.png`), clip: await pane.locator('.sum-card').boundingBox() })
     await pane.locator('.sum-card').getByRole('button', { name: '取消', exact: true }).first().click(); await sleep(500)
     await pane.getByRole('button', { name: '学习这一段', exact: true }).click(); await pane.locator('.learn-card').waitFor(); await sleep(400)
-    const learn = { card: await r('.learn-card'), seg: await r('.learn-card .learn-seg'), start: await r('.learn-card .learn-start') }
+    const learn = { card: await r('.learn-card'), seg: await r('.learn-card .learn-seg'), start: await r('.learn-card .learn-start'), chapters: await r('.learn-card .learn-chapters') }
     await page.screenshot({ path: join(out, `cxsecond-learn-${tag(c)}.png`), clip: await pane.locator('.learn-card').boundingBox() })
     await page.locator('.topbar-actions .translate-toggle').first().click(); await page.locator('.tp-composer').waitFor(); await sleep(600)
     const tp = { composer: await r('.tp-composer'), send: await r('.tp-send'), auto: await r('.tp-auto i') }
@@ -209,6 +209,109 @@ const RUN = {
     const upd = await r('.update-check')
     const all = [...Object.values(sum), ...Object.values(learn), ...Object.values(tp), upd]
     check(`${tag(c)} 构成主义次要界面：总结 / 学习设置卡片、翻译栏输入框和开关、检查更新按钮是直角`, all.every(v => parseFloat(v) === 0), { sum, learn, tp, upd })
+  },
+  async neterr(page, c) {
+    // 收尾第 1 条：连不上 AI 服务时，回答出错的气泡显示中文说明；服务端回的具体报错照旧显示原文
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '群论讲义.md', type: 'text/markdown', data: '# 群论讲义\n\n正文。\n' }] })
+    await configureAi(page, 'http://127.0.0.1:9', 'deepseek-flash')
+    await openDoc(page, '群论讲义.md', { outline: false, assistant: true })
+    const pane = page.locator('.ai-pane').first(), box = pane.locator('textarea[aria-label="向 AI 提问"]').first()
+    await box.fill('这一次连不上'); await box.press('Enter'); await pane.locator('.ai-error').waitFor({ timeout: 20000 }); await sleep(500)
+    const offline = (await pane.locator('.ai-error').textContent()).trim()
+    const eb = await pane.locator('.ai-error').boundingBox(); await page.screenshot({ path: join(out, `neterr-offline-${tag(c)}.png`), clip: { x: eb.x - 20, y: eb.y - 140, width: eb.width + 40, height: eb.height + 160 } })
+    await configureAi(page, model.origin, 'deepseek-flash'); model.state.fail = { status: 401, body: { error: { message: 'Invalid API key（测试用）' } } }
+    await box.fill('这一次服务端报错'); await box.press('Enter'); await sleep(3000); await pane.locator('.ai-error').waitFor({ timeout: 20000 })
+    const server = (await pane.locator('.ai-error').textContent()).trim(); model.state.fail = null
+    const sb = await pane.locator('.ai-error').boundingBox(); await page.screenshot({ path: join(out, `neterr-server-${tag(c)}.png`), clip: { x: sb.x - 20, y: sb.y - 140, width: sb.width + 40, height: sb.height + 160 } })
+    check(`${tag(c)} 回答出错：连不上时显示「无法连接 AI 服务，请检查网络或服务地址」；服务端报错照旧显示原文`, offline === '无法连接 AI 服务，请检查网络或服务地址' && /Invalid API key|401/.test(server), { offline, server })
+  },
+  async bmlabel(page, c) {
+    // 收尾第 2 条：页边书签的名字条不再被阅读区右沿切掉半截；放不下时只露画，指上去 / 键盘停上去时从书页那边展开
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme }); await configureAi(page, model.origin, 'deepseek-flash')
+    await openDoc(page, '群与同态.pdf', { outline: false, assistant: true }); await sleep(1800)
+    // 每个名字条：看得见的部分有没有出了「纸」（书页滚动内容）的边、出了阅读区
+    const measure = () => page.evaluate(() => [...document.querySelectorAll('.bookmark.on-page')].filter(b => b.offsetParent && b.querySelector('.bookmark-label')).map(b => {
+      const label = b.querySelector('.bookmark-label'), l = label.getBoundingClientRect(), sheet = b.closest('.bookmark-sheet').getBoundingClientRect(), view = b.closest('.pdf-scroll').getBoundingClientRect()
+      const shown = Number(getComputedStyle(label).opacity) > .5
+      return { name: label.textContent, tuck: b.classList.contains('tuck'), shown, cut: shown && (l.right > Math.min(sheet.right, view.right) + .5 || l.left < Math.max(sheet.left, view.left) - .5), box: [Math.round(l.left), Math.round(l.right)], limit: Math.round(Math.min(sheet.right, view.right)) }
+    }))
+    const narrow = await measure()
+    const first = page.locator('.bookmark.on-page.tuck .bookmark-hit').first()
+    let hovered = null
+    if (await first.count()) {
+      const fb = await first.locator('.bookmark-art').boundingBox(); await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2); await sleep(700)
+      hovered = (await measure()).find(x => x.tuck && x.shown) || null
+      await page.screenshot({ path: join(out, `bmlabel-hover-${tag(c)}.png`), clip: { x: Math.max(0, fb.x - 260), y: fb.y - 40, width: 360, height: 100 } })
+      await page.mouse.move(5, 5); await sleep(600)
+      await page.screenshot({ path: join(out, `bmlabel-rest-${tag(c)}.png`), clip: { x: Math.max(0, fb.x - 260), y: fb.y - 40, width: 360, height: 100 } })
+      // 键盘：焦点停到书签上也展开
+      await first.focus(); await page.keyboard.press('Shift'); await sleep(600)
+    }
+    const focused = (await measure()).find(x => x.tuck && x.shown) || null
+    // 放得下的时候和原来一样：关掉助手、缩到 50%，名字条平时就露着
+    await page.locator('.ai-pane').getByRole('button', { name: '关闭阅读助手', exact: true }).first().click().catch(() => {}); await sleep(800)
+    await page.locator('.reader-zoom .zoom-fit:visible').first().dblclick(); await sleep(300); const f = page.locator('.reader-zoom .zoom-edit input:visible').first(); await f.fill('50'); await f.press('Enter'); await sleep(2200)
+    const wide = await measure()
+    const wb = await page.locator('.bookmark.on-page .bookmark-label').first().boundingBox().catch(() => null)
+    if (wb) await page.screenshot({ path: join(out, `bmlabel-wide-${tag(c)}.png`), clip: { x: Math.max(0, wb.x - 120), y: wb.y - 30, width: 360, height: 80 } })
+    check(`${tag(c)} 页边书签名字条：放不下时只露画、不切半截字，指上去和键盘聚焦时从书页那边完整展开；放得下时照旧露着`,
+      narrow.length > 0 && narrow.every(x => !x.cut) && narrow.some(x => x.tuck) && hovered && !hovered.cut && focused && !focused.cut && wide.length > 0 && wide.every(x => !x.cut && !x.tuck && x.shown),
+      { narrow, hovered, focused, wide })
+  },
+  async contrast(page, c) {
+    // 收尾第 3 条：几处小字的对比度（量截图：字框里最多的颜色当底色，离底色最远的那 3% 像素当字色）
+    await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
+    await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'grid' }); await sleep(1200)
+    const pick = async (label, selector, filter = '') => page.evaluate(([selector, filter, label]) => [...document.querySelectorAll(selector)].filter(el => el.offsetParent && el.textContent.trim() && (!filter || !el.closest(filter))).slice(0, 3).map(el => {
+      const range = document.createRange(); range.selectNodeContents(el); const r = range.getBoundingClientRect(), cs = getComputedStyle(el)
+      return { label, text: el.textContent.trim().slice(0, 12), box: [Math.floor(r.left), Math.floor(r.top), Math.ceil(r.width), Math.ceil(r.height)], color: cs.color, opacity: cs.opacity, size: cs.fontSize }
+    }), [selector, filter, label])
+    const ratioOf = async items => { const png = await page.screenshot(); return page.evaluate(async ({ b64, items }) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode()
+      const cv = new OffscreenCanvas(img.width, img.height), g = cv.getContext('2d'); g.drawImage(img, 0, 0)
+      const lum = ([r, gg, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 }; return .2126 * f(r) + .7152 * f(gg) + .0722 * f(b) }
+      const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05) }
+      return items.map(item => { const [x, y, w, h] = item.box; const d = g.getImageData(x, y, w, h).data
+        // 底色：字框里颜色数最多的那一种；可它和字色几乎一样时（渐变的玻璃底颜色分散，数最多的反而是字自己），
+        // 改取字框上下各外一行像素的中位数
+        const counts = new Map(); for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 2) + ',' + (d[i + 1] >> 2) + ',' + (d[i + 2] >> 2); counts.set(k, (counts.get(k) || 0) + 1) }
+        const dominant = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(v => v * 4 + 2)
+        const own = item.color.match(/[\d.]+/g).map(Number).slice(0, 3)
+        const edge = [...g.getImageData(x, Math.max(0, y - 2), w, 1).data, ...g.getImageData(x, Math.min(img.height - 1, y + h + 1), w, 1).data], ring = []
+        for (let i = 0; i < edge.length; i += 4) ring.push([edge[i], edge[i + 1], edge[i + 2]])
+        ring.sort((a, b) => lum(a) - lum(b))
+        const bg = ratio(dominant, own) < 1.3 ? ring[Math.floor(ring.length / 2)] : dominant, px = []
+        for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2]])
+        px.sort((a, b) => ratio(b, bg) - ratio(a, bg)); const ink = px[Math.floor(px.length * .03)]
+        // 字色按算出来的颜色（连同自己的透明度）叠在截图量到的底色上算；只看像素的话小字的笔画到不了实色，会量低
+        const n = item.color.match(/[\d.]+/g).map(Number), alpha = (n.length > 3 ? n[3] : 1) * Number(item.opacity), fg = n.slice(0, 3).map((v, i) => v * alpha + bg[i] * (1 - alpha))
+        return { ...item, ratio: +ratio(fg, bg).toFixed(2), pixel: +ratio(ink, bg).toFixed(2) } })
+    }, { b64: png.toString('base64'), items }) }
+    const sidebar = [...await pick('侧栏计数', '.workspace-nav button:not(.selected) span, .tag-nav button:not(.selected) > span:last-child'), ...await pick('书签总数', '.mark-total')]
+    const library = [...await pick('标题旁计数', '.heading-count'), ...await pick('Ctrl + O', '.import-button kbd'), ...await pick('卡片标签', '.document-grid .document-tags span, .document-collection .document-tags span')]
+    const first = await ratioOf([...sidebar, ...library])
+    await page.screenshot({ path: join(out, `contrast-sidebar-${tag(c)}.png`), clip: { x: 0, y: 0, width: 240, height: 620 } })
+    const head = await page.locator('.library-header').first().boundingBox().catch(() => null)
+    if (head) await page.screenshot({ path: join(out, `contrast-library-${tag(c)}.png`), clip: { x: head.x, y: head.y, width: Math.min(900, head.width), height: head.height + 360 } })
+    // 底下「已框选…」那条：框选一段 Markdown 再取消
+    const NAME = '框选示例.md'
+    await page.evaluate(async ({ name, text }) => { const { importDroppedDocuments } = await import('/src/sdk/index.ts'); await importDroppedDocuments([new File([text], name, { type: 'text/markdown', lastModified: 7 })]) }, { name: NAME, text: `# 框选示例\n\n${Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 段正文，用来撑起篇幅。`).join('\n\n')}` })
+    await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800); await toLibrary(page)
+    await openDoc(page, NAME, { outline: false, assistant: false })
+    const target = page.locator('.markdown-paper p').nth(2); await target.evaluate(e => e.scrollIntoView({ block: 'center' })); await sleep(500)
+    const f = await target.boundingBox()
+    await page.locator('.markdown-reader').getByRole('button', { name: '框选', exact: true }).click(); await sleep(200)
+    await page.mouse.move(f.x - 6, f.y - 6); await page.mouse.down(); await page.mouse.move(f.x + f.width + 6, f.y + f.height + 6, { steps: 10 }); await page.mouse.up()
+    await page.getByRole('dialog', { name: '框选快捷提问', exact: true }).waitFor(); await sleep(500)
+    await page.getByRole('button', { name: '取消框选提问', exact: true }).click(); await page.locator('.selection-context').waitFor(); await page.mouse.move(5, 5); await sleep(900)
+    const bar = await ratioOf([...await pick('已框选那条', '.selection-context > span'), ...await pick('已框选那条按钮', '.selection-context > button:not(:last-child)')])
+    const bb = await page.locator('.selection-context').boundingBox(); await page.screenshot({ path: join(out, `contrast-bar-${tag(c)}.png`), clip: bb })
+    const all = [...first, ...bar]
+    console.log('MEASURE', tag(c), JSON.stringify(all.map(x => [x.label, x.text, x.ratio, x.color, x.opacity])))
+    // 那条右边「问阅读助手」按钮是强调色底上的白字（按钮的样子），这一条不改，只记下数
+    const judged = all.filter(x => x.label !== '已框选那条按钮')
+    check(`${tag(c)} 侧栏计数、书签总数、标题旁计数、Ctrl + O、卡片标签、「已框选…」那条的字：对比度都 ≥ 4.5`, judged.length > 0 && judged.every(x => x.ratio >= 4.5), judged.filter(x => x.ratio < 4.5).map(x => [x.label, x.text, x.ratio, x.color, x.opacity]))
   },
   async learn(page, c) {
     const TEXT = `# 群论讲义\n\n## 第 1 章 群的定义\n\n### 1.1 运算\n\n正文。\n\n### 1.2 子群\n\n正文。\n\n## 第 2 章 同态\n\n### 2.1 核与像\n\n正文。\n`

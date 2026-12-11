@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
@@ -1123,7 +1124,7 @@ async function askBtw(question: string): Promise<boolean> {
       earlier && `[这张纸条上已经聊过的]\n${earlier}`,
       `问题：${question}`,
     ].filter(Boolean).join('\n\n') }], onDelta: (_delta, all) => { if (btw.value === current && current.controller === controller) turn.answer = all } })
-  } catch (error: any) { if (btw.value === current && !controller.signal.aborted && !declinedAntigravity(error)) current.error = error?.message || String(error) }
+  } catch (error: any) { if (btw.value === current && !controller.signal.aborted && !declinedAntigravity(error)) current.error = aiErrorText(error) }
   finally { if (btw.value === current && current.controller === controller) { current.running = false; turn.finishedAt = Date.now() } }
   return true
 }

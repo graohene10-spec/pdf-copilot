@@ -100,7 +100,8 @@
   & .brand-symbol { border-radius: 0; background: #141413; box-shadow: none; }
   & .import-button { height: 44px; border-radius: 0; background: var(--cx-red); color: #fff; font-family: var(--cx-display); font-weight: 600; letter-spacing: .06em; border: 0; }
   & .import-button:hover:not(:disabled) { background: var(--cx-red-hover); }
-  & .import-button kbd { color: rgb(255 255 255 / .78); font-family: var(--cx-display); letter-spacing: .04em; }
+  /* Ctrl + O 用按钮自己的字色、不调淡（原来半透明再调淡，朱红底上看不清）。 */
+  & .import-button kbd { color: #fff; opacity: 1; font-family: var(--cx-display); letter-spacing: .04em; }
   /* 导航：选中是一块墨黑，贴到侧栏右边的墨线上，像《为了声音》的拇指索引。 */
   & :is(.workspace-nav, .tag-nav) { margin-left: 14px; margin-right: 0; }
   & :is(.workspace-nav, .tag-nav) > button { border-radius: 0; padding: 10px 14px; font-size: 13.5px; letter-spacing: .02em; }
@@ -330,7 +331,7 @@
 
   /* 深色下主按钮是朱红底、墨色字（白字对比度不够 4.5）。 */
   & .import-button, & .heading-count, & :is(.settings-save, .settings-footer .primary, .primary-button), & .send-button { color: #171614; }
-  & .import-button kbd { color: rgb(23 22 20 / .7); }
+  & .import-button kbd { color: #171614; }
   & .page-slot, & .markdown-paper { box-shadow: 0 0 0 1px rgb(238 233 223 / .08); }
   & .brand-symbol { box-shadow: inset 0 0 0 1px rgb(238 233 223 / .18); }
   & .document-cover:not(.has-image) .document-type-icon { background: #3a3732; color: var(--ink); }

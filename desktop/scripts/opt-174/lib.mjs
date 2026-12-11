@@ -59,6 +59,8 @@ export async function startModel(port) {
     try { payload = JSON.parse(body || '{}') } catch {}
     state.requests.push({ url: request.url, model: payload.model })
     if (payload.model) state.models.push(payload.model)
+    // 要测服务端报错时：state.fail = { status, body }，流式请求照这个回
+    if (state.fail && payload.stream) { response.writeHead(state.fail.status, { 'content-type': 'application/json' }); response.end(JSON.stringify(state.fail.body)); return }
     if (!payload.stream) { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' }] })); return }
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
     const send = content => response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`)
