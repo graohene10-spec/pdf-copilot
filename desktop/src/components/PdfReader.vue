@@ -808,11 +808,14 @@ function centerOutline() {
 }
 async function toggleOutline() {
   // 焦点在目录里时收起：焦点回到「目录」按钮，不掉到页面外面。
-  const focused = !!outlinePanel.value?.contains(document.activeElement)
+  // 放映中焦点在缩略图栏里时收起：焦点放到书页上（阅读区的滚动层），不去「目录」按钮——放映时工具条藏在屏幕外，
+  // 焦点一到按钮上它就会滑下来、冒出提示。之后方向键照常翻页，再按 Esc 退出放映。
+  const inRail = presenting.value && !!document.activeElement?.closest('.present-rail')
+  const focused = inRail || !!outlinePanel.value?.contains(document.activeElement)
   holdOutlineResize(true)
   outlineOpen.value = !outlineOpen.value
   centerPending = outlineOpen.value
-  if (!outlineOpen.value && focused) outlineButton.value?.focus({ preventScroll: true })
+  if (!outlineOpen.value && focused) (inRail ? container.value : outlineButton.value)?.focus({ preventScroll: true })
   if (outlineOpen.value) { await nextTick(); centerOutline(); if (outlineOpen.value) requestPanelFit() }
 }
 function outlineKeydown(event: KeyboardEvent) {
