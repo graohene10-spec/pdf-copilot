@@ -106,7 +106,8 @@ input::placeholder{color:var(--muted)}
 .learn-chapter i{position:relative;flex:none;width:13px;height:13px;border:1.5px solid color-mix(in srgb,var(--ink) 42%,transparent);border-radius:3px}
 .learn-chapter span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .learn-chapter small{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
-/* 勾选框和总结设置（SummarySetup）里同一处画法一样：勾上是主色方块里一个白勾，只勾了几节是一道横杠。 */
+/* 勾选框和总结设置（SummarySetup）里同一处画法一样：勾上是主色方块里一个白勾，只勾了几节是一道横杠；勾上的那一行字用粗体。 */
+.learn-chapter[aria-checked='true']{font-weight:600}
 .learn-chapter[aria-checked='true'] i{border-color:var(--accent);background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.6 6.2 2.3 2.3 4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/11px no-repeat}
 .learn-chapter[aria-checked='mixed'] i{border-color:var(--accent)}
 .learn-chapter[aria-checked='mixed'] i::after{content:'';position:absolute;left:2px;right:2px;top:calc(50% - 1px);height:2px;border-radius:1px;background:var(--accent)}
