@@ -262,11 +262,12 @@ try {
     const afterZoom = await pdfState()
     near(offBy(afterZoom.peeks[0], afterZoom.slots[1], rel2), 0, 1, '拖动后缩放，仍在新位置')
     await setZoom(120)
-    // 拖到页的右边外面（页边的空白处）。
-    const here = await pdfState(), slotRight = here.slots[1].left + here.slots[1].width
+    // 拖到页的右边外面（页边的空白处）。空白处放不下整个小窗时，靠到滚动范围的右边上为止：不把阅读区撑出左右滚动。
+    const here = await pdfState(), slotRight = here.slots[1].left + here.slots[1].width, rightLimit = here.view.left - here.scrollLeft + here.scrollWidth
     await drag(slotRight + 12 - here.peeks[0].left, 40)
     dropped = await pdfState()
-    assert.ok(dropped.peeks[0].left >= slotRight, '小窗应该整个在页的右边外面')
+    assert.ok(dropped.peeks[0].left >= Math.min(slotRight, rightLimit - dropped.peeks[0].width) - 1.5, '小窗应该在页的右边外面（空白处放不下整个时靠到滚动范围的右边上）')
+    assert.ok(dropped.scrollWidth <= here.scrollWidth + 1, `拖到页边不该撑出左右滚动：${here.scrollWidth} → ${dropped.scrollWidth}`)
     rel2 = relTo(dropped.peeks[0], dropped.slots[1])
     await shot('pdf-拖到页边')
     const marginScroll = await pdfState(160)

@@ -38,7 +38,7 @@ const inside = (left: number, top: number) => [Math.max(8 - props.width + 60, Ma
 function dragStart(event: PointerEvent) {
   if (!props.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button')) return
   const bar = event.currentTarget as HTMLElement, onPage = docked.value
-  const from = onPage ? grab({ left: event.clientX, top: event.clientY }) : { x: event.clientX - props.left, y: event.clientY - props.top }
+  const from = onPage ? grab({ left: event.clientX, top: event.clientY }, bar.parentElement!) : { x: event.clientX - props.left, y: event.clientY - props.top }
   bar.setPointerCapture(event.pointerId)
   const move = (next: PointerEvent) => { if (onPage) dragTo({ left: next.clientX - from.x, top: next.clientY - from.y }); else emit('move', ...inside(next.clientX - from.x, next.clientY - from.y)) }
   const end = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', end); bar.removeEventListener('pointercancel', end); if (onPage) drop() }

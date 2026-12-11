@@ -11,6 +11,7 @@ import ExplainBody from './ExplainBody.vue'
 import ExplainTitle from './ExplainTitle.vue'
 import { askExplain, rerunExplain, type ExplainCardState } from '../ai/explain'
 import { pointAt, relOf, toLayer, toScreen, type Layer } from '../reader/follow-geometry'
+import { contentExtent, footprint } from '../reader/peek-follow'
 
 const props = defineProps<{ card: ExplainCardState }>()
 const emit = defineEmits<{ close: [] }>()
@@ -118,10 +119,17 @@ function startDrag(event: PointerEvent) {
   const handle = event.currentTarget as HTMLElement
   let x = event.clientX, y = event.clientY
   handle.setPointerCapture(event.pointerId); dragging.value = true; event.preventDefault()
+  // 跟着书页时：右边、下边不出书页撑出来的范围，不把阅读区撑出多余的左右 / 上下滚动（左边、上边留一截标题栏，同预览小窗）。
+  const layer = host.value, zoom = layer ? layerNow(layer).zoom : 1, extent = layer ? contentExtent(layer, zoom) : undefined
+  const { width: w, height: h } = box.value ? footprint(box.value, zoom) : { width: 0, height: 0 }
+  let at = { ...inPage.value }
   const move = (next: PointerEvent) => {
     const dx = next.clientX - x, dy = next.clientY - y
     x = next.clientX; y = next.clientY
-    if (host.value) inPage.value = { left: inPage.value.left + dx, top: inPage.value.top + dy }
+    if (host.value) {
+      at = { left: at.left + dx, top: at.top + dy }
+      inPage.value = extent ? { left: Math.max(60 - w, Math.min(extent.width - w, at.left)), top: Math.max(0, Math.min(extent.height - h, at.top)) } : at
+    }
     else place.value = { left: Math.min(innerWidth - 40, Math.max(48 - (box.value?.offsetWidth || 0), place.value.left + dx)), top: Math.min(innerHeight - 30, Math.max(4, place.value.top + dy)) }
   }
   const end = () => {
