@@ -46,9 +46,9 @@ test('0.10.165～0.10.168 自动建好的缓存（签名是 [PDF.js 版本, 指�
   // 0.10.168 的 referenceSignature 写法。
   const signature = JSON.stringify(['6.4.299', pdf.fingerprints, pdf.numPages, bytes.byteLength, hash])
   const definition = ['theorem', '1.2', 'Theorem 1.2', 2, 40, 600, 40, 560]
-  for (const format of [1, 2, 3]) {
+  for (const format of [1, 2, 3, 4]) {
     const stored = deserializeReferences(JSON.stringify([format, signature, [definition], [[1, [[0, 0, 0, 4, 16]]]]]), identity, '6.4.299', 2)
-    assert.equal(stored.stale, format !== 3)
+    assert.equal(stored.stale, format !== 4)
     assert.equal(stored.links.get(1)[0].target.label, 'Theorem 1.2')
     assert.deepEqual(stored.links.get(1)[0].segments, [{ item: 0, start: 4, end: 16 }])
   }

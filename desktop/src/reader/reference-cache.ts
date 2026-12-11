@@ -2,8 +2,8 @@ import type { RefDefinition, RefLink } from './references'
 
 // Keep the key stable so replacing a file or upgrading pdf.js overwrites the old index.
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
-// Bumped whenever the recognition rules change. Formats 1-3 share one layout, so older indexes still load (as stale).
-export const FORMAT = 3
+// Bumped whenever the recognition rules change. Formats 1-4 share one layout, so older indexes still load (as stale).
+export const FORMAT = 4
 const VALUE_LIMIT = 1024 * 1024
 
 /** Small indexes are JSON. Compress only when the JSON would exceed the setting limit. */
