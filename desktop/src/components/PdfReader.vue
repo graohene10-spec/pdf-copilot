@@ -313,15 +313,17 @@ function releaseViewport() {
 let wantedScale: number | null = null
 // 读者定下那个比例时阅读区有多宽：回到这么宽，就原样回到那个比例（哪怕它本来就比页宽大）。
 let wantedRoom = 0
-function overflowScale() {
+// consume：回到原来的比例时把记录作废。面板动画开始时先按最终宽度备好一张（preparePanelLayout）只是预先算，不作废：
+// 动画结束、真正排版时（refreshLayout）还要靠这个记录再回到它一次，否则备好的那张会被当成过时的取消掉，停在缩小后的比例。
+function overflowScale(consume = true) {
   const active = viewer?.active
   if (!active?.ready) return null
   const width = active.slot.getBoundingClientRect().width, room = readingWidth(), now = viewer.displayScale
   if (wantedScale !== null && wantedScale > now * (1 + .000001)) {
-    if (wantedRoom && room >= wantedRoom - 2) { const back = wantedScale; wantedScale = null; return back }
+    if (wantedRoom && room >= wantedRoom - 2) { const back = wantedScale; if (consume) wantedScale = null; return back }
     // 按原来的比例量一遍：放得下就回到原来的，放不下取放得下的最大值。
     const target = shrinkToFitScale(width * wantedScale / now, room, wantedScale) ?? wantedScale
-    if (target >= wantedScale * (1 - .000001)) { const back = wantedScale; wantedScale = null; return back }
+    if (target >= wantedScale * (1 - .000001)) { const back = wantedScale; if (consume) wantedScale = null; return back }
     return Math.abs(target - now) < .000001 ? null : target
   }
   const next = shrinkToFitScale(width, room, now)
@@ -405,7 +407,7 @@ function preparePanelLayout() {
     if (!active || current !== epoch || loading.value || !viewer?.pdf || (!panelResizeHeld && !outlineResizeHeld)) return
     positionFrozenViewport()
     if (!viewer.active?.paintedScale) { viewer.cancelDeferredZoom(); return }
-    const target = fitMode ? viewer.getFitScale(readingWidth()) : pendingPanelFit && props.sidebarFitEnabled ? overflowScale() : null
+    const target = fitMode ? viewer.getFitScale(readingWidth()) : pendingPanelFit && props.sidebarFitEnabled ? overflowScale(false) : null
     // A rapid reverse can restore the already committed width. Cancel the
     // obsolete candidate, while retaining the pin through the remaining pop.
     if (target === null || Math.abs(target - viewer.displayScale) < .000001) { viewer.cancelDeferredZoom(); return }

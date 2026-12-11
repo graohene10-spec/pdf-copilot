@@ -4,6 +4,7 @@
 import { join } from 'node:path'
 import { startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output } from '../opt-174/lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
+import { writePdf } from '../release-173/lib.mjs'
 
 const args = process.argv.slice(2), named = Object.fromEntries(args.filter(a => a.includes('=')).map(a => a.split('=')))
 const [outArg, ...sections] = args.filter(a => !a.includes('='))
@@ -87,6 +88,38 @@ const RUN = {
     await set(0, 0)
     const bad = results.filter(r => !r.inside || r.overlap || r.title.width < 60)
     check(`${tag(c)} 助手顶栏（默认宽 / 最窄 300）：有提问在跑、排队时，按钮都在栏内、不重叠，标题至少留 60px`, !bad.length, results.map(r => ({ 宽: r.pane, 任务: `${r.running}/${r.queued}`, 标题: r.title.width, 任务块: r.summary && `${r.summary.text}${r.summary.clipped ? '（省略）' : ''}`, 按钮在栏内: r.inside, 重叠: r.overlap, ...(r.inside ? {} : { 栏: [r.header.left, r.header.right], 按钮: r.buttons.map(x => `${x.name}:${x.left}-${x.right}`) }) })))
+  },
+  async outline(page, c) {
+    // 自定义缩放 100%、打开「侧栏打开后页面超宽时适应宽度」；收起侧栏、开着助手，在宽页上打开目录（页面为它缩小），再收起目录：回到 100%
+    const lines = n => Array.from({ length: 20 }, (_, i) => ({ text: `第 ${n} 页第 ${i + 1} 行正文`, size: 14, x: 40, y: 900 - i * 36 }))
+    const pdf = writePdf([lines(1), lines(2), lines(3)], { boxes: [[600, 1000], [1200, 1000], [600, 1000]], outline: [['宽的第二页', 2]] })
+    await seed(page, { style: c.style, theme: c.theme, extra: [{ name: '宽页目录.pdf', type: 'application/pdf', data: pdf }] })
+    await page.getByRole('button', { name: '打开设置', exact: true }).click(); const dialog = page.getByRole('dialog', { name: '设置', exact: true }); await dialog.waitFor()
+    await dialog.getByRole('button', { name: '阅读', exact: true }).click()
+    await dialog.getByLabel('PDF 初始缩放模式', { exact: true }).selectOption('custom'); await dialog.getByLabel('PDF 初始缩放比例', { exact: true }).fill('100')
+    await dialog.getByLabel('侧栏打开后页面超宽时适应宽度', { exact: true }).setChecked(true)
+    await dialog.getByRole('button', { name: '保存', exact: true }).click(); await dialog.waitFor({ state: 'hidden' })
+    await openDoc(page, '宽页目录.pdf', { outline: false, assistant: true })
+    if (await page.locator('.app-sidebar').count()) { await page.getByRole('button', { name: '切换侧栏', exact: true }).click(); await page.locator('.app-sidebar').waitFor({ state: 'detached' }) }
+    const settle = async () => { await page.waitForFunction(() => !document.querySelector('[class*="-enter-active"],[class*="-leave-active"]'), null, { timeout: 15000 }); await sleep(1600) }
+    const zoom = () => page.evaluate(() => document.querySelector('.reader-pane:not([hidden]) .reader-zoom .zoom-fit')?.textContent.trim())
+    const input = page.locator('.reader-pane:visible input[aria-label="页码"]').first(); await input.fill('2'); await input.press('Enter'); await settle()
+    const before = await zoom()
+    const outlineButton = page.locator('.reader-pane:visible .reader-tools').getByRole('button', { name: '目录', exact: true })
+    await outlineButton.click(); await page.locator('.reader-pane:visible .document-outline').waitFor(); await settle()
+    const opened = await zoom()
+    await page.screenshot({ path: join(out, `outline-open-${tag(c)}.png`) })
+    await outlineButton.click(); await page.locator('.reader-pane:visible .document-outline').waitFor({ state: 'detached' }); await settle(); await sleep(1500)
+    const closed = await zoom()
+    await page.screenshot({ path: join(out, `outline-closed-${tag(c)}.png`) })
+    // 侧栏、阅读助手照旧：打开时为它缩小，收起后回到 100%
+    const cycle = async (name, toggleButton, selector) => {
+      await toggleButton().click(); await page.locator(selector).first().waitFor(); await settle(); const open = await zoom()
+      await toggleButton().click(); await page.locator(selector).first().waitFor({ state: 'detached' }); await settle(); await sleep(1000); return { name, open, closed: await zoom() }
+    }
+    await page.locator('.ai-pane').getByRole('button', { name: '关闭阅读助手', exact: true }).first().click(); await page.locator('.ai-pane').waitFor({ state: 'detached' }); await settle(); await sleep(800)
+    const others = [await cycle('侧栏', () => page.getByRole('button', { name: '切换侧栏', exact: true }), '.app-sidebar'), await cycle('阅读助手', () => page.getByRole('button', { name: '阅读助手', exact: true }).first(), '.ai-pane')]
+    check(`${tag(c)} 自定义 100%：打开目录时为它缩小，收起目录后回到 100%；侧栏、阅读助手照旧会复原`, before === '100%' && opened !== '100%' && closed === '100%' && others.every(o => o.closed === '100%'), { before, opened, closed, others })
   },
 }
 
