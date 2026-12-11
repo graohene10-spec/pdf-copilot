@@ -48,7 +48,7 @@ export async function retry(label, run) {
 // ---- 假模型（OpenAI 兼容的 /chat/completions 流，一次答完） ---------------------------------------------
 export async function startModel(port) {
   checkPort(port)
-  const state = { requests: [], models: [] }
+  const state = { requests: [], models: [], answer: '好的。这一段讲的是特征值与特征向量的定义和几何意义。' }
   const server = createServer(async (request, response) => {
     response.setHeader('access-control-allow-origin', '*')
     response.setHeader('access-control-allow-headers', 'authorization,content-type')
@@ -62,7 +62,10 @@ export async function startModel(port) {
     if (!payload.stream) { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' }] })); return }
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
     const send = content => response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`)
-    send('好的。这一段讲的是特征值与特征向量的定义和几何意义。')
+    // 主对话的问题（带着文档上下文）回 state.answer；别的小请求（猜你想问、起标题）回一句短话
+    const last = [...(payload.messages || [])].reverse().find(item => item.role === 'user')
+    const text = typeof last?.content === 'string' ? last.content : (last?.content || []).map(part => part.text || '').join('')
+    send(text.includes('[用户当前阅读的文档]') ? state.answer : '好的。这一段讲的是特征值与特征向量的定义和几何意义。')
     response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
   })
   await new Promise(done => server.listen(port, '127.0.0.1', done))

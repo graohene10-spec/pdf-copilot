@@ -1916,7 +1916,9 @@ button:disabled{opacity:.4;cursor:default}
 .answer-body :deep(th){background:color-mix(in srgb,var(--ink) 5%,transparent);font-weight:500;color:var(--secondary)}
 .answer-body :deep(tr:last-child td){border-bottom:0}
 .answer-body :deep(.answer-diagram){margin:0 0 1em;padding:12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);color:var(--surface-ink);overflow:auto;text-align:center}
-.answer-body :deep(.answer-diagram.rendered svg){max-width:100%;height:auto}
+/* 图里每个字的框是 Mermaid 事先在别处量好的（没有回答正文的字距）：回答正文那点字距（.005em）带进来，中文标签就比框宽一点点、
+   折成两行，第二行被框裁掉（「特征值与特征向量」只剩「特征值与特征」）。图里不用正文的字距。 */
+.answer-body :deep(.answer-diagram.rendered svg){max-width:100%;height:auto;letter-spacing:normal}
 .answer-body :deep(.answer-diagram figcaption){font-size:11px;color:var(--surface-muted);margin-top:6px}
 .answer-body :deep(.answer-diagram pre){text-align:left;margin:0;font-size:12px}
 .answer-body :deep(.markdown-math){overflow-x:auto;overflow-y:hidden;margin:0 0 .85em}
