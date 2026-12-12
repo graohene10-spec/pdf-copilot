@@ -265,7 +265,8 @@ function leaveFor(top?: number) {
 // 屏外的块滚到眼前才按现在的宽度排版，路上每排一块，目标就挪一点：一次 scrollTo 会停在出发时算的旧位置。
 // 所以自己一帧帧滚：每帧重新量这一个目标，剩下的路按缓动走一段；走完再对几帧，差不到 1px 才停。新的跳转会接替旧的。
 let glide = 0
-function stopGlide() { glide++ }
+let pendingJump: (() => void) | undefined
+function stopGlide() { glide++; pendingJump = undefined }
 // 滚轮、按住滚动条、方向键翻页：读者自己在滚，别跟他抢。带修饰键的是快捷键（Alt + ← 回跳等），会自己开始新的跳转。
 function glideKey(event: KeyboardEvent) { if (!event.altKey && !event.ctrlKey && !event.metaKey) stopGlide() }
 /** 滚到 goal()（一个 scrollTop，每帧重新量）。smooth 为 false 时先一下跳到，再对准几帧。 */
@@ -296,6 +297,7 @@ function glideTo(goal: () => number, smooth = true) {
 /** 视口坐标里的一个高度换成 scrollTop：让它停在视口上沿往下 margin 处。 */
 function topAt(y: number, margin: number) { const view = scroll.value!; return y - view.getBoundingClientRect().top - view.clientTop + view.scrollTop - margin }
 function goToHeading(id: string) {
+  if (!rendered) { pendingJump = () => goToHeading(id); return }
   const heading = body.value?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
   if (!heading) return
   leaveFor(heading.getBoundingClientRect().top)
@@ -304,6 +306,7 @@ function goToHeading(id: string) {
   glideTo(() => topAt(heading.getBoundingClientRect().top, margin))
 }
 function goToPage(line: number) {
+  if (!rendered) { pendingJump = () => goToPage(line); return }
   const view = scroll.value
   if (!view || !body.value) return
   if (raw.value) { leaveFor(); glideTo(() => (view.scrollHeight - view.clientHeight) * (Math.max(1, line) - 1) / Math.max(1, totalLines - 1)); return }
@@ -522,6 +525,11 @@ function anchorAt(y: number, precise = false) {
   const view = scroll.value
   if (!view) return {}
   const top = view.getBoundingClientRect().top + y - view.scrollTop
+  // 初次打开停在文首留白里，别为了二分找行把屏外的公式也强制排一遍。
+  if (!view.scrollTop) {
+    const first = sourceBlocks()[0]
+    if (first && first.getBoundingClientRect().top > top) return {}
+  }
   const found = blockAtTop(top), first = found?.getBoundingClientRect()
   // 在第一块正文上面（文首的留白）：没有行可锚，按比例记，回来就是最顶上。
   if (!found || !first || first.top > top) return {}
@@ -684,6 +692,7 @@ function bookmarkAt(top: number) {
 function goToBookmark(position: MarkdownMark) {
   const view = scroll.value
   if (!active || !view) return
+  if (!rendered) { pendingJump = () => goToBookmark(position); return }
   if (raw.value) raw.value = false
   glideTo(() => markTop(position))
 }
@@ -695,6 +704,7 @@ async function renderDocument() {
   widthAnchor = undefined
   ++measureRun
   rendered = false
+  stopGlide()
   blockCache = undefined
   searchIndex = undefined
   searchRanges = []
@@ -741,9 +751,14 @@ async function renderDocument() {
   if (epoch !== current) return
   // 公式和代码多的文档即使字数少，逐块排版也很重。
   heavy.value = !raw.value && (text.length > HEAVY_TEXT || blocks > 64)
+  let shownAt: number | undefined
   if (heavy.value) {
+    // 从头新开才边生成边追加。恢复位置、切换源码和图解都先铺好全文，避免挪动眼前的段落。
+    const stream = current === 1 && startLine <= 1 && !startPart && startOffset === undefined && !targetProgress && !text.includes('```ui')
     // 屏外按组跳过排版，拖窄时只让眼前几组重新断行。
     const groups: string[] = []
+    // 每次提交 Vue 都要比对前面的组，超长文限制在约 32 批。
+    const batch = Math.max(1, Math.ceil(blocks / (8 * 32)))
     let html = '', count = 0, start = 0, depth = 0, began = performance.now()
     const env = {}
     for (let end = 1; end <= tokens.length; end++) {
@@ -752,7 +767,23 @@ async function renderDocument() {
       html += markdown.renderer.render(tokens.slice(start, end), markdown.options, env)
       if (++count === 8 || end === tokens.length) { groups.push(html); html = ''; count = 0 }
       start = end
-      if (end < tokens.length && performance.now() - began > 6) {
+      // 首屏先试两组，铺满后再放大批次，减少首帧的公式排版。
+      const pending = stream && active ? groups.length - sections.value.length : 0
+      const shown = shownAt === activation
+      if (end < tokens.length && (performance.now() - began > 6 || pending >= (shown ? Math.max(8, batch) : 2))) {
+        if (pending >= (shown ? batch : 1)) {
+          sections.value = groups.slice()
+          if (!shown) {
+            await nextTick()
+            if (current !== epoch) return
+            const view = scroll.value!
+            // 正文已越过视口底部、滚动条已占位再撤遮罩，避免露出临时页尾。
+            if (active && body.value!.lastElementChild!.getBoundingClientRect().bottom >= view.getBoundingClientRect().bottom) {
+              shownAt = activation
+              emit('ready', { text, headings: headings.value })
+            }
+          }
+        }
         await new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 80 }))
         if (current !== epoch) return
         began = performance.now()
@@ -761,7 +792,11 @@ async function renderDocument() {
     sections.value = groups
   } else sections.value = [raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})]
   blockCache = undefined
-  if (active) { emit('ready', { text, headings: headings.value }); emit('text', text) }
+  const shown = shownAt === activation
+  if (active) {
+    if (!shown) emit('ready', { text, headings: headings.value })
+    emit('text', text)
+  }
   await nextTick()
   if (epoch !== current) return
   // 文档里的 ui 代码块（总结文档里的图解、可交互界面）：先画出来再恢复滚动位置，它们会撑开高度。
@@ -784,7 +819,7 @@ async function renderDocument() {
     }
     cachedProgress = room ? view.scrollTop / room : 0
   } else {
-    if (active && scroll.value) scroll.value.scrollTop = targetProgress ? Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * targetProgress : 0
+    if (active && scroll.value && !shown) scroll.value.scrollTop = targetProgress ? Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * targetProgress : 0
     else if (line) { cachedLine = line; cachedPart = part }
     cachedProgress = targetProgress
   }
@@ -794,7 +829,10 @@ async function renderDocument() {
   measureBlocks()
   if (settle && active && scroll.value) holdAt(settle)
   if (body.value) restoreNotes(body.value, props.documentId)
-  if (searchQuery.value.trim()) runSearch(true, false)
+  if (searchQuery.value.trim() && !searchTimer) runSearch(true, searchPending)
+  // 首屏已可点击时，跳转目标可能还没挂载。
+  pendingJump?.()
+  pendingJump = undefined
   progress()
   // 长文还在分批量高度时，恢复的位置还会挪一点：量完再定位（measureBlocks 结束时）。
   if (!measurePending) centerOutline()
@@ -857,10 +895,10 @@ function layReferences() {
   if (rendered && searchQuery.value.trim()) runSearch(true, false)
 }
 function startReferences() {
-  if (!rendered || raw.value) return
+  if (raw.value) return
   refWanted = true
   clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek()
-  layReferences()
+  if (rendered) layReferences()
   void library.setSetting(refKey, '1').catch(() => {})
 }
 function refKeydown(event: KeyboardEvent) {
@@ -1034,6 +1072,7 @@ function getViewState() {
 }
 function suspend() {
   if (!active) return
+  pendingJump = undefined
   widthDragging = false; widthAnchor = undefined
   if (rendered) { cachedProgress = viewProgress(); cachedLine = currentLine; cachedPart = currentPart; cachedAnchor = readingAnchor() }
   // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
