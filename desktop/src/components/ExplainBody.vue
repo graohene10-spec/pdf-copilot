@@ -6,6 +6,7 @@ import 'katex/dist/katex.min.css'
 import { renderMarkdown } from '../ai/render'
 import { thinkingTitle, writingUi } from '../ai/greeting'
 import { useSettings } from '../settings'
+import { requestAiSettings } from '../ui/explain-events'
 import AssistantMark from './AssistantMark.vue'
 import type { Explain } from '../ai/explain'
 
@@ -26,7 +27,7 @@ const title = computed(() => thinkingTitle(props.item.id, props.item.reasoning, 
 // 解释里的 ```ui 块画成可以操作的界面（Intelligent UI）。
 const body = ref<HTMLElement>()
 watch(() => [props.item.text, props.item.status], () => { void nextTick(() => { if (body.value && props.item.text.includes('```ui')) mountIntelligentUi(body.value, { streaming: props.item.status === 'running' }) }) }, { immediate: true, flush: 'post' })
-function openSettings() { window.dispatchEvent(new CustomEvent('kaizhi:open-ai-settings')) }
+function openSettings() { requestAiSettings() }
 </script>
 
 <template>

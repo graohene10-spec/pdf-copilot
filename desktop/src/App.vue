@@ -22,6 +22,7 @@ import { createReaderProgress } from './reader/progress'
 import { installGlassContrast } from './ui/glass-contrast'
 import { restoreLeavingPanel } from './ui/panel-transition'
 import { useAssistantWidth } from './ui/use-assistant-width'
+import { listenExplainEvents, type ExplainMenuEvent } from './ui/explain-events'
 import { watchGridReflow } from './ui/grid-reflow'
 import BookmarkRail from './components/BookmarkRail.vue'
 import ClaudeBurst from './components/ClaudeBurst.vue'
@@ -901,8 +902,9 @@ function middleClick(event: MouseEvent) {
   else runExplain(target, event.clientX, event.clientY, undefined, visual)
 }
 const openAiSettings = () => openSettings('ai')
+let stopExplainEvents: () => void
 // 解释卡片 / Markdown 释义的右键菜单。
-function explainMenu(event: CustomEvent<{ kind: 'card' | 'note'; id: string; x: number; y: number }>) {
+function explainMenu(event: ExplainMenuEvent) {
   const { kind, id, x, y } = event.detail
   const card = kind === 'card' ? explainCards.find(item => item.id === id) : undefined, note = kind === 'note' ? shownNotes.get(id) : undefined
   const item: Explain | undefined = card?.item || note?.item
@@ -2348,8 +2350,7 @@ onMounted(async () => {
   document.addEventListener('mouseup', prewarmOnSelection)
   document.addEventListener('pointerdown', sideOutside, true)
   document.addEventListener('pointerdown', menuPointerDown, true)
-  window.addEventListener('kaizhi:open-ai-settings', openAiSettings)
-  window.addEventListener('kaizhi:explain-menu', explainMenu as EventListener)
+  stopExplainEvents = listenExplainEvents(openAiSettings, explainMenu)
   document.addEventListener('wheel', wheel, { capture: true, passive: false })
   document.addEventListener('dragenter', dragEnter)
   document.addEventListener('dragover', dragOver)
@@ -2393,7 +2394,7 @@ async function recoverSession() {
   for (const id of ids) { const doc = documents.value.find(item => item.id === id); if (doc) await openDocument(doc) }
   notify(ids.length ? '页面出错后已重新载入，文档已重新打开。' : '页面出错后已重新载入。')
 }
-onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, true); document.removeEventListener('pointermove', rightMove, true); document.removeEventListener('mouseup', autoTranslate); document.removeEventListener('mousedown', middleDown); document.removeEventListener('auxclick', middleClick); document.removeEventListener('mouseup', hintOnSelection); document.removeEventListener('mouseup', prewarmOnSelection); document.removeEventListener('pointerdown', sideOutside, true); window.removeEventListener('kaizhi:open-ai-settings', openAiSettings); window.removeEventListener('kaizhi:explain-menu', explainMenu as EventListener); closeLooseCards(); stopAutoCheck(); clearTimeout(enteringTimer); disposed = true; ++openEpoch; dismissCaptureQuick(); stopDropListening?.(); clearWheelZoom(); readerInstances.clear(); glassContrast?.dispose(); document.removeEventListener('keydown', keydown); document.removeEventListener('pointerdown', touchEscape, true); document.removeEventListener('focusin', touchEscape, true); document.removeEventListener('contextmenu', appContextMenu); document.removeEventListener('wheel', wheel, true); document.removeEventListener('dragenter', dragEnter); document.removeEventListener('dragover', dragOver); document.removeEventListener('dragleave', dragLeave); document.removeEventListener('drop', fileDrop); document.removeEventListener('selectionchange', selectionChanged); document.removeEventListener('scroll', dismissSelectionAction, true); document.removeEventListener('scroll', captureViewportChanged, true); window.removeEventListener('resize', dismissSelectionAction); window.removeEventListener('resize', captureViewportChanged); closeAllChats(); forgetAllPasswords(); systemTheme.removeEventListener('change', applyTheme); flushProgress(); for (const timer of indexTimers.values()) clearTimeout(timer); clearTimeout(queryTimer); clearTimeout(toastTimer) })
+onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, true); document.removeEventListener('pointermove', rightMove, true); document.removeEventListener('mouseup', autoTranslate); document.removeEventListener('mousedown', middleDown); document.removeEventListener('auxclick', middleClick); document.removeEventListener('mouseup', hintOnSelection); document.removeEventListener('mouseup', prewarmOnSelection); document.removeEventListener('pointerdown', sideOutside, true); stopExplainEvents(); closeLooseCards(); stopAutoCheck(); clearTimeout(enteringTimer); disposed = true; ++openEpoch; dismissCaptureQuick(); stopDropListening?.(); clearWheelZoom(); readerInstances.clear(); glassContrast?.dispose(); document.removeEventListener('keydown', keydown); document.removeEventListener('pointerdown', touchEscape, true); document.removeEventListener('focusin', touchEscape, true); document.removeEventListener('contextmenu', appContextMenu); document.removeEventListener('wheel', wheel, true); document.removeEventListener('dragenter', dragEnter); document.removeEventListener('dragover', dragOver); document.removeEventListener('dragleave', dragLeave); document.removeEventListener('drop', fileDrop); document.removeEventListener('selectionchange', selectionChanged); document.removeEventListener('scroll', dismissSelectionAction, true); document.removeEventListener('scroll', captureViewportChanged, true); window.removeEventListener('resize', dismissSelectionAction); window.removeEventListener('resize', captureViewportChanged); closeAllChats(); forgetAllPasswords(); systemTheme.removeEventListener('change', applyTheme); flushProgress(); for (const timer of indexTimers.values()) clearTimeout(timer); clearTimeout(queryTimer); clearTimeout(toastTimer) })
 </script>
 
 <template>

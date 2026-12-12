@@ -6,6 +6,7 @@ import 'katex/dist/katex.min.css'
 import { renderMarkdown } from '../ai/render'
 import AppIcon from './AppIcon.vue'
 import { hintLearned, offerHint } from '../ui/hints'
+import { requestExplainMenu } from '../ui/explain-events'
 import ThoughtChip from './ThoughtChip.vue'
 import ExplainBody from './ExplainBody.vue'
 import '../styles/explain-shared.css'
@@ -113,7 +114,7 @@ function togglePin() {
 }
 function toggleFollow() { props.card.follow = props.card.follow === 'page' ? 'screen' : 'page'; hintLearned('explain-layer') }
 // 右键：交给应用的菜单（复制、换个讲法、钉住、图层、关闭），不弹浏览器自带的那个。
-function menu(event: MouseEvent) { window.dispatchEvent(new CustomEvent('kaizhi:explain-menu', { detail: { kind: 'card', id: props.card.id, x: event.clientX, y: event.clientY } })) }
+function menu(event: MouseEvent) { requestExplainMenu({ kind: 'card', id: props.card.id, x: event.clientX, y: event.clientY }) }
 // 拖动只按指针走过的距离挪，不去量卡片的外框：草稿主题的便签是歪着贴的，量出来的外框比它实际的位置偏一点，松手时会跳一下。
 function startDrag(event: PointerEvent) {
   if (event.button !== 0 || (event.target as HTMLElement).closest('button, input')) return
