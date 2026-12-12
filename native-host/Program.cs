@@ -199,6 +199,13 @@ namespace PdfCopilot {
                     var frames = new NativeFrames(stream, stream); frames.Write(Json.Obj("id", "汉字", "type", "status")); stream.Position = 0;
                     if (Json.Text(frames.Read(), "id") != "汉字") throw new Exception();
                 }
+                using (var stream = new MemoryStream()) {
+                    var frames = new NativeFrames(stream, stream);
+                    string prefix = new string('x', 32767), suffix = "\U0001F600!";
+                    frames.WriteTextChunks("test", "delta", prefix + suffix);
+                    stream.Position = 0;
+                    if (Json.Text(frames.Read(), "text") != prefix || Json.Text(frames.Read(), "text") != suffix || frames.Read() != null) throw new Exception();
+                }
                 ClientRequest.Parse(Json.Obj("id", "test", "type", "chat", "text", "你好", "images", new[] { "data:image/png;base64,iVBORw==" }));
                 bool rejected = false;
                 try { ClientRequest.Parse(Json.Obj("id", "test", "type", "shell", "command", "anything")); } catch (InvalidDataException) { rejected = true; }

@@ -28,8 +28,6 @@ pub fn resolve_asset(document: &Path, relative_path: &str) -> Result<PathBuf> {
     Ok(resolved)
 }
 
-/// 总结存在哪：原文档所在的文件夹，文件名「原名 · 总结.md」，重名就加序号。
-/// `previous` 是这段对话上一次存出来的那份；它还在同一个文件夹里、也是 Markdown 时就覆盖它，不再多出一份。
 /// 把读者或助手给的名字收拾成能当文件名用的：去掉路径分隔符和系统不认的字符，不带扩展名。
 pub fn clean_stem(name: &str) -> Result<String> {
     let kept: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')).take(120).collect();
@@ -41,6 +39,8 @@ pub fn clean_stem(name: &str) -> Result<String> {
     Ok(cleaned)
 }
 
+/// 总结存在哪：原文档所在的文件夹，文件名「原名 · 总结.md」，重名就加序号。
+/// `previous` 是这段对话上一次存出来的那份；它还在同一个文件夹里、也是 Markdown 时就覆盖它，不再多出一份。
 /// `name` 是助手给这份总结起的名字；没有或者不能用，就叫「原名 · 总结」。
 pub fn summary_path(source: &Path, previous: Option<&Path>, name: Option<&str>) -> Result<PathBuf> {
     let folder = source.parent().ok_or("文档目录无效")?.canonicalize().map_err(|_| "原文档所在的文件夹已不存在")?;

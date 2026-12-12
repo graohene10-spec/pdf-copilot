@@ -1,12 +1,9 @@
 using System;
-using System.Collections.Generic;
-using System.Threading;
 
 namespace PdfCopilot {
     // In-process deterministic app-server fixture. Explicit test CLI only; never uses the network.
     internal static class ProtocolFixture {
         private static readonly object Gate = new object();
-        private static bool cancelled;
         private static void Emit(object value) { lock (Gate) { Console.WriteLine(Json.Encode(value)); Console.Out.Flush(); } }
         internal static int Run(string mode) {
             Console.InputEncoding = System.Text.Encoding.UTF8; Console.OutputEncoding = new System.Text.UTF8Encoding(false);
@@ -76,14 +73,13 @@ namespace PdfCopilot {
                     }
                     continue;
                 } else if (method == "turn/interrupt") {
-                    cancelled = true;
                     Emit(Json.Obj("method", "turn/completed", "params", Json.Obj("threadId", "fixture-thread", "turn", Json.Obj("id", "fixture-turn", "status", "interrupted"))));
                 } else if (method == "thread/unsubscribe") result = Json.Obj("status", "unsubscribed");
                 else if (Json.Get(message, "error") != null) return 0;
                 else { Emit(Json.Obj("id", id, "error", Json.Obj("code", -32601, "message", "Unknown fixture method."))); continue; }
                 Emit(Json.Obj("id", id, "result", result));
             }
-            return cancelled ? 0 : 0;
+            return 0;
         }
         private static void EmitDocumentImage(int page) {
             Emit(Json.Obj("method", "item/tool/call", "id", "fixture-pdf-call-" + page, "params", Json.Obj("threadId", "fixture-thread", "turnId", "fixture-turn", "callId", "upstream-" + page, "tool", "pdf_view", "arguments", Json.Obj("page", page, "block_id", null))));

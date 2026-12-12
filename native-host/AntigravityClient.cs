@@ -437,7 +437,7 @@ namespace PdfCopilot {
                 // closes the session, so the notice is not kept in a conversation that a later question would continue.
                 string appeal = AccountNotice.Appeal(answer);
                 if (appeal != null) throw new InvalidOperationException(AccountNotice.Marker + appeal);
-                if (held != "") Forward(req.Id, "agent_message_chunk", held);
+                if (held != "") frames.WriteTextChunks(req.Id, "delta", held);
                 if (reason != "end_turn") throw new InvalidOperationException("Antigravity stopped: " + (reason == "" ? "missing stopReason" : reason) + ".");
                 return Json.Get(result, "usage");
             }
@@ -580,14 +580,7 @@ namespace PdfCopilot {
                         }
                     }
                 }
-                Forward(target, kind, text);
-            }
-            private void Forward(string target, string kind, string text) {
-                for (int at = 0; at < text.Length;) {
-                    int count = Math.Min(32768, text.Length - at);
-                    if (at + count < text.Length && Char.IsHighSurrogate(text[at + count - 1])) count--;
-                    frames.Write(Json.Obj("id", target, "event", kind == "agent_message_chunk" ? "delta" : "reasoning", "text", text.Substring(at, count))); at += count;
-                }
+                frames.WriteTextChunks(target, kind == "agent_message_chunk" ? "delta" : "reasoning", text);
             }
             private void ScheduleCheck() {
                 long first = long.MaxValue; foreach (long due in deadlines.Values) first = Math.Min(first, due);
