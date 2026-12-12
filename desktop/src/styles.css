@@ -2786,9 +2786,11 @@ kbd {
 .markdown-stage.capture-mode .markdown-paper { pointer-events: none; -webkit-user-select: none; user-select: none; }
 .markdown-paper:focus { outline: none; }
 
-/* 长文按组记住高度，视口外只需排组的位置。书写和便签可伸出组边界。 */
-.markdown-paper.heavy > div { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 32em; }
-.markdown-paper.heavy > div:has(> .explain-host, > * > .ink-layer) { content-visibility: visible; }
+/* 测高临时展开时也保留 auto 自带的布局、样式和绘制隔离。书写和便签可伸出组边界。 */
+.markdown-paper.heavy > div { display: flow-root; contain: content; content-visibility: auto; contain-intrinsic-block-size: auto 32em; }
+.markdown-paper.heavy > div:has(> .explain-host, > * > .ink-layer) { contain: none; content-visibility: visible; }
+/* KaTeX 的辅助 MathML 绝对定位在 1px 的裁剪框里，不影响正文高度。测屏外组时只需排可见公式。 */
+.markdown-paper.heavy .katex-mathml { content-visibility: auto; }
 
 /* 手写标记挂在每个顶层段落上，图层向两侧伸到纸边、上下各多出一点，方便在页边写字、圈出整段。 */
 .markdown-paper > div > [data-source-line] { position: relative; }
