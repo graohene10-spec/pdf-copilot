@@ -13,7 +13,7 @@ import CaptureQuickPrompt from './components/CaptureQuickPrompt.vue'
 import { bookProgress, sessions, sessionsReady } from './ai/learning-map'
 import { allConversations, chatPhase, chatState, sendChat, closeChat, closeAllChats, configureRequests, stopChat, notices, dismissNotice, selectConversation, keepImage, pendingImages, setPendingImages, type Notice } from './ai/workspace'
 import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
-import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
+import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
 import { retainReaderEntries } from './reader/cache-policy.mjs'
@@ -23,7 +23,7 @@ import { watchGridReflow } from './ui/grid-reflow'
 import BookmarkRail from './components/BookmarkRail.vue'
 import ClaudeBurst from './components/ClaudeBurst.vue'
 import { nudgeGlassMotion } from './ui/glass-motion'
-import { bookmarks, loadBookmarks, addBookmark, removeBookmark, clearBookmarks, restoreBookmarks, renameBookmark, restyleBookmark, neighbour, type BookmarkPosition, placeBookmark, anchorBookmarks, addReturnMark, keepReturnMark } from './library/bookmarks'
+import { bookmarks, loadBookmarks, addBookmark, removeBookmark, clearBookmarks, restoreBookmarks, renameBookmark, restyleBookmark, neighbour, type Bookmark, type BookmarkPosition, placeBookmark, anchorBookmarks, addReturnMark, keepReturnMark } from './library/bookmarks'
 import { BOOKMARK_ARTS, artOf, addCustomArt, customArtList, loadCustomArts, removeCustomArt } from './library/bookmark-art'
 import { useFullscreen } from './ui/fullscreen'
 import { createEscapeOwner, escapeRoot, looseCard } from './ui/escape'
@@ -182,7 +182,7 @@ const readerInstances = new Map<string, any>()
 const pendingReads = new Map<string, Promise<Uint8Array>>()
 const selectionAction = ref<{ left: number; top: number }>()
 const selection = shallowRef<DocumentSelection>()
-type CaptureQuick = { documentId: string; selection: DocumentSelection; frame: CaptureFrame; pending: boolean; status: string; ownedRequest?: ReturnType<typeof chatState>['request'] }
+type CaptureQuick = SelectionPayload & { frame: CaptureFrame; pending: boolean; status: string; ownedRequest?: ReturnType<typeof chatState>['request'] }
 const captureQuick = shallowRef<CaptureQuick>()
 let captureQuickFrame = 0
 let captureQuickMissing = 0
@@ -452,7 +452,7 @@ async function undoLast() {
 /** 删书签之前记下这几份文档的书签，撤销时整个放回去。 */
 function dropMarks(pairs: [string, string][]) {
   if (!pairs.length) return
-  const before = new Map<string, any[]>()
+  const before = new Map<string, Bookmark[]>()
   for (const [id] of pairs) if (!before.has(id)) before.set(id, [...(bookmarks.get(id) || [])])
   for (const [id, markId] of pairs) removeBookmark(id, markId)
   bookmarkTick.value++
@@ -713,12 +713,16 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: any) {
   }
   return entry
 }
+// 旧版 WebView 可能没有视图过渡 API。
+function bindViewTransition(): Document['startViewTransition'] | undefined {
+  return document.startViewTransition?.bind(document)
+}
 /**
  * 从文档库打开文档用视图过渡：只在合成层对两张快照做淡入淡出，
  * 不必每一帧重算整片玻璃的背景模糊，也不受 PDF 首次解析占用主线程的影响。
  */
 function switchView<T>(change: () => T): Promise<Awaited<T>> | T {
-  const start = (document as any).startViewTransition?.bind(document)
+  const start = bindViewTransition()
   const root = document.documentElement
   if (!start || root.dataset.themeTransition || root.dataset.viewSwitch || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return change()
   root.dataset.viewSwitch = 'open'
@@ -1971,7 +1975,7 @@ function clearPaneSelection(id: string) {
   tab.selection = undefined
   readerInstances.get(id)?.clearSelection?.()
 }
-function consumeSelection(value: { documentId: string; selection: any }) {
+function consumeSelection(value: SelectionPayload) {
   // 助手按原编号报告，选区可能来自同书的任一份。
   const tab = tabs.value.find(tab => (tab.doc.id === value.documentId || sourceId(tab.doc.id) === value.documentId) && toRaw(tab.selection) === toRaw(value.selection))
   if (!tab) return
@@ -2076,7 +2080,7 @@ async function toggleTheme(event?: MouseEvent) {
   const next = { ...preferences.value, appearance: { ...preferences.value.appearance, theme: theme.value === 'dark' ? 'light' as const : 'dark' as const } }
   const save = async () => { await savePreferences(next); await nextTick() }
   // 主题切换：新主题从按钮处以圆形扩散覆盖旧画面（视图过渡，仅快照，不重排）。
-  const start = (document as any).startViewTransition?.bind(document)
+  const start = bindViewTransition()
   if (!start || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     try { await save() } catch (error) { notify(reason(error)) }
     return
@@ -2177,7 +2181,7 @@ watch(() => `${preferences.value.updates.autoCheck}|${preferences.value.updates.
 let appliedStyle: string | undefined
 function applyAppearance() {
   const style = effectiveAppearance.value.style, root = document.documentElement
-  const start = (document as any).startViewTransition?.bind(document)
+  const start = bindViewTransition()
   const animate = appliedStyle !== undefined && appliedStyle !== style && start && !root.dataset.themeTransition && !root.dataset.viewSwitch && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   appliedStyle = style
   if (!animate) { applyTheme(); return }

@@ -6,7 +6,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { manifoldById, nextManifold, buildMesh, THEOREMS, type Mesh, type Note as Knowledge, type Visual, type Vec } from '../sketch/manifolds'
 import { networkById, ML_FACTS, type Graph } from '../sketch/networks'
-import { sketchById, type Env, type Painter, type Sketch, resetSprites } from '../sketch/scenes'
+import { sketchById, type Env, type Painter, type Project, type Sketch, resetSprites } from '../sketch/scenes'
 
 // preview：设置里悬停时的缩略图——只画一个画面，铺满自己的小框，不写旁注、不轮换。
 // covered：被一整页不透明的界面（管理对话）完全盖住、一点都看不见时为真。这时和窗口藏起来一样不画；时间照走，露出来时画面就在它该在的地方。
@@ -199,8 +199,6 @@ const scale = (a: Vec, s: number): Vec => [a[0] * s, a[1] * s, a[2] * s]
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const unit = (a: Vec): Vec => scale(a, 1 / (Math.hypot(...a) || 1))
-
-type Project = (x: number, y: number, z: number) => [number, number, number]
 
 function draw(now: number) {
   const context = surface.getContext('2d')
