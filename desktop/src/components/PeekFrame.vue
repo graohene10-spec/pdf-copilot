@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 书内链接预览小卡片的外框（PDF 的 PagePeek、Markdown 的 MarkdownPeek 共用）：标题栏上是标题和钉住 / 关闭，
-// 钉住以后按住标题栏拖动。下面的滚动区由用的人自己往里放东西（PDF 画好的书页、Markdown 段落的副本），点一下就跳过去。
+// 钉住以后按住标题栏拖动。下面的滚动区接收 PDF 书页或 Markdown 段落的副本，点一下就跳过去。
 // 钉住的小窗默认跟着书页走（和快速解释的卡片一样）：阅读器把它送进书页的滚动层，和书页一起滚、一起缩放；
 // 标题栏上的按钮可以改成停在屏幕上（position: fixed，窗口缩小时收回来）。
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
@@ -32,6 +32,14 @@ function toggleFollow() {
   hintLearned('explain-layer')
   // 换层时节点重新插入，按钮上的键盘焦点会丢：放回去。
   if (focused) void nextTick(() => followButton.value?.focus({ preventScroll: true }))
+}
+function measureWidth() { return scroller.value!.clientWidth }
+// 先铺完全部内容再定位，回报浏览器实际滚到的位置。
+function setContent(content: HTMLElement[], top: number) {
+  const box = scroller.value!
+  for (const child of content) box.append(child)
+  box.scrollTop = top
+  emit('scroll', box.scrollTop)
 }
 // 换层（挪进、挪出滚动层）时节点重新插入，里面滚到的位置会丢：换之前记下，换完放回去。
 watch(() => props.layer, () => { const top = scroller.value?.scrollTop; if (top) void nextTick(() => { if (scroller.value) scroller.value.scrollTop = top }) }, { flush: 'sync' })
@@ -72,7 +80,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { window.removeEventListener('resize', refit); grown?.disconnect(); added?.disconnect() })
 watch(() => props.hidden, hidden => { if (!hidden) refit() })
-defineExpose({ scroller, scale })
+defineExpose({ measureWidth, setContent, scale })
 </script>
 
 <template>
@@ -110,9 +118,9 @@ defineExpose({ scroller, scale })
 :is(.peek-button, .peek-follow):hover:not(:disabled) { background: color-mix(in srgb, var(--surface-ink) 8%, transparent); }
 /* 两个按钮挨着，中间不留标题栏那么宽的缝。 */
 .peek-follow { margin-right: -6px; }
-.peek-scroll { overflow-y: auto; overscroll-behavior: contain; cursor: pointer; scrollbar-width: thin; scrollbar-gutter: stable; }
-/* 底边渐隐：约一行高，渐到滚动区的底色（PDF 是书页的白纸 / 深色纸，Markdown 是小窗的底色，见 --peek-fade）；滚动条那一条不盖。 */
-.peek-fade { position: absolute; left: 0; right: 10px; bottom: 0; height: 24px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--peek-fade, var(--surface))); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.peek-scroll { overflow-y: auto; overscroll-behavior: contain; cursor: pointer; scrollbar-width: thin; scrollbar-gutter: stable; background: var(--peek-paper, transparent); }
+/* 底边渐隐：约一行高，渐到滚动区的底色（PDF 是书页的白纸 / 深色纸，Markdown 是小窗的底色）；滚动条那一条不盖。 */
+.peek-fade { position: absolute; left: 0; right: 10px; bottom: 0; height: 24px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--peek-paper, var(--surface))); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
 .peek-fade.shown { opacity: 1; }
 /* 暖色的线条很淡：预览窗下沿切在一行字中间时，和底下书页露出的半行连成了「叠字」。描深一点。 */
 :root[data-style='warm'] .page-peek { border-color: var(--line-strong); }
