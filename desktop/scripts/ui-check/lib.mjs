@@ -148,7 +148,8 @@ export async function newSession(browser, { allowed, width = 1600, height = 1000
   return { context, page, errors, noise, blocked }
 }
 
-// ---- 现造的测试书（照 pdf-toc-ui-check.mjs 的写法：中文用不嵌入的 STSong-Light） ----------------------
+// ---- 现造的 PDF：中文用不嵌入的 STSong-Light（UniGB-UCS2-H），pdf.js 用系统字体画，文字层照常取得到 ----
+// boxes：每页的大小 [宽, 高]，缺省 500×700。outline 的每条是 [标题, 页, 落点高度?]，落点高度缺省是页顶。
 export function writePdf(pageList, { outline, boxes = [] } = {}) {
   const objects = []
   const add = value => { objects.push(value); return objects.length }
@@ -179,8 +180,9 @@ export function writePdf(pageList, { outline, boxes = [] } = {}) {
   return Buffer.from(body)
 }
 const BODY = ['这一页是正文，用来撑起页面，让标题的字号显得大一些。', '群论里常说的运算满足结合律，有单位元，也有逆元。', '下面几行只是凑数的文字，读起来没有什么意思。', '再写一行正文，保证这一页的大多数字都是正文字号。']
-const bodyLines = (n, from, page) => Array.from({ length: n }, (_, i) => ({ text: BODY[(i + page) % BODY.length], size: 11, x: 60, y: from - i * 18 }))
-// 章 22 号字在页顶，节 15 号字；第 15 页上下两节，第 23 页章名和第一节同页（同 pdf-toc-ui-check）。
+export const bodyLines = (n, from, page) => Array.from({ length: n }, (_, i) => ({ text: BODY[(i + page) % BODY.length], size: 11, x: 60, y: from - i * 18 }))
+// 章 22 号字、在页顶；节 15 号字、在页中间；正文 11 号字，页脚印页码。第 6 页有一条定理，第 20 页引用它（书内链接 1 处）。
+// 第 15 页上下两节；第 23 页章名和第一节同页（当前章节要按页内位置分清）。
 export const HEADS = { 2: [['第 1 章 群的定义', 22]], 5: [['1.1 运算与单位元', 15]], 8: [['1.2 子群', 15]], 12: [['第 2 章 同态', 22]], 15: [['2.1 核与像', 15], ['2.2 同构定理', 15]], 23: [['第 3 章 群作用', 22], ['3.1 轨道', 15]], 31: [['3.2 稳定子', 15]], 36: [['第 4 章 西罗定理', 22]] }
 export const TOC_EXPECTED = Object.entries(HEADS).flatMap(([page, list]) => list.map(([title]) => ({ title, page: Number(page) })))
 /** 没有书签、40 页、认得出 10 条目录的小书。 */
