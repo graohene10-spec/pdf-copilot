@@ -486,11 +486,9 @@
   justify-content: center;
   width: 34px;
   height: 34px;
-  padding: 0;
   border-radius: var(--r-full);
   border-color: transparent;
   background: transparent;
-  color: var(--control-ink);
   transition: background var(--dur-1) var(--ease-soft),
               border-color var(--dur-1) var(--ease-soft),
               color var(--dur-1) var(--ease-soft);
@@ -500,7 +498,6 @@
   /* 明确可见的悬停底，保证图标按钮永远找得到。 */
   background: var(--control-hover);
   border-color: transparent;
-  color: var(--control-ink);
 }
 
 .numeric {

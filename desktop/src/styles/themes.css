@@ -667,10 +667,6 @@
   font-family: var(--font-mono);
 }
 
-:root[data-style='sketch'] .answer-body .katex {
-  font-family: KaTeX_Main, 'Times New Roman', serif;
-}
-
 /* ---- 纸：面板与卡片 ---------------------------------------------------- */
 
 :root[data-style='sketch'] :is(.app-sidebar, .ai-pane, .settings-dialog, .confirm-dialog, .document-details, .document-outline, .context-menu, .split-picker, .update-card, .history-menu, .toast-message) {
@@ -1395,11 +1391,6 @@
 :root[data-style='sketch'] .page-slot,
 :root[data-style='sketch'] .markdown-paper {
   box-shadow: 1px 1px 0 rgb(60 50 30 / .1), 2px 3px 4px rgb(60 50 30 / .2);
-}
-
-:root[data-style='sketch'] :is(.pdf-scroll, .markdown-scroll) {
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 /* 书签：夹在书页边上的小画签（画面见 library/bookmark-art.ts），略歪一点，指上去摆正；手写书签名写在黄色便签上。 */
