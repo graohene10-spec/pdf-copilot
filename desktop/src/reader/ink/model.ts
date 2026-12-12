@@ -23,7 +23,7 @@ export interface InkStroke {
 }
 export interface InkDocument { version: 1; pages: Map<number, InkStroke[]> }
 
-export const INK_VERSION = 1
+const INK_VERSION = 1
 export const PAGE_UNITS = 1000
 /** Stored coordinates are integers in 1/INK_GRID of the page (sub-pixel at 400% zoom). */
 export const INK_GRID = 10000
@@ -31,9 +31,9 @@ export const MAX_INK_POINTS = 120_000
 export const MAX_STROKE_POINTS = 6000
 /** The native settings table refuses values over 1 MiB. */
 export const MAX_INK_CHARS = 1_000_000
-export const INK_TOOLS: readonly InkTool[] = ['pen', 'highlighter', 'underline']
+const INK_TOOLS: readonly InkTool[] = ['pen', 'highlighter', 'underline']
 
-export interface InkColor { value: string; label: string }
+interface InkColor { value: string; label: string }
 export const INK_COLORS: readonly InkColor[] = [
   { value: '#c62f2a', label: '红墨水' },
   { value: '#1d4fae', label: '蓝墨水' },
@@ -46,7 +46,7 @@ export const DEFAULT_COLORS: Readonly<Record<InkTool, string>> = { pen: '#c62f2a
 export const DEFAULT_SIZES: Readonly<Record<InkTool, number>> = { pen: .0032, highlighter: .024, underline: .0036 }
 export const HIGHLIGHTER_OPACITY = .5
 
-export const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 
 /** Client coordinates → normalized page coordinates, clamped to the page. */
 export function normalizePoint(clientX: number, clientY: number, rect: { left: number; top: number; width: number; height: number }): [number, number] {
@@ -109,7 +109,7 @@ export function underlineCenterline(start: [number, number], end: [number, numbe
   return points
 }
 
-export function strokeOptions(tool: InkTool, size: number, last = true): StrokeOptions {
+function strokeOptions(tool: InkTool, size: number, last = true): StrokeOptions {
   if (tool === 'highlighter') return { size, thinning: .08, smoothing: .7, streamline: .55, simulatePressure: false, start: { cap: true, taper: 0 }, end: { cap: true, taper: 0 }, last }
   if (tool === 'underline') return { size, thinning: .55, smoothing: .55, streamline: .2, simulatePressure: false, start: { cap: true, taper: size * 2 }, end: { cap: true, taper: size * 4 }, last }
   // Pen: simulated pressure thins fast movements, and both ends taper like a nib.
@@ -118,7 +118,7 @@ export function strokeOptions(tool: InkTool, size: number, last = true): StrokeO
 
 const fixed = (value: number) => Math.round(value * 100) / 100
 /** Closed outline polygon → smooth SVG path (quadratic midpoints). */
-export function outlineToPath(outline: number[][]): string {
+function outlineToPath(outline: number[][]): string {
   if (outline.length < 3) return ''
   const mid = (a: number[], b: number[]) => `${fixed((a[0] + b[0]) / 2)},${fixed((a[1] + b[1]) / 2)}`
   let path = `M${fixed(outline[0][0])},${fixed(outline[0][1])} Q${fixed(outline[1][0])},${fixed(outline[1][1])} ${mid(outline[1], outline[2])} T`

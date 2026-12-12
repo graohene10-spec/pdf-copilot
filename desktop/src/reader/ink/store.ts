@@ -2,7 +2,7 @@
 // reopened from the cache see the same strokes and the same undo history.
 import { countPoints, emptyInk, inkKey, parseInk, serializeInk, MAX_INK_CHARS, MAX_INK_POINTS, type InkDocument, type InkStroke } from './model.ts'
 
-export interface InkStorage { getSetting(key: string): Promise<string | null>; setSetting(key: string, value: string): Promise<void> }
+interface InkStorage { getSetting(key: string): Promise<string | null>; setSetting(key: string, value: string): Promise<void> }
 type Operation =
   | { kind: 'add'; page: number; stroke: InkStroke }
   | { kind: 'erase'; page: number; removed: { stroke: InkStroke; index: number }[] }
@@ -10,10 +10,10 @@ type Operation =
   | { kind: 'clearAll'; page: null; pages: [number, InkStroke[]][] }
   | { kind: 'recolor'; page: null; changes: { page: number; before: InkStroke; after: InkStroke }[] }
   | { kind: 'group'; page: null; operations: Operation[] }
-export type InkListener = (page: number | null) => void
+type InkListener = (page: number | null) => void
 
 const HISTORY = 200
-export const SAVE_DELAY = 700
+const SAVE_DELAY = 700
 
 export class InkStore {
   readonly key: string | null

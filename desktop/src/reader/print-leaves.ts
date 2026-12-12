@@ -9,7 +9,7 @@
 // 这个文件开头的几何部分不碰 DOM，单元测试直接加载。
 
 type Theme = { paper: string; page: string; ink: string; red: string; pale: number; field: number; line: number; soft: number; dot: number }
-export type Side = 'l' | 'r'
+type Side = 'l' | 'r'
 const THEMES: Record<'light' | 'dark', Theme> = {
   light: { paper: '#f2efe8', page: '#fefdfa', ink: '#161412', red: '#c3301b', pale: .07, field: .05, line: .42, soft: .2, dot: .38 },
   dark: { paper: '#171614', page: '#1f1e1a', ink: '#eee9df', red: '#e8553d', pale: .1, field: .065, line: .4, soft: .2, dot: .36 },

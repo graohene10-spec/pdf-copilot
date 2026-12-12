@@ -1,5 +1,5 @@
 export const READER_CACHE_BYTES = 96 * 1024 * 1024;
-export const LARGE_DOCUMENT_BYTES = 32 * 1024 * 1024;
+const LARGE_DOCUMENT_BYTES = 32 * 1024 * 1024;
 
 /** Keep entries in least-to-most-recent order, always retaining the active file
  * and every file still shown in a side-by-side pane.

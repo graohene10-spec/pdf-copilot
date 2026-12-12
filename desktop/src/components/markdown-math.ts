@@ -2,7 +2,7 @@ import type MarkdownIt from 'markdown-it'
 import katex from 'katex'
 
 const MAX_FORMULA_LENGTH = 4000
-export function renderFormula(source: string, displayMode: boolean): string {
+function renderFormula(source: string, displayMode: boolean): string {
   if (source.length > MAX_FORMULA_LENGTH) return '<span class="formula-notice">公式过长，已省略渲染。</span>'
   return katex.renderToString(source, { displayMode, throwOnError: false, trust: false, strict: 'ignore', maxExpand: 64, maxSize: 30, output: 'htmlAndMathml' })
 }

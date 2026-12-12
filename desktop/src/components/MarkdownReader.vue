@@ -10,6 +10,7 @@ import { markdownTextIndex, markdownSearchRanges, markdownSearchHighlighter } fr
 import { rectangleSelector } from '../../../extension/reader/selection.mjs'
 import { regionText, captureRegion } from '../reader/markdown-capture'
 import { usePdfInk } from '../reader/ink/use-ink'
+import type { InkView } from '../reader/ink/layers'
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
 import { selectionText } from '../reader/selection-text'
@@ -18,9 +19,10 @@ import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import ReferenceButton from './ReferenceButton.vue'
 import MarkdownPeek from './MarkdownPeek.vue'
+import { centerInPanel, peekBounds } from '../reader/panel-geometry'
 import type { PeekDock } from '../reader/peek-follow'
 import { refIdle, type RefState } from '../reader/reference-status'
-import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement, type MdRefTarget } from '../reader/markdown-links'
+import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement } from '../reader/markdown-links'
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
 
 const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
@@ -224,11 +226,6 @@ function centerOutline() {
     if (panel && item) centerInPanel(panel, item)
   })
 }
-/** 把目录里的一项滚到面板正中（一下到位）。 */
-function centerInPanel(panel: HTMLElement, item: HTMLElement) {
-  const box = panel.getBoundingClientRect(), at = item.getBoundingClientRect(), ratio = box.height / panel.offsetHeight || 1
-  panel.scrollTop += (at.top + at.height / 2 - box.top - box.height / 2) / ratio
-}
 function toggleOutline() {
   // 焦点在目录里时收起：焦点回到「目录」按钮。
   const focused = !!outlinePanel.value?.contains(document.activeElement)
@@ -426,7 +423,7 @@ const inkPage = ref(1)
 /** The same `views` / `sizes` shape as the PDF viewer, with one "page" per top-level block (keyed by its source line). */
 function inkViewer() {
   const article = body.value, view = scroll.value
-  const views = new Map<number, { number: number; slot: HTMLElement }>()
+  const views = new Map<number, InkView>()
   if (!article || !view || raw.value || !rendered || (!ink.state.enabled && !ink.state.pageHasInk)) return { views, sizes: { get: () => undefined } }
   const bounds = view.getBoundingClientRect(), reach = bounds.height * 1.5
   for (const block of article.querySelectorAll<HTMLElement>(':scope > div > [data-source-line]')) {
@@ -893,7 +890,7 @@ function layReferences() {
   clearReferenceLinks(article)
   const collected = collectBlocks(article)
   refBlocks = collected.elements
-  refState.value = { ...refIdle, phase: 'done', count: layReferenceLinks(article, collected) }
+  refState.value = { ...refIdle, phase: 'done', count: layReferenceLinks(collected) }
   // 文字节点拆开了：搜索按新的节点重建。
   searchIndex = undefined
   if (rendered && searchQuery.value.trim()) runSearch(true, false)
@@ -1011,14 +1008,10 @@ function dismissPeek() { if (!peeks.value.some(item => !item.pinned)) return fal
 function openPeek(link: HTMLElement, x: number, y: number) {
   const spot = spotOf(link)
   if (!spot || !spotElement(spot) || hoverLink !== link || !active || raw.value || !link.isConnected) return
-  // 维基百科那样的小卡片，挂在链接上：左沿对着链接的左端，窗口太窄就收窄，不出窗口；下面放得下就放在链接下面，不然放上面。
-  // 引用折成两行时按指着的那一行摆。head：标题栏 30 加上下两条边线。
+  // 引用折成两行时按指着的那一行摆。
   const rects = [...link.getClientRects()]
   const at = rects.find(rect => y >= rect.top - 1 && y <= rect.bottom + 1 && x >= rect.left - 1 && x <= rect.right + 1) || rects[0] || link.getBoundingClientRect()
-  const head = 32, width = Math.min(420, window.innerWidth - 16), height = 240
-  const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
-  const below = at.bottom + 6, above = at.top - 6 - height - head
-  const top = below + height + head <= window.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, window.innerHeight - height - head - 8)) : above
+  const { left, top, width, height } = peekBounds(at)
   const anchor = link.closest<HTMLElement>('[data-source-line]') || undefined, line = anchor?.dataset.sourceLine
   peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, spot, left, top, width, height, pinned: false, anchor, from: line ? { line, nth: [...blocksAt(line)!].indexOf(anchor!) } : undefined, dock: { follow: line ? 'page' : 'screen' }, font: peekFont.value }]
 }

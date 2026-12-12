@@ -4,27 +4,29 @@
 // 外框（标题栏、钉住、拖动、收回）在 PeekFrame 里，和 Markdown 的预览共用。
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { OPS } from 'pdfjs-dist'
+import type * as pdfjs from 'pdfjs-dist'
+import type { PDFOperatorList, RenderParameters, TextItem } from 'pdfjs-dist/types/src/display/api'
 import PeekFrame from './PeekFrame.vue'
 import { imageUnits, classifyImages, photoLayer } from '../reader/dark-pages.mjs'
 import { layout } from '../reader/references'
-import type { PeekDock } from '../reader/peek-follow'
+import type { PeekDock, PeekEvents } from '../reader/peek-follow'
 
 /** fraction：目标那一处在页面里的高度比例（0 是页顶）；原书链接只给了页码时没有，从这页第一行字开始。
  *  column：书内链接的目标所在那一栏的横向范围（页面坐标）；原书链接没有，按这一页字的范围截。
  *  hidden：暂时藏起来（放映时），画好的页、滚到的位置、窗口位置都留着，露出来时原样回来。
  *  scroll：切走再切回来时小窗重新挂上，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。
  *  dock / anchor / layer：钉住后跟着书页走用的（锚是链接所在的那一页），原样交给 PeekFrame。 */
-const props = defineProps<{ pdf: any; page: number; fraction?: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null }>()
-const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
+const props = defineProps<{ pdf: pdfjs.PDFDocumentProxy; page: number; fraction?: number; column?: [number, number]; label?: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null }>()
+const emit = defineEmits<PeekEvents>()
 const restored = props.scroll !== undefined
 const frame = ref<InstanceType<typeof PeekFrame>>()
 const scroller = computed(() => frame.value?.scroller)
-const tasks: any[] = []
+const tasks: pdfjs.RenderTask[] = []
 let gone = false
 // 栏两侧在卡片里各留的白（CSS 像素）。
 const PAD = 10
 /** 铺好的纸：哪一页、怎么画（视口）、现在的画布、画布是按几倍画的（1 是刚出现时的大小）。 */
-const sheets: { page: any; viewport: any; canvas: HTMLCanvasElement; drawn: number }[] = []
+const sheets: { page: pdfjs.PDFPageProxy; viewport: pdfjs.PageViewport; canvas: HTMLCanvasElement; drawn: number }[] = []
 
 // ---- 放大后重画清楚 ----
 // 跟着书页放大时整张小窗是被 transform 放大的，画布还是刚出现时的像素，字会糊。停下来一会儿后按放大后的大小重画一遍：
@@ -33,7 +35,7 @@ const sheets: { page: any; viewport: any; canvas: HTMLCanvasElement; drawn: numb
 const SHARP_PIXELS = 8_000_000
 /** painted：头一遍画完了没有（没画完不重画，免得和它抢同一张纸）；sharpRun：第几次重画，新的一次开始后旧的那次就此停下；
  *  sharpTask：正在重画的那一张（只留这一个：画完的任务还抓着它的画布，攒着不放会把换下来的画布都留在内存里）。 */
-let painted = false, sharpTimer = 0, sharpRun = 0, sharpTask: any
+let painted = false, sharpTimer = 0, sharpRun = 0, sharpTask: pdfjs.RenderTask | undefined
 async function sharpen() {
   if (gone || !painted) return
   const run = ++sharpRun, dpr = window.devicePixelRatio || 1
@@ -43,7 +45,8 @@ async function sharpen() {
     if (Math.abs(want - sheet.drawn) < .05) continue
     const canvas = document.createElement('canvas'), density = dpr * want
     canvas.width = Math.floor(sheet.viewport.width * density); canvas.height = Math.floor(sheet.viewport.height * density)
-    const task = sharpTask = sheet.page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport: sheet.viewport, transform: density === 1 ? null : [density, 0, 0, density, 0, 0], background: 'white' })
+    // PDF.js 6.4 实际默认从 canvasContext 取 canvas，transform 默认为 null，声明没有覆盖这两点。
+    const task = sharpTask = sheet.page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport: sheet.viewport, transform: density === 1 ? null : [density, 0, 0, density, 0, 0], background: 'white' } as RenderParameters)
     try { await task.promise } catch { return }
     if (gone || run !== sharpRun) return
     // 换下来的画布马上把像素还回去，不等回收。
@@ -55,15 +58,15 @@ async function sharpen() {
 watch(() => frame.value?.scale, () => { clearTimeout(sharpTimer); sharpTimer = window.setTimeout(() => void sharpen(), 400) })
 
 /** 一页正文的范围（页面坐标）：span 是最左、最右的字，top 是最上面一行字的顶。没有字的页是 null。 */
-async function textExtent(page: any): Promise<{ span: [number, number]; top: number } | null> {
-  const { columns, h } = layout({ page: page.pageNumber, items: (await page.getTextContent()).items })
+async function textExtent(page: pdfjs.PDFPageProxy): Promise<{ span: [number, number]; top: number } | null> {
+  const { columns, h } = layout({ page: page.pageNumber, items: (await page.getTextContent()).items as TextItem[] })
   if (!columns.length) return null
   return { span: [columns[0]!.span[0], columns.at(-1)!.span[1]], top: Math.max(...columns.map(column => column.lines[0]!.y)) + h }
 }
 /** 页面坐标里的横坐标换成这个视口里的。 */
-const across = (viewport: any, x: number) => viewport.convertToViewportPoint(x, 0)[0] as number
+const across = (viewport: pdfjs.PageViewport, x: number) => viewport.convertToViewportPoint(x, 0)[0] as number
 /** 正文范围的中线，换成这个视口里的横坐标。 */
-const middle = (viewport: any, span: [number, number]) => (across(viewport, span[0]) + across(viewport, span[1])) / 2
+const middle = (viewport: pdfjs.PageViewport, span: [number, number]) => (across(viewport, span[0]) + across(viewport, span[1])) / 2
 
 onMounted(async () => {
   const dpr = window.devicePixelRatio || 1
@@ -97,16 +100,17 @@ onMounted(async () => {
   scroller.value.scrollTop = props.scroll ?? Math.max(0, start - 8)
   emit('scroll', scroller.value.scrollTop)
   for (const { page, viewport, canvas } of sheets) {
-    const task = page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport, transform: dpr === 1 ? null : [dpr, 0, 0, dpr, 0, 0], background: 'white' })
+    const task = page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport, transform: dpr === 1 ? null : [dpr, 0, 0, dpr, 0, 0], background: 'white' } as RenderParameters)
     tasks.push(task)
     try { await task.promise } catch { return }
     // 深色主题：和正文一样，彩色照片另铺一层保留原色，不跟着文字一起反相。
-    const operators = task._internalRenderTask?.operatorList
+    // 6.4 的声明只写了初值 null，运行时构造函数会填入内部任务。
+    const operators = (task._internalRenderTask as { operatorList: PDFOperatorList } | null)?.operatorList
     const units = document.documentElement.dataset.theme === 'dark' && operators ? imageUnits(operators, viewport, OPS) : []
     if (!units.length) continue
     const flags = await classifyImages(canvas, viewport, units).catch(() => null)
     if (gone || !flags) continue
-    const layer = photoLayer(canvas, viewport, units.map((unit: any, index: number) => ({ unit, photo: flags[index] })))
+    const layer = photoLayer(canvas, viewport, units.map((unit, index) => ({ unit, photo: flags[index] })))
     if (layer) canvas.after(layer)
   }
   // 画的这会儿书页已经放大了的：现在补上。
