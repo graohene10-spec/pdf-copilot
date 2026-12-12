@@ -12,6 +12,7 @@ import CaptureQuickPrompt from './components/CaptureQuickPrompt.vue'
 import { bookProgress, sessions, sessionsReady } from './ai/learning-map'
 import { allConversations, chatPhase, chatState, sendChat, closeChat, closeAllChats, configureRequests, stopChat, notices, dismissNotice, selectConversation, keepImage, pendingImages, setPendingImages, type Notice } from './ai/workspace'
 import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
+import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
 import { retainReaderEntries } from './reader/cache-policy.mjs'
@@ -71,9 +72,6 @@ const documents = ref<Doc[]>([])
 // 学习对话的名册是后来才有的：第一次用时把已有的对话读一遍补上，文档库和学习进度页才看得到以前的学习。
 let backfilled = false
 watch(documents, list => { if (backfilled || !list.length) return; backfilled = true; void sessionsReady.then(existed => { if (!existed) void allConversations(list.map(doc => doc.id)) }) })
-type CaptureFrame = { left: number; top: number; width: number; height: number }
-type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame }
-type OpenTab = { doc: Doc; view?: any; selection?: DocumentSelection }
 const tabs = ref<OpenTab[]>([])
 const active = ref<Doc | null>(null)
 const currentTab = computed(() => tabs.value.find(tab => tab.doc.id === active.value?.id))
@@ -83,9 +81,6 @@ const fileTabs = computed(() => tabs.value.map(tab => ({ id: tab.doc.id, name: i
      点组内任一标签就整组显示，点组外标签单独显示那一份。
    - aiPanels：阅读助手窗口，可以开多个。doc 为空的跟随焦点文档，否则固定在某份文档上。
    - order：工作区里所有窗口（文档栏与助手）的左右顺序，用户拖动调整。 */
-const MAX_PANES = 3
-const MAX_AI_PANELS = 3
-type AiPanel = { key: string; doc: string | null; conversation?: string; width: number; side?: number }
 const group = ref<string[]>([])
 const aiPanels = ref<AiPanel[]>([])
 const order = ref<string[]>([])
@@ -164,10 +159,6 @@ watch(group, value => {
 }, { flush: 'sync' })
 /* 阅读位置胶囊：平时是一颗进度环，滚动、翻页时不再弹开；鼠标移上去（或并排阅读时）才展开页码 / 百分比。 */
 function tabDoc(id: string) { return tabs.value.find(tab => tab.doc.id === id)?.doc }
-// 同一本书再开一份时，标签用 `原编号~序号`：文件、对话、标记都按原编号共用，阅读位置各自独立、不写回文档库。
-function sourceId(id: string): string; function sourceId(id: string | undefined): string | undefined
-function sourceId(id: string | undefined) { return id?.split('~')[0] }
-function isCopy(id: string) { return id.includes('~') }
 function openCopy(id: string) {
   contextMenu.value = undefined
   const doc = tabDoc(id)
@@ -185,7 +176,6 @@ function openCopy(id: string) {
   if (active.value?.id !== id) { void openDocument(doc).then(() => openBeside(copy.id, 'right')).then(align); return }
   void openBeside(copy.id, 'right').then(align)
 }
-type ReaderEntry = { id: string; doc: Doc; size: number; bytes: Uint8Array; view?: any; events: Record<string, (...args: any[]) => void> }
 const readerCache = shallowRef<ReaderEntry[]>([])
 const readerInstances = new Map<string, any>()
 const pendingReads = new Map<string, Promise<Uint8Array>>()
