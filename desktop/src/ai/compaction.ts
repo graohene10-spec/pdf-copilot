@@ -2,7 +2,7 @@
  * 对话压缩。做法参照 Codex CLI 开源的 compact：把较早的对话写成一份「交接摘要」，
  * 读者自己的原话另外原样保留一份，最近几轮不动。摘要只给模型看，不出现在界面上。
  */
-export type Turn = { role: 'user' | 'assistant'; content: string; compressed?: boolean; summary?: boolean; failed?: boolean; note?: unknown; auto?: boolean }
+type Turn = { role: 'user' | 'assistant'; content: string; compressed?: boolean; summary?: boolean; note?: unknown; auto?: boolean }
 
 /** 粗估 token 数：中日韩字符一字一个，其余四个字符一个。 */
 export function estimateTokens(text: string): number {
@@ -11,16 +11,15 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk + (text.length - cjk) / 4)
 }
 /** 对话到多少 token 自动压缩（设置里可调）；每次请求带的历史也以它为上限。 */
-export const DEFAULT_LIMIT = 200000
+const DEFAULT_LIMIT = 200000
 let limit = DEFAULT_LIMIT
-export const compactLimit = () => limit
 /** 这个模型上实际用的上限：不超过窗口的六成，剩下的留给文档原文、提示词和回答。 */
 export const limitFor = (window: number) => Math.min(limit, Math.floor(window * .6))
 export function setCompactLimit(tokens: number) { limit = Number.isFinite(tokens) && tokens >= 2000 ? Math.round(tokens) : DEFAULT_LIMIT }
 /** 摘要之外，读者原话最多保留这么多字（从最近的往前取）。 */
 const QUOTES = 6000
 
-export const liveTurns = <T extends Turn>(messages: T[]) => messages.filter(message => !message.compressed && message.content && !(message.failed && !message.content))
+const liveTurns = <T extends Turn>(messages: T[]) => messages.filter(message => !message.compressed && message.content)
 /** 还会随请求带出去的对话有多少 token。 */
 export const liveTokens = (messages: Turn[]) => liveTurns(messages).reduce((sum, message) => sum + estimateTokens(message.content), 0)
 /** 0–1：离自动压缩还有多远。 */

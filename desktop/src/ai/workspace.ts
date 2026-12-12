@@ -192,17 +192,6 @@ export function removeExcerpt(documentId: string, conversationId: string, excerp
   const state = chatState(documentId, conversationId)
   state.excerpts = (state.excerpts || []).filter(item => item.id !== excerptId)
 }
-/** 放一张摘录卡片进对话（不发请求）；之后的提问会一起带上它。 */
-export function addNote(documentId: string, conversationId: string, text: string, from: 'self' | 'main' | 'side') {
-  const state = chatState(documentId, conversationId)
-  const content = text.trim().slice(0, 8000)
-  if (!content) return null
-  const note: Message = { id: crypto.randomUUID(), role: 'user', content, sources: [], note: from }
-  state.messages.push(note)
-  state.updatedAt = Date.now()
-  schedulePersist(documentId)
-  return note
-}
 export function removeMessage(documentId: string, conversationId: string, messageId: string) {
   const state = chatState(documentId, conversationId)
   const index = state.messages.findIndex(item => item.id === messageId)
@@ -290,12 +279,6 @@ export function restoreConversations(documentId: string, items: ChatState[]) {
   const entry = chats(documentId), known = new Set(entry.list.map(item => item.id))
   for (const item of items) if (!known.has(item.id)) { item.documentId = documentId; item.request = null; entry.list.push(item); noteLearning(item) }
   schedulePersist(documentId)
-}
-/** 现在就把一段对话整理进记忆（管理界面里「整理还没整理的对话」）。 */
-export function memorizeNow(documentId: string, conversationId: string): Promise<void> {
-  const conversation = chats(documentId).list.find(item => item.id === conversationId)
-  if (!conversation || conversation.sideOf || memoryMode(conversation) === 'off' || conversation.request) return Promise.resolve()
-  return memorize(conversation, conversationBooks[documentId]?.title || '', memoryTurns(conversation))
 }
 /** 把一段对话（连同它的附属对话）挪到另一本书名下。正在回答的不能挪。 */
 export async function moveConversation(fromId: string, conversationId: string, to: { id: string; title: string; kind: string }): Promise<boolean> {

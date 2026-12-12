@@ -169,7 +169,7 @@ export function tidy(documentId: string, keep?: string): number {
     .sort(([a, x], [b, y]) => Number(b === keep) - Number(a === keep) || y.at - x.at)
   const seen: string[] = []
   let removed = 0
-  for (const [id, entry] of entries) {
+  for (const [, entry] of entries) {
     const kept = entry.items.filter(item => {
       const topic = topicOf(item)
       if (topic.length < 4) return true

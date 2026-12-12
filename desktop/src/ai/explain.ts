@@ -3,7 +3,7 @@
  * AI 只拿到解释的要求、选中的文字和它周围的一小段上下文。PDF 里弹一张卡片；Markdown 里直接插在那一段下面，可以留在笔记里。
  */
 import { aiErrorText } from './unreachable'
-import { createApp, reactive, ref, shallowReactive, watch, type App } from 'vue'
+import { createApp, reactive, shallowReactive, watch, type App } from 'vue'
 import { looksMathy, selectionImage } from '../reader/selection-image'
 import { IMAGE_NOTE } from './translate'
 import { complete, completeNeedsConsent } from './complete'
