@@ -1,7 +1,7 @@
 // 阅读助手的「门面」文字：空白页的问候、输入框的占位语、思考时的动词。都按种子随机，同一段对话里保持不变。
 import type { GreetingStyle } from '../settings/model'
 
-export type Greeting = { text: string; source?: string; lang: 'en' | 'zh' }
+type Greeting = { text: string; source?: string; lang: 'en' | 'zh' }
 type Slot = { from: number; to: number; english: string[]; poems: [string, string][] }
 
 // 时段从清晨 5 点起算，凌晨记作 24–29 点。问候语由用户审定；古诗每句以句号（或问号）收尾，出处只作核对，界面不显示。

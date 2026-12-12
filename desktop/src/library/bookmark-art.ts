@@ -69,7 +69,7 @@ const TINTS: Record<string, string> = {
 }
 for (const art of BOOKMARK_ARTS) art.tint = TINTS[art.id]
 
-export const customArts = reactive(new Map<string, string>())
+const customArts = reactive(new Map<string, string>())
 let customLoaded: Promise<void> | undefined
 export function loadCustomArts() {
   customLoaded ||= (async () => {

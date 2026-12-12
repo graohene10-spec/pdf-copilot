@@ -9,7 +9,7 @@ export const nativeModelInventory = shallowRef<any[]>(getProvider('codex')?.mode
 export const isNative = (provider: string) => provider === 'codex' || provider === 'antigravity'
 export const antigravityInventory = shallowRef<any[]>([])
 export const inventoryOf = (provider: string): any[] => provider === 'antigravity' ? antigravityInventory.value : nativeModelInventory.value
-export function registerInventory(provider: string, models: any[]) {
+function registerInventory(provider: string, models: any[]) {
   if (provider !== 'antigravity') { registerNativeModelInventory(models); return }
   getProvider('antigravity')!.models = models; antigravityInventory.value = models
 }

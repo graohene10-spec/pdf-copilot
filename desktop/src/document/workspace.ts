@@ -2,6 +2,7 @@ import type { Doc } from '../sdk/types'
 
 export type CaptureFrame = { left: number; top: number; width: number; height: number }
 export type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame }
+export type SelectionPayload = { documentId: string; selection: DocumentSelection }
 export type OpenTab = { doc: Doc; view?: any; selection?: DocumentSelection }
 export type ReaderEntry = { id: string; doc: Doc; size: number; bytes: Uint8Array; view?: any; events: Record<string, (...args: any[]) => void> }
 export type AiPanel = { key: string; doc: string | null; conversation?: string; width: number; side?: number }

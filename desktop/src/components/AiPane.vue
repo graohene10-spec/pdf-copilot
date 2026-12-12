@@ -10,7 +10,7 @@ import { COMMANDS, type Btw } from '../ai/commands'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
-import { nativeModelInventory, registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
+import { registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
 import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, pendingImages, setPendingImages, keepImage, type Message, type ChatState, type PendingImage, type Stroke } from '../ai/workspace'
 import { renderMarkdown, renderDiagrams } from '../ai/render'
 import { memoryMode } from '../ai/memory'
@@ -19,6 +19,7 @@ import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
 import LearningPlan from './LearningPlan.vue'
 import { rangeText } from '../reader/selection-text'
+import type { SelectionPayload } from '../document/workspace'
 import QuizCard from './QuizCard.vue'
 import { parseLearning, readableLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
 import { normalizeLearning } from '../ai/learning-normalize'
@@ -45,7 +46,7 @@ const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
 const ImageViewer = defineAsyncComponent(() => import('./ImageViewer.vue'))
 
-const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。 */ draftOpen?: boolean; /** 取这份文档的目录（总结的表格里按章节选范围用）。是个函数：只在表格显示时才去取。 */ getOutline?: (documentId: string) => { title: string; level: number; page?: number }[]; document: { id: string; title: string; kind: string }; context: any; sendShortcut?: string; consumeCapture?: (value: { documentId: string; selection: any }) => void; conversationId?: string; draggable?: boolean
+const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。 */ draftOpen?: boolean; /** 取这份文档的目录（总结的表格里按章节选范围用）。是个函数：只在表格显示时才去取。 */ getOutline?: (documentId: string) => { title: string; level: number; page?: number }[]; document: { id: string; title: string; kind: string }; context: any; sendShortcut?: string; consumeCapture?: (value: SelectionPayload) => void; conversationId?: string; draggable?: boolean
   /** Other documents on screen beside this one (side-by-side), to switch which one the assistant reads. */
   alternatives?: { id: string; title: string }[]
   /** Every library document, for the history of all conversations. */

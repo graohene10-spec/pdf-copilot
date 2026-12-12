@@ -3,7 +3,7 @@ import { ref, shallowRef, type Ref } from 'vue'
 // 像 Windows 资源管理器那样：在空白处按住左键拖出一个框，框到的项目被选中。
 // Ctrl / ⌘ 拖动在原有选择上反选，Shift 拖动追加；没拖动只是点一下空白处则清空选择。
 // 拖到滚动区上下边缘时自动滚动，框跟着内容走。
-export type RubberBandOptions = {
+type RubberBandOptions = {
   /** 可滚动的容器：在它的空白处按下才开始框选。 */
   container: () => HTMLElement | null | undefined
   /** 当前可被框选的元素及其编号。 */
@@ -14,7 +14,7 @@ export type RubberBandOptions = {
   threshold?: number
 }
 
-export type Box = { left: number; top: number; width: number; height: number }
+type Box = { left: number; top: number; width: number; height: number }
 const EDGE = 44 // 离上下边缘多近开始自动滚动
 const intersects = (a: Box, b: DOMRect | Box) => a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top
 

@@ -9,7 +9,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
   catch (error) { throw error instanceof Error ? error : new Error(String(error)); }
 }
 function bytes(value: ArrayBuffer | number[] | Uint8Array) { return value instanceof Uint8Array ? value : new Uint8Array(value); }
-export function assetMime(path: string): string {
+function assetMime(path: string): string {
   const ext = path.split('.').at(-1)?.toLowerCase();
   return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',avif:'image/avif',bmp:'image/bmp'} as Record<string,string>)[ext || ''] || 'application/octet-stream';
 }
@@ -41,14 +41,6 @@ export async function importDroppedDocuments(files: string[] | File[]): Promise<
   const documents = (files as File[]).filter(file => /\.(pdf|md|markdown)$/i.test(file.name));
   if (!documents.length) throw new Error('请拖入 PDF 或 Markdown 文件。');
   return importFiles(documents);
-}
-const transientCredentials = new Map<string, string>();
-export async function getCredential(provider: string): Promise<string> {
-  return isDesktop ? (await call<string | null>('get_credential', { provider })) || '' : transientCredentials.get(provider) || '';
-}
-export async function setCredential(provider: string, key: string): Promise<void> {
-  if (isDesktop) await call('set_credential', { provider, key });
-  else transientCredentials.set(provider, key);
 }
 /** 页面进程守护（只在桌面版有）：页面崩溃后的自动恢复，以及 Graphite 开关。 */
 export type RenderFailure = { at: number; kind: string; reason: string; exit_code: number; runtime: string; process: string; module: string; graphite: boolean; reloaded: boolean };

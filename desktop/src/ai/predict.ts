@@ -6,7 +6,7 @@
 import { loadAiSettings, loadApiKey, predictSettings } from './settings.mjs'
 import { inventoryOf, isNative } from './native-models.ts'
 
-export type PredictContext = {
+type PredictContext = {
   document: { id: string; title: string; kind: string }
   page: number
   /** 文档上下文开关关着时不读当前页原文，只用选区和对话。 */

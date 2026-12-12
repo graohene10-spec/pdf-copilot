@@ -13,7 +13,7 @@ const EDGE = 480
 // 设置值最多 1 MB；封面压到这个大小以内。
 const MAX_CHARS = 900_000
 
-export type CoverKind = 'page' | 'image'
+type CoverKind = 'page' | 'image'
 export type Cover = { kind: CoverKind; image: string }
 /** 已加载的自定义封面，按文档 id。没有条目的文档显示默认图标。 */
 export const covers = reactive(new Map<string, Cover>())
@@ -21,7 +21,7 @@ let loaded: Promise<void> | undefined
 
 const keyFor = (id: string) => KEY + id.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80)
 const COVER_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/
-export function validCover(value: unknown): value is Cover {
+function validCover(value: unknown): value is Cover {
   const cover = value as Cover
   return !!cover && (cover.kind === 'page' || cover.kind === 'image') && typeof cover.image === 'string' && cover.image.length <= MAX_CHARS && COVER_IMAGE.test(cover.image)
 }

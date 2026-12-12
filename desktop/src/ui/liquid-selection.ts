@@ -78,12 +78,6 @@ function place(group: HTMLElement, state: State, animate: boolean) {
   }
 }
 
-function schedule(group: HTMLElement, animate = true) {
-  const state = states.get(group)
-  if (!state || state.frame) return
-  state.frame = requestAnimationFrame(() => place(group, state, animate))
-}
-
 export const vLiquidSelection: Directive<HTMLElement, Options> = {
   mounted(group, binding) {
     const indicator = document.createElement('span')
@@ -109,7 +103,7 @@ export const vLiquidSelection: Directive<HTMLElement, Options> = {
       if (selected.length === 0 ? !state.target : selected.length === 1 && selected[0] === state.target) return
     }
     state.selector = selector
-    schedule(group)
+    if (!state.frame) state.frame = requestAnimationFrame(() => place(group, state, true))
   },
   beforeUnmount(group) {
     const state = states.get(group)
@@ -120,9 +114,4 @@ export const vLiquidSelection: Directive<HTMLElement, Options> = {
     group.classList.remove('liquid-group', 'has-indicator')
     states.delete(group)
   },
-}
-
-/** Re-measure after a change Vue cannot see, such as fonts loading or a sibling resizing. */
-export function refreshLiquidSelection(group: HTMLElement | null | undefined, animate = true) {
-  if (group) schedule(group, animate)
 }

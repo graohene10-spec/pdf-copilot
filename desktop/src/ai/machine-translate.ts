@@ -4,7 +4,7 @@
  */
 import { transportFetch } from './transport.mjs'
 
-export type Target = 'zh' | 'en' | 'ja'
+type Target = 'zh' | 'en' | 'ja'
 const GOOGLE: Record<Target, string> = { zh: 'zh-CN', en: 'en', ja: 'ja' }
 const YOUDAO: Record<Target, string> = { zh: 'zh-CHS', en: 'en', ja: 'ja' }
 
@@ -94,7 +94,7 @@ async function youdao(text: string, target: Target, signal: AbortSignal, credent
 }
 
 /** 按块翻译，每翻完一块就回调一次已有的全部译文（翻译栏里逐段出现）。 */
-export type MachineEngine = 'google' | 'google-api' | 'youdao'
+type MachineEngine = 'google' | 'google-api' | 'youdao'
 export async function machineTranslate(engine: MachineEngine, text: string, target: Target, signal: AbortSignal, credential = '', onPartial?: (all: string) => void) {
   const parts: string[] = []
   for (const chunk of chunks(text)) {

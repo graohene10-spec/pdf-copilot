@@ -11,7 +11,7 @@ watch(() => preferences.value.assistant.compactK, value => setCompactLimit(value
 const loaded = ref(false)
 const appearancePreview = shallowRef<AppearancePreferences | null>(null)
 export const effectiveAppearance = computed(() => appearancePreview.value ?? preferences.value.appearance)
-export function previewAppearance(value: AppearancePreferences | null): void {
+function previewAppearance(value: AppearancePreferences | null): void {
   appearancePreview.value = value ? { ...value, background: value.background ? { ...value.background } : null } : null
 }
 let pendingLoad: Promise<AppPreferences> | null = null

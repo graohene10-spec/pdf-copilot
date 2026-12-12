@@ -7,8 +7,8 @@ import { reactive } from 'vue'
 const KEY = 'kaizhi.timer.v1'
 /** 错过太久（关着应用、电脑睡着）的计时和闹钟不再补响。 */
 const STALE = 10 * 60000
-export type Alarm = { id: string; at: number }
-export type Ringing = { kind: 'timer' | 'alarm'; at: number; total?: number }
+type Alarm = { id: string; at: number }
+type Ringing = { kind: 'timer' | 'alarm'; at: number; total?: number }
 
 export const clock = reactive({
   now: Date.now(),

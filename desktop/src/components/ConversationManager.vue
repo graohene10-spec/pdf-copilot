@@ -474,42 +474,7 @@ function memAskEsc(event: KeyboardEvent) {
   else (event.target as HTMLElement).blur()
 }
 onBeforeUnmount(() => memRequest?.abort())
-// 拖一条记忆调换位置：按住拖过 6 像素才算拖；红线是落点。
 type MemRow = { talk: { id: string }; index: number; item: string; id: string }
-const memDrag = ref<{ key: string; dy: number } | null>(null), memDrop = ref('')
-let memDragged = false
-function memDown(event: PointerEvent, row: MemRow, group: { rows: MemRow[] }) {
-  if (event.button !== 0 || (event.target as Element).closest('button, input') || memEdit.value) return
-  const origin = event.currentTarget as HTMLElement, list = origin.parentElement!, startY = event.clientY, key = `${row.talk.id}:${row.index}`, self = group.rows.indexOf(row)
-  let target: { row: MemRow; after: boolean } | null = null, live = false
-  const move = (e: PointerEvent) => {
-    if (!live && Math.abs(e.clientY - startY) < 6) return
-    live = true; frame.push(e)
-  }
-  const frame = framed(e => {
-    memDrag.value = { key, dy: e.clientY - startY }
-    // 拿着的那一条跟着指针走，不拿它自己比：只看别的条目的中线。
-    const items = [...list.children] as HTMLElement[]
-    target = null
-    for (const [at, el] of items.entries()) { if (at === self) continue; const box = el.getBoundingClientRect(); if (e.clientY < box.top + box.height / 2) { target = { row: group.rows[at]!, after: false }; break } }
-    const others = group.rows.filter((_, at) => at !== self), lastOther = others[others.length - 1]
-    if (!target && lastOther) target = { row: lastOther, after: true }
-    memDrop.value = target ? `${target.row.talk.id}:${target.row.index}:${target.after ? 'after' : 'before'}` : ''
-  })
-  const up = () => {
-    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
-    frame.flush()
-    const dragged = memDrag.value, to = target
-    memDrag.value = null; memDrop.value = ''
-    if (!dragged) return
-    memDragged = true; setTimeout(() => { memDragged = false }, 0)
-    if (!to || (to.row.talk.id === row.talk.id && (to.row.index + (to.after ? 1 : 0) === row.index || to.row.index + (to.after ? 1 : 0) === row.index + 1))) return
-    const before = snapshotMemory()
-    flip(() => moveItem(row.talk.id, row.index, to.row.talk.id, to.row.index + (to.after ? 1 : 0)))
-    record('移动一条记忆', () => replaceMemory(before))
-  }
-  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
-}
 // 右边一栏里正在改哪一条记忆。
 const memEdit = ref(''), memText = ref('')
 function startMemEdit(row: { talk: { id: string }; index: number; item: string }) { memEdit.value = `${row.talk.id}:${row.index}`; memText.value = row.item; void nextTick(() => document.querySelector<HTMLInputElement>('.cm-mem-edit')?.focus()) }
@@ -517,7 +482,7 @@ function saveMemEdit(row: { talk: { id: string }; index: number; item: string })
 const focusMem = (id: string) => { void nextTick(() => document.querySelector<HTMLElement>(`.cm-group li[data-mem="${CSS.escape(id)}"]`)?.focus()) }
 /**
  * 停在一条记忆上（Tab 过来）：Enter 在树上找到它，F2 修改，Delete 忘掉，Alt + ↑ / ↓ 往上、往下挪一格。
- * 挪的规则和拖动一样：放到上一条的前面、下一条的后面（可能换到同一本书的另一段对话下）。
+ * 往上放到上一条的前面，往下放到下一条的后面（可能换到同一本书的另一段对话下）。
  */
 function memKey(event: KeyboardEvent, row: MemRow, group: { rows: MemRow[] }) {
   if (event.target !== event.currentTarget || event.isComposing) return
@@ -714,7 +679,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
         <p v-if="memBusy || memNote" class="cm-mem-note" :class="{ bad: memNote?.bad }" role="status">{{ memBusy ? '正在修改记忆…' : memNote!.text }}<button v-if="!memBusy && memNote?.undo" type="button" @click="undoLast(); memNote = null">撤销</button></p>
         <section v-for="group in groups" :key="group.root.id" class="cm-group" :class="{ folded: foldedMem.has(group.root.id) }">
           <h4><button type="button" class="cm-fold" :aria-expanded="!foldedMem.has(group.root.id)" :data-tip="foldedMem.has(group.root.id) ? '展开' : '收起'" @click="foldMem(group.root.id)"><span>{{ group.root.title }}</span><small>{{ group.rows.length }}</small><AppIcon name="arrow" :size="10" /></button></h4>
-          <ul v-if="!foldedMem.has(group.root.id)"><li v-for="row in group.rows" :key="memRowKey(row)" :class="{ on: lit === row.id, 'reorder-lifted': memReorder.dragging.value === memRowKey(row) }" tabindex="0" :data-mem="`${row.talk.id}:${row.index}`" :data-reorder-id="memRowKey(row)" @pointerdown="memGrab($event, row, group)" @keydown="memKey($event, row, group)" :data-tip="`来自「${row.talk.title || '新对话'}」`" @click="!memDragged && reveal(row.id)"><AppIcon name="grip" :size="12" class="cm-grip" aria-hidden="true" /><input v-if="memEdit === `${row.talk.id}:${row.index}`" v-model="memText" class="cm-mem-edit" maxlength="80" aria-label="修改这条记忆" @click.stop @keydown.enter.prevent="!$event.isComposing && $event.keyCode !== 229 && (saveMemEdit(row), focusMem(`${row.talk.id}:${row.index}`))" @keydown.esc.prevent.stop="memEdit = ''; focusMem(`${row.talk.id}:${row.index}`)" @blur="saveMemEdit(row)" /><span v-else><b>{{ parts(row.item)[0] }}</b><em v-if="parts(row.item)[1]">{{ parts(row.item)[1] }}</em></span><button type="button" class="cm-act" aria-label="修改这一条" data-tip="修改这一条" @click.stop="startMemEdit(row)"><AppIcon name="edit" :size="11" /></button><button type="button" class="cm-act" aria-label="删除这条记忆" data-tip="删除这条记忆" @click.stop="forget(row.talk.id, row.index)"><AppIcon name="close" :size="11" /></button></li></ul>
+          <ul v-if="!foldedMem.has(group.root.id)"><li v-for="row in group.rows" :key="memRowKey(row)" :class="{ on: lit === row.id, 'reorder-lifted': memReorder.dragging.value === memRowKey(row) }" tabindex="0" :data-mem="`${row.talk.id}:${row.index}`" :data-reorder-id="memRowKey(row)" @pointerdown="memGrab($event, row, group)" @keydown="memKey($event, row, group)" :data-tip="`来自「${row.talk.title || '新对话'}」`" @click="reveal(row.id)"><AppIcon name="grip" :size="12" class="cm-grip" aria-hidden="true" /><input v-if="memEdit === `${row.talk.id}:${row.index}`" v-model="memText" class="cm-mem-edit" maxlength="80" aria-label="修改这条记忆" @click.stop @keydown.enter.prevent="!$event.isComposing && $event.keyCode !== 229 && (saveMemEdit(row), focusMem(`${row.talk.id}:${row.index}`))" @keydown.esc.prevent.stop="memEdit = ''; focusMem(`${row.talk.id}:${row.index}`)" @blur="saveMemEdit(row)" /><span v-else><b>{{ parts(row.item)[0] }}</b><em v-if="parts(row.item)[1]">{{ parts(row.item)[1] }}</em></span><button type="button" class="cm-act" aria-label="修改这一条" data-tip="修改这一条" @click.stop="startMemEdit(row)"><AppIcon name="edit" :size="11" /></button><button type="button" class="cm-act" aria-label="删除这条记忆" data-tip="删除这条记忆" @click.stop="forget(row.talk.id, row.index)"><AppIcon name="close" :size="11" /></button></li></ul>
         </section>
       </div>
     </aside>
@@ -953,7 +918,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-mem-ask.busy input{color:var(--muted)}
 /* 指着或停在一条记忆上：左边冒出一个抓手，告诉你它能拖。 */
 .cm-grip{position:absolute;left:-2px;top:50%;translate:0 -50%;color:var(--muted);opacity:0;cursor:grab;transition:opacity .14s var(--ease-out)}
-.cm-group li:hover .cm-grip,.cm-group li:focus-visible .cm-grip,.cm-group li.lifted .cm-grip{opacity:1}
+.cm-group li:hover .cm-grip,.cm-group li:focus-visible .cm-grip{opacity:1}
 .cm-group li:focus-visible{outline-offset:-2px}
 /* 拖一条记忆：拿着的那条浮起来跟着走，别的弹开让位。 */
 .cm-group ul{position:relative}
@@ -961,10 +926,6 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
 .cm-group li.reorder-lifted{scale:1.03;background:var(--surface,var(--canvas));box-shadow:5px 5px 0 color-mix(in srgb,var(--ink) 18%,transparent),0 0 0 1.5px var(--ink);cursor:grabbing}
 .cm-group ul.reorder-active>li:not(.reorder-lifted){opacity:.7}
 .cm-group li{position:relative;touch-action:none}
-.cm-group li.lifted{z-index:2;background:var(--surface,var(--canvas));box-shadow:4px 4px 0 color-mix(in srgb,var(--ink) 18%,transparent);cursor:grabbing}
-.cm-group li.drop-before::before,.cm-group li.drop-after::after{content:'';position:absolute;left:0;right:0;height:2px;background:var(--cm-red)}
-.cm-group li.drop-before::before{top:-1px}
-.cm-group li.drop-after::after{bottom:-1px}
 .cm-group ul{margin:0;padding:0;list-style:none}
 .cm-group li{display:flex;align-items:center;gap:4px;min-height:30px;padding:3px 2px 3px 10px;border-left:2px solid transparent;font-size:12.5px;line-height:1.5;cursor:pointer}
 .cm-group li span{flex:1;min-width:0;overflow-wrap:anywhere}

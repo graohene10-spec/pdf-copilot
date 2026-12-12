@@ -3,7 +3,7 @@
  * 读者没选过（或选的模型已不在列表里）时，取该服务商的默认模型、该模型最低的思考强度，
  * 并原样显示出来，不交给服务端的默认配置（Codex 的默认往往是大模型 + 高强度，翻译很慢）。
  */
-export type ModelEntry = { id: string; name?: string; efforts?: string[]; defaultEffort?: string }
+type ModelEntry = { id: string; name?: string; efforts?: string[]; defaultEffort?: string }
 const LOW = ['none', 'minimal', 'low']
 
 export function lowestEffort(model: ModelEntry | undefined) {

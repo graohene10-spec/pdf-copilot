@@ -4,7 +4,7 @@ import { normalizeBackground, backgroundErrors, type BackgroundImage } from './b
 import { defaultQuickPrompts, normalizeQuickPrompts, quickPromptErrors, defaultCaptureQuestions, normalizeCaptureQuestions, captureQuestionErrors, type QuickPrompt, type QuickPrompts } from './quick-prompts.ts'
 
 /** 猜你想问的问题水平：说的是问题本身有多难、往外拓展多远，不是用哪个模型来猜。 */
-export type PredictLevel = 'basic' | 'standard' | 'deep' | 'expert'
+type PredictLevel = 'basic' | 'standard' | 'deep' | 'expert'
 export const PREDICT_LEVELS: { id: PredictLevel; label: string; note: string }[] = [
   { id: 'basic', label: '基础', note: '确认有没有读懂' },
   { id: 'standard', label: '标准', note: '弄清这一步为什么成立' },
@@ -13,13 +13,13 @@ export const PREDICT_LEVELS: { id: PredictLevel; label: string; note: string }[]
 ]
 export type ShortcutAction = 'import' | 'search' | 'find' | 'fullscreen' | 'settings' | 'sidebar' | 'chrome' | 'ai' | 'outline' | 'capture' | 'fitWidth' | 'zoomOut' | 'zoomIn' | 'previousPage' | 'nextPage' | 'aiSend' | 'aiStop' | 'nextTab' | 'previousTab' | 'closeTab' | 'split' | 'inkPen' | 'inkHighlighter' | 'inkUnderline' | 'bookmark' | 'bookmarkPrev' | 'bookmarkNext' | 'jumpBack' | 'translate'
 /** The assistant's mark on its empty screen: a built-in glyph or the user's own image (GIF/APNG/WebP animate). */
-export type AssistantAvatar = { kind: AvatarKind; image: string | null }
-export type AvatarKind = 'crab' | 'claude' | 'chatgpt' | 'deepseek' | 'custom'
+type AssistantAvatar = { kind: AvatarKind; image: string | null }
+type AvatarKind = 'crab' | 'claude' | 'chatgpt' | 'deepseek' | 'custom'
 export const AVATARS: { id: AvatarKind; label: string }[] = [{ id: 'crab', label: '小螃蟹' }, { id: 'claude', label: 'Claude' }, { id: 'chatgpt', label: 'ChatGPT' }, { id: 'deepseek', label: 'DeepSeek' }, { id: 'custom', label: '自定义' }]
 export const MAX_AVATAR_CHARS = 3_000_000
 /** The empty-screen greeting: English salutations, classical Chinese lines, both, or the user's own lines (one per line). */
 export type GreetingStyle = 'mixed' | 'english' | 'poetry' | 'custom'
-export type AssistantGreeting = { style: GreetingStyle; custom: string }
+type AssistantGreeting = { style: GreetingStyle; custom: string }
 export const GREETING_STYLES: { id: GreetingStyle; label: string }[] = [{ id: 'mixed', label: '英文问候与古诗' }, { id: 'english', label: '英文问候' }, { id: 'poetry', label: '中文古诗' }, { id: 'custom', label: '自定义' }]
 export const MAX_GREETING_CHARS = 4000
 const AVATAR_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
@@ -36,8 +36,8 @@ function validCustomFont(value: any): value is CustomFont {
   return !!value && typeof value.id === 'string' && /^[\w-]{1,64}$/.test(value.id) && typeof value.family === 'string' && value.family.trim().length > 0 && value.family.length <= 80 && !/['"\\;{}]/.test(value.family)
     && typeof value.file === 'string' && value.file.length <= 200 && typeof value.weight === 'string' && /^\d{3}( \d{3})?$/.test(value.weight) && (value.style === 'normal' || value.style === 'italic')
 }
-export type UpdatePreferences = { autoCheck: boolean; prerelease: boolean }
-export type ThemePreference = 'system' | 'light' | 'dark'
+type UpdatePreferences = { autoCheck: boolean; prerelease: boolean }
+type ThemePreference = 'system' | 'light' | 'dark'
 /**
  * 自定义底图上的玻璃怎样保证文字可读：
  * thicken — 字色跟随主题，底图太亮/太暗时把那块玻璃加厚（加厚的就是玻璃的白色或深色底色，所以会“泛白 / 发灰”）；
@@ -52,7 +52,7 @@ export const GLASS_TINTS: { id: GlassTint; label: string }[] = [{ id: 'theme', l
 export type BackdropPreset = 'mist' | 'dawn' | 'mint' | 'lavender' | 'graphite' | 'paper'
 /* 字体：只列常见的中文字体。选中却未安装时，按顺序退回系统字体。 */
 const SYSTEM_SANS = "'Segoe UI Variable Text', 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif"
-export type FontChoice = { id: string; label: string; families: string[]; stack: string }
+type FontChoice = { id: string; label: string; families: string[]; stack: string }
 const font = (id: string, label: string, families: string[], fallback = SYSTEM_SANS): FontChoice => ({ id, label, families, stack: [...families.map(name => `'${name}'`), fallback].join(', ') })
 /** 西文常用字体：系统大多自带；中文落到 fallback（黑体或宋体）。 */
 const CJK_SERIF = "'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', SimSun, serif"
@@ -85,7 +85,7 @@ export const READING_FONTS: FontChoice[] = [
 ]
 /** 界面风格：与液态玻璃并列的整套外观。新液态玻璃是液态玻璃的另一套材质；暖色极简、铅笔草稿、构成主义不使用玻璃材质，玻璃相关设置只在两种液态玻璃下生效。
  *  构成主义叠在暖色极简上：根上写 data-style='warm' 加 data-cx='constructivist'（App.vue applyTheme）。 */
-export type UiStyle = 'glass' | 'crystal' | 'warm' | 'sketch' | 'constructivist'
+type UiStyle = 'glass' | 'crystal' | 'warm' | 'sketch' | 'constructivist'
 export const UI_STYLES: { id: UiStyle; label: string; hint: string }[] = [
   { id: 'glass', label: '液态玻璃', hint: '通透的玻璃材质' },
   { id: 'crystal', label: '新液态玻璃', hint: '更清透，镜面更亮' },
@@ -112,8 +112,8 @@ export const SKETCH_ANSWER_FONTS: FontChoice[] = [
 /** 铅笔草稿的格子纸背景上慢慢自旋的流形：是否显示、阅读时是否也显示、在哪几种之间轮换。 */
 /** known：存这份设置时已经有的画面。之后新加的画面默认勾上，读者自己取消过的不会再被勾回来。 */
 /** loops、loopsKnown：构成主义的背景在哪几个循环动画之间轮换（名单见 background/loops.ts），用法和 shapes、known 一样。 */
-export type ManifoldPreferences = { show: boolean; reader: boolean; shapes: string[]; known: string[]; loops: string[]; loopsKnown: string[] }
-export function defaultManifold(): ManifoldPreferences { return { show: true, reader: false, shapes: [...MANIFOLD_IDS], known: [...MANIFOLD_IDS], loops: [...CX_LOOP_IDS], loopsKnown: [...CX_LOOP_IDS] } }
+type ManifoldPreferences = { show: boolean; reader: boolean; shapes: string[]; known: string[]; loops: string[]; loopsKnown: string[] }
+function defaultManifold(): ManifoldPreferences { return { show: true, reader: false, shapes: [...MANIFOLD_IDS], known: [...MANIFOLD_IDS], loops: [...CX_LOOP_IDS], loopsKnown: [...CX_LOOP_IDS] } }
 /** 0.10.54 加的画面：更早的设置里没有 known，就当它认识除此以外的全部。 */
 const SCENES_SINCE_KNOWN = ['rsi']
 export const BACKDROPS: { id: BackdropPreset; label: string }[] = [

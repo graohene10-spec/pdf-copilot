@@ -5,10 +5,10 @@
 import { reactive, watch } from 'vue'
 import { loadAiSettings, translationSettings } from './settings.mjs'
 
-export type TranslateTarget = 'auto' | 'zh' | 'en' | 'ja'
+type TranslateTarget = 'auto' | 'zh' | 'en' | 'ja'
 export const TARGETS: { value: TranslateTarget; label: string }[] = [{ value: 'auto', label: '自动' }, { value: 'zh', label: '中文' }, { value: 'en', label: 'English' }, { value: 'ja', label: '日本語' }]
 const NAMES: Record<Exclude<TranslateTarget, 'auto'>, string> = { zh: '简体中文', en: 'English', ja: '日本語' }
-export type TranslateEngine = 'google' | 'google-api' | 'youdao' | 'ai'
+type TranslateEngine = 'google' | 'google-api' | 'youdao' | 'ai'
 export const ENGINES: { value: TranslateEngine; label: string }[] = [{ value: 'google', label: '谷歌' }, { value: 'google-api', label: '谷歌云' }, { value: 'youdao', label: '有道' }, { value: 'ai', label: 'AI' }]
 export type Translation = { id: string; source: string; result: string; target: Exclude<TranslateTarget, 'auto'>; engine?: TranslateEngine; status: 'running' | 'done' | 'error'; error?: string; at: number
   /** 免密钥谷歌失败、自动改用已配好的服务时记下原因。 */

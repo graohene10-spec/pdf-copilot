@@ -7,8 +7,8 @@ import { computed, reactive, readonly } from 'vue'
 import { cancelUpdateDownload, checkForUpdate, downloadUpdate, installUpdate, openRepoPage, updateStatus, type DownloadProgress, type UpdateInfo, type UpdateStatus } from '../sdk/updater'
 import { shouldOffer } from './update-select'
 
-export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'error' | 'up-to-date'
-export type UpdateState = {
+type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'error' | 'up-to-date'
+type UpdateState = {
   phase: UpdatePhase
   info: UpdateInfo | null
   status: UpdateStatus | null
@@ -27,10 +27,10 @@ export type UpdateState = {
 
 const SKIPPED_KEY = 'kaizhi.update.skipped'
 const LAST_CHECKED_KEY = 'kaizhi.update.lastChecked'
-export const INITIAL_CHECK_DELAY = 3_000
-export const CHECK_INTERVAL = 6 * 60 * 60 * 1000
+const INITIAL_CHECK_DELAY = 3_000
+const CHECK_INTERVAL = 6 * 60 * 60 * 1000
 /** After a failed automatic check (no network yet, GitHub unreachable) try again soon instead of in six hours. */
-export const RETRY_DELAYS = [60_000, 5 * 60_000, 20 * 60_000]
+const RETRY_DELAYS = [60_000, 5 * 60_000, 20 * 60_000]
 
 function load(key: string): string | null {
   try { return window.localStorage.getItem(key) } catch { return null }
@@ -86,7 +86,7 @@ async function runCheck(manual: boolean, includePrerelease: boolean): Promise<bo
 }
 
 /** Looks for a newer release. Manual checks also re-offer skipped or postponed versions. */
-export function check(options: { manual?: boolean; includePrerelease?: boolean } = {}): Promise<boolean> {
+function check(options: { manual?: boolean; includePrerelease?: boolean } = {}): Promise<boolean> {
   if (busy()) return Promise.resolve(true)
   const includePrerelease = options.includePrerelease ?? state.includePrerelease
   if (pending && !options.manual) return pending
@@ -97,12 +97,12 @@ export function check(options: { manual?: boolean; includePrerelease?: boolean }
 }
 
 /** 一键更新：下载并校验，随后自动安装、重启开智。 */
-export async function update(): Promise<void> {
+async function update(): Promise<void> {
   if (installerPath?.version !== state.info?.version) await download()
   if (state.phase === 'ready') await install()
 }
 
-export async function download(): Promise<void> {
+async function download(): Promise<void> {
   const info = state.info
   if (!info?.installer || busy()) return
   state.phase = 'downloading'; state.error = ''; state.errorSource = null
@@ -118,12 +118,12 @@ export async function download(): Promise<void> {
   }
 }
 
-export async function cancelDownload(): Promise<void> {
+async function cancelDownload(): Promise<void> {
   if (state.phase === 'downloading') await cancelUpdateDownload().catch(() => {})
 }
 
 /** Runs the verified installer; on success the app quits and reopens updated. */
-export async function install(): Promise<void> {
+async function install(): Promise<void> {
   if (!installerPath || installerPath.version !== state.info?.version || busy()) return
   state.phase = 'installing'; state.error = ''; state.errorSource = null
   try { await installUpdate(installerPath.path) }
@@ -131,21 +131,21 @@ export async function install(): Promise<void> {
 }
 
 /** Never offer this version again in automatic checks. */
-export function skip(version = state.info?.version): void {
+function skip(version = state.info?.version): void {
   if (!version || busy()) return
   state.skippedVersion = version; store(SKIPPED_KEY, version)
   if (state.info?.version === version) { state.info = null; state.phase = 'idle'; state.progress = null }
 }
 
 /** 「稍后」: hide the card for this version until a manual check or the next launch. */
-export function later(): void {
+function later(): void {
   if (state.info && state.phase !== 'installing') state.dismissedVersion = state.info.version
 }
 
 /** Shows the card again after 「稍后」. */
-export function show(): void { state.dismissedVersion = null }
+function show(): void { state.dismissedVersion = null }
 
-export async function openPage(): Promise<void> {
+async function openPage(): Promise<void> {
   if (state.info) await openRepoPage(state.info.htmlUrl)
 }
 
@@ -201,7 +201,7 @@ export function startAutoCheck(options: { includePrerelease: boolean; enabled: b
 }
 
 /** Reads the running version once, for the settings section. */
-export async function loadStatus(): Promise<UpdateStatus | null> {
+async function loadStatus(): Promise<UpdateStatus | null> {
   try { state.status ||= await updateStatus() } catch { /* shown as unknown */ }
   return state.status
 }

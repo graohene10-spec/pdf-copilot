@@ -45,7 +45,7 @@ export function warmTranslation() {
   })()
 }
 
-export type CompleteOptions = { kind: UsageKind; messages: { role: 'user' | 'assistant' | 'system'; content: string; images?: string[] }[]; fast?: boolean; signal: AbortSignal; onDelta?: (text: string, all: string) => void; onReasoning?: (text: string) => void
+type CompleteOptions = { kind: UsageKind; messages: { role: 'user' | 'assistant' | 'system'; content: string; images?: string[] }[]; fast?: boolean; signal: AbortSignal; onDelta?: (text: string, all: string) => void; onReasoning?: (text: string) => void
   /** 快速解释里的可视化讲解：用「可视化讲解」那一栏选的 AI，并把 Intelligent UI 的写法告诉模型。 */
   visual?: boolean; extraInstructions?: string
   /** 解释卡片上的自由提问：用「自由提问」那一栏选的 AI。 */

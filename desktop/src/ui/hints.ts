@@ -3,7 +3,7 @@
 import { ref } from 'vue'
 
 /** above：说的是某一处（比如助手的输入框）时，显示在它的正上方，不压在书页底部的正文和页码上；不给就在窗口底部正中。 */
-export type Hint = { id: string; keys: string[]; text: string; above?: () => Element | null | undefined }
+type Hint = { id: string; keys: string[]; text: string; above?: () => Element | null | undefined }
 const KEY = 'kaizhi.hints.v1', MAX = 2, GAP = 45000, STAY = 6500, LEARNED = 99
 const counts: Record<string, number> = (() => { try { const value = JSON.parse(localStorage.getItem(KEY) || '{}'); return value && typeof value === 'object' ? value : {} } catch { return {} } })()
 const seen = new Set<string>()

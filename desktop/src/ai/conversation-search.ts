@@ -1,8 +1,8 @@
 // 搜对话：标题和消息内容一起搜。先找一字不差的；找不到再放宽——
 // 字按顺序出现、中间隔几个字也算（打「特征向」能找到「特征值与特征向量」），或者打错、多打了一个字也算。
 import { readableLearning } from './learning.ts'
-export type Snippet = { before: string; hit: string; after: string }
-export type Found<T> = { item: T; score: number; title: Snippet | null; snippet: Snippet | null; messageId?: string }
+type Snippet = { before: string; hit: string; after: string }
+type Found<T> = { item: T; score: number; title: Snippet | null; snippet: Snippet | null; messageId?: string }
 type Talk = { title?: string; updatedAt?: number; messages: { id: string; content: string; auto?: boolean; summary?: boolean }[] }
 type Range = { start: number; end: number; loose: boolean }
 
