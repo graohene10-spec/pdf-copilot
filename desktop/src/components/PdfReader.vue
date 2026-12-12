@@ -12,7 +12,7 @@ import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reade
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
 import ReaderSearch from './ReaderSearch.vue'
-import { createPdfPort } from '../reader/pdf-port'
+import { createPdfPort, usePdfPeek } from '../reader/pdf-port'
 import { usePdfSearch } from '../reader/pdf-search'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
@@ -22,12 +22,11 @@ import { useHorizontalScroll } from '../reader/hscroll'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
-import { centerInPanel, peekBounds } from '../reader/panel-geometry'
+import { centerInPanel } from '../reader/panel-geometry'
 import PresentRail from './PresentRail.vue'
 import { createRailSource } from '../reader/rail-source'
-import { LAND, LINKS, tidy, type OutlineEntry, type Peek, type Spot } from '../reader/pdf-navigation'
+import { LAND, tidy, type OutlineEntry, type Peek, type Spot } from '../reader/pdf-navigation'
 import GeoLoader from './GeoLoader.vue'
-import type { RefDefinition } from '../reader/ref-links'
 import { usePdfReferences } from '../reader/pdf-references'
 import { refStatusText } from '../reader/reference-status'
 import type { DetectedHeading } from '../reader/outline-detect'
@@ -530,67 +529,17 @@ async function showDetected(value: { items: DetectedHeading[]; textless: boolean
   centerPending = true
   await nextTick(); centerOutline()
 }
-const peeks = ref<Peek[]>([])
+const peek = usePdfPeek({
+  get active() { return active },
+  get presenting() { return presenting.value },
+  spotOf, spotFraction, land,
+})
+const { peeks, peekScroll, peekLayer, dismissPeek, peekGo, peekPin, peekClose, peekEnter, peekLeave } = peek
 // 阅读器切走（缓存起来）时把小窗一起卸掉（画好的页随之释放），切回来重新挂上。
 const awake = ref(true)
-// 每个小窗里滚到的位置（按小窗 id）：重新挂上时原样回去。不做成响应式，滚动时不让整个阅读器跟着重排模板。
-const peekScroll = new Map<number, number>()
-watch(peeks, list => { for (const id of peekScroll.keys()) if (!list.some(item => item.id === id)) peekScroll.delete(id) })
-// 小窗挂在工作区（.app-main）这一层，靠 --z-peek 压在书页、面板上面，工作区里的下拉、弹出层（--z-popover）下面；
-// 外壳里的对话框、提示条和 body 上的浮层整个在工作区上面。挂到外壳或 body 上，工作区里的菜单就被关在它下面了。
-// 落点是 .app-main 里专门的 .peek-layer（不生成盒子），不直接挂进 .app-main：见 App.vue 里那一层的注释。
-const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
 // 钉住、跟着书页走的小窗改送进书页的滚动层（和快速解释的卡片一样），和书页一起滚、被工具栏和别的栏目正常遮住。
 // 放映时藏着的不留在里面：藏着也会把滚动范围撑大。
 const peekHost = (item: Peek) => item.pinned && item.dock.follow === 'page' && item.anchor && !presenting.value ? container.value : undefined
-let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
-function linkOver(event: PointerEvent) {
-  // 放映时不弹预览。
-  if (presenting.value) return
-  const link = (event.target as HTMLElement).closest?.<HTMLElement>(LINKS)
-  if (!link) return
-  clearTimeout(hideTimer)
-  if (link === hoverLink) return
-  hoverLink = link
-  clearTimeout(hoverTimer)
-  hoverTimer = setTimeout(() => void openPeek(link), 300)
-}
-function linkOut(event: PointerEvent) {
-  const link = (event.target as HTMLElement).closest?.(LINKS)
-  if (!link || link.contains(event.relatedTarget as Node)) return
-  clearTimeout(hoverTimer); hoverLink = null
-  hidePeekSoon()
-}
-function hidePeekSoon() { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!inPeek) dropHoverPeek() }, 220) }
-function dropHoverPeek() { if (peeks.value.some(item => !item.pinned)) peeks.value = peeks.value.filter(item => item.pinned) }
-// Esc 归这张没钉住的预览时（点进了预览里面），App 来收起它（钉住的不动），收了返回 true。hoverLink 留着：鼠标还停在原链接上时不会马上又弹出来。
-function dismissPeek() { if (!peeks.value.some(item => !item.pinned)) return false; clearTimeout(hoverTimer); clearTimeout(hideTimer); inPeek = false; dropHoverPeek(); return true }
-async function openPeek(link: HTMLElement) {
-  const target = (link as any).refTarget as RefDefinition | undefined
-  const spot: Spot | null = target || await spotOf((link as any).pdfDest).catch(() => null)
-  if (!spot || hoverLink !== link || !active || presenting.value || !link.isConnected) return
-  const fraction = spot.y === undefined ? undefined : await spotFraction(spot)
-  if (hoverLink !== link || !active || presenting.value || !link.isConnected) return
-  const { left, top, width, height } = peekBounds(link.getBoundingClientRect())
-  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, page: spot.page, fraction, label: spot.label, spot, left, top, width, height, pinned: false, anchor: link.closest<HTMLElement>('.page-slot') || undefined, dock: { follow: 'page' } }]
-}
-function referenceClick(event: MouseEvent) {
-  const link = (event.target as HTMLElement).closest?.<HTMLElement>('.ref-link') as (HTMLElement & { refTarget?: RefDefinition }) | null
-  if (!link?.refTarget) return
-  event.preventDefault()
-  clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek()
-  void land(link.refTarget)
-}
-function peekGo(item: Peek) {
-  if (!item.pinned) { inPeek = false; dropHoverPeek() }
-  void land(item.spot)
-}
-function peekPin(item: Peek) { item.pinned = true; inPeek = false }
-function peekClose(item: Peek) { peeks.value = peeks.value.filter(other => other !== item) }
-function peekEnter() { inPeek = true; clearTimeout(hideTimer) }
-function peekLeave(item: Peek) { inPeek = false; if (!item.pinned) hidePeekSoon() }
-// 正文滚走了，悬停的预览就对不上链接了：收起来（钉住的不动）。
-function scrolledAway() { if (!inPeek) { clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek() } }
 // 页码框：空的、不是数字的不跳；跳完把框里的数改回真正到的那一页（输 999 不会一直留着 999）。
 async function typedPage() {
   const wanted = Number(pageInput.value)
@@ -934,10 +883,10 @@ onMounted(async () => {
   viewer.setSpread(props.pageLayout === 'spread', props.coverAlone)
   observer = new ResizeObserver(() => { if (active) { holdPresentSnap(); positionFrozenViewport(); scheduleLayout() } })
   container.value?.addEventListener('scrollend', () => { presentAim = 0 })
-  container.value?.addEventListener('pointerover', linkOver)
-  container.value?.addEventListener('pointerout', linkOut)
-  container.value?.addEventListener('click', referenceClick)
-  container.value?.addEventListener('scroll', scrolledAway, { passive: true })
+  container.value?.addEventListener('pointerover', peek.linkOver)
+  container.value?.addEventListener('pointerout', peek.linkOut)
+  container.value?.addEventListener('click', peek.referenceClick)
+  container.value?.addEventListener('scroll', peek.scrolledAway, { passive: true })
   container.value?.addEventListener('scroll', trackReading, { passive: true })
   // 切到深色主题时给已经画好的页面补上彩色图片层（浅色主题里不做任何像素判断）。
   themeWatch = new MutationObserver(() => { if (active) viewer?.refreshPhotos?.() })
@@ -977,7 +926,7 @@ watch(pageMenu, async open => {
     if (pageMenu.value) pageMenuPanel.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true })
   } else { document.removeEventListener('pointerdown', closePageMenu, true); document.removeEventListener('keydown', pageMenuKey, true) }
 })
-onBeforeUnmount(() => { clearTimeout(hoverTimer); clearTimeout(hideTimer); document.removeEventListener('pointerdown', closePageMenu, true); document.removeEventListener('keydown', pageMenuKey, true) })
+onBeforeUnmount(() => { peek.dispose(); document.removeEventListener('pointerdown', closePageMenu, true); document.removeEventListener('keydown', pageMenuKey, true) })
 // 切换时页面先按旧比例排成新版式，要等新比例画好才铺满：这段时间先把页面藏起来，排好后淡入，不让它飞到一边。
 watch(() => props.rightCapture, value => viewer?.secondaryCapture(value))
 watch(() => [props.pageLayout, props.coverAlone] as const, async ([layout, cover]) => {
@@ -1070,7 +1019,7 @@ async function startPresenting() {
   if (Number(pageInput.value) !== page.value) void typedPage()
   pageMenu.value = false
   // 悬停的预览收掉；钉住的只是藏起来（PagePeek 的 hidden），退出放映时原样回来。
-  clearTimeout(hoverTimer); clearTimeout(hideTimer); hoverLink = null; inPeek = false; dropHoverPeek()
+  peek.forgetHover()
   const number = viewer.currentPage, stack: HTMLElement = viewer.stack
   beforePresent = { fit: fitMode, scale: viewer.displayScale }
   const view = container.value, index = number - 1
@@ -1204,7 +1153,7 @@ function suspend() {
   clearTimeout(layoutTimer); observer?.disconnect()
   for (const clear of transientMarkers) clear()
   capture.value = false
-  awake.value = false; clearTimeout(hoverTimer); hoverLink = null; inPeek = false; dropHoverPeek()
+  awake.value = false; peek.suspendHover()
   viewer?.suspend()
   panelResizeHeld = outlineResizeHeld = false
   pendingPanelFit = false; prepareScheduled = false; suppressPanelFit = false; wantedScale = null
