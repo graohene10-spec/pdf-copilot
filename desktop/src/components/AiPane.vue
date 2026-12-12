@@ -24,11 +24,11 @@ import QuizCard from './QuizCard.vue'
 import { parseLearning, readableLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
 import { normalizeLearning } from '../ai/learning-normalize'
 import { radioKeys } from '../ui/radio-keys'
-import { hintLearned, offerSpaced } from '../ui/hints'
+import { hintLearned } from '../ui/hints'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 import { nudgeGlassMotion } from '../ui/glass-motion'
 import { vMarquee } from '../ui/marquee'
-import { loadAiSettings, predictSettings, saveModelChoice, supportsFast } from '../ai/settings.mjs'
+import { loadAiSettings, saveModelChoice, supportsFast } from '../ai/settings.mjs'
 import { warmNative } from '../ai/native.mjs'
 import { ANTIGRAVITY_DISABLED, DEFAULT_APPEAL } from '../ai/antigravity-notice.mjs'
 import { confirmAntigravity, declinedAntigravity, needsAntigravityConsent } from '../ai/antigravity-consent'
@@ -40,7 +40,7 @@ import { searchTalks } from '../ai/conversation-search'
 import AppIcon from './AppIcon.vue'
 import AssistantMark from './AssistantMark.vue'
 import { greetingFor, placeholderFor, thinkingVerb, thinkingTitle, spinnerFor } from '../ai/greeting'
-import { predictQuestion, predictionKey } from '../ai/predict'
+import { useQuestionPrediction } from '../ai/use-question-prediction'
 import { cropImageAsync } from '../reader/crop'
 const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
@@ -913,7 +913,7 @@ function keydown(event: KeyboardEvent) {
   if (preferences.value.assistant.predictQuestions && prediction.value && !prompt.value && !composing.value && !event.isComposing && event.keyCode !== 229) {
     // Tab 或回车：采用预判的问题，放进输入框里可以再改；发送仍用发送键。
     if ((event.key === 'Tab' || event.key === 'Enter') && plain) { event.preventDefault(); prompt.value = prediction.value; hintLearned('predict-accept'); return }
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismissed = predictionKey(predictContext()); prediction.value = ''; return }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismissPrediction(); return }
   }
   // ↑ / ↓ 翻以前发过的问题：光标在第一行 / 最后一行时才翻，不然照常移动光标。斜杠命令菜单开着时上面已经归菜单了，输入法拼字时 plain 不成立。
   if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && plain) {
@@ -1245,42 +1245,11 @@ function send(question?: string) {
     if (typed) sentHistory.add(typed)
   }, question, { conversationId: state.value.id, attachments: sentImages })
 }
+onBeforeUnmount(() => { unwatch?.(); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(revealFrame); rememberScroll(); clearInterval(ticker) })
 // ---- Predicted next question --------------------------------------------------
-const prediction = ref('')
 // 输入法正在拼字：输入框里还没有字，但猜到的问题和占位文字要让开。
 const composing = ref(false)
-let predicting: AbortController | undefined
-let predictionOwner = ''
-let predictTimer: ReturnType<typeof setTimeout> | undefined
-let dismissed = ''
-watch(() => preferences.value.assistant.predictQuestions, enabled => {
-  if (enabled) return
-  clearTimeout(predictTimer); predicting?.abort(); predicting = undefined
-  prediction.value = ''; dismissed = ''
-}, { flush: 'sync' })
-function predictContext() {
-  return { document: { ...props.document }, page: props.context?.page || 1, includePage: includeDocument.value, level: preferences.value.assistant.predictLevel, selection: selected.value.text || '', history: messages.value.filter(item => item.content && !item.failed).map(item => ({ role: item.role, content: item.content })) }
-}
-// 只有真正的上下文——已经有对话，或选中了文字——才预判；空白的新对话不猜。输入、发送、换页都会取消在途请求。
-// 总结对话里不猜下一问：输入框是用来写怎么改的，冒出一个不相干的问题只会添乱。
-const predictable = computed(() => !props.side && !state.value.summary && !state.value.learning && preferences.value.assistant.predictQuestions && !busy.value && !prompt.value && (Boolean(selected.value.text) || messages.value.some(item => item.content && !item.failed)))
-// 「Tab 采用」交给隔几次才冒一回的提醒气泡；输入框里只留淡色的问题本身。采用过一次就不再提。
-watch(prediction, (value, previous) => { if (value && !previous) offerSpaced('predict-accept', ['Tab'], '采用预测的问题') })
-watch(() => [predictable.value, state.value.id, props.document.id, props.context?.page, selected.value.text, messages.value.length, messages.value.at(-1)?.finishedAt] as const, () => {
-  clearTimeout(predictTimer); predicting?.abort(); predicting = undefined
-  const context = predictContext(), key = predictionKey(context)
-  // 猜测只属于它算出来的那场对话、那份文档：换了对话或文档立刻清掉，不把别处的问题带过来。
-  const owner = `${state.value.id}|${props.document.id}`
-  if (owner !== predictionOwner) { prediction.value = ''; predictionOwner = owner }
-  // 没有上下文（空白的新对话、没选中文字）、正在输入或回答中：不显示猜测。
-  if (!predictable.value) { prediction.value = ''; return }
-  if (key === dismissed) { prediction.value = ''; return }
-  // 同一场对话里换页、来新消息时先留着上一条猜测，等新的算出来再替换；新的没算出来就撤掉旧的。
-  predictTimer = setTimeout(() => {
-    const request = new AbortController(); predicting = request
-    predictQuestion(context, request.signal).then(question => { if (predicting === request && !request.signal.aborted && preferences.value.assistant.predictQuestions && !prompt.value && !busy.value) prediction.value = question || '' }).catch(() => { if (predicting === request && !request.signal.aborted) prediction.value = '' }).finally(() => { if (predicting === request) predicting = undefined })
-  }, isNative(predictSettings(settings.value).provider) ? 2600 : 1200) // Codex 每次预判都是一整轮对话：多等一会儿，翻页时不白跑
-}, { immediate: true })
+const { prediction, dismissPrediction } = useQuestionPrediction({ props, state, messages, selected, includeDocument, preferences, settings, busy, prompt })
 onMounted(() => {
   void loadConversations(props.document.id).then(() => { conversationId.value = ownConversation(props.document.id, props.conversationId) })
   // 填进来之后：上次在这场对话里滚到过哪儿就回到哪儿，没有就停在最新一条。
@@ -1301,7 +1270,7 @@ onMounted(() => {
   })
   if (messageList.value) observer.observe(messageList.value)
 })
-onBeforeUnmount(() => { unwatch?.(); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(revealFrame); rememberScroll(); clearInterval(ticker); clearTimeout(predictTimer); predicting?.abort(); observer?.disconnect(); if (renderFrame) cancelAnimationFrame(renderFrame); pickerRequest?.abort(); document.removeEventListener('pointerdown', pickerOutside, true); window.removeEventListener('keydown', strayEscape, true); document.removeEventListener('pointerdown', historyOutside, true) })
+onBeforeUnmount(() => { observer?.disconnect(); if (renderFrame) cancelAnimationFrame(renderFrame); pickerRequest?.abort(); document.removeEventListener('pointerdown', pickerOutside, true); window.removeEventListener('keydown', strayEscape, true); document.removeEventListener('pointerdown', historyOutside, true) })
 defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversation: startConversation, closeSide, summarize, revise, learn })
 </script>
 
