@@ -568,16 +568,6 @@ kbd {
   padding-bottom: 8px;
 }
 
-.tag-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent-muted);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
-  margin: 0 3px;
-  flex-shrink: 0;
-}
-
 /* 分组：侧栏里的一栏，样子跟标签一致；标题右边是新建按钮，新建 / 改名时原地出现一个输入框。 */
 .tag-heading .group-add {
   display: grid;
@@ -705,16 +695,6 @@ kbd {
 .sidebar-spacer {
   flex: 1;
   min-height: 20px;
-}
-
-.status-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  flex-shrink: 0;
-  background: var(--accent-muted);
-  border-radius: 50%;
-  margin-top: 5px;
 }
 
 .sidebar-bottom {
@@ -1320,14 +1300,6 @@ kbd {
   z-index: 1;
 }
 
-.cover-format {
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 1.9px;
-  z-index: 1;
-  opacity: .8;
-}
-
 .cover-lines {
   position: absolute;
   inset: 0;
@@ -1604,7 +1576,6 @@ kbd {
   color: currentColor;
 }
 
-.list .cover-format,
 .list .cover-lines {
   display: none;
 }

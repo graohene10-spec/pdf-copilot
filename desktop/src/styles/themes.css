@@ -817,11 +817,6 @@
 :root[data-style='sketch'] .list .document-cover.has-image::after { filter: sepia(.35) saturate(.8); }
 
 /* 标签：彩色便签。 */
-:root[data-style='sketch'] .tag-dot {
-  border-radius: 2px;
-  rotate: 8deg;
-}
-
 :root[data-style='sketch'] .document-tags > *,
 :root[data-style='sketch'] .editable-tags > span {
   background: var(--sticky);
