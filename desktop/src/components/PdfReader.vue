@@ -2,7 +2,7 @@
 import { installTextSelection } from '../reader/text-selection'
 import { restoreCards, releaseCards } from '../ai/explain'
 installTextSelection()
-import { ref, shallowRef, triggerRef, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
@@ -12,7 +12,7 @@ import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reade
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
 import ReaderSearch from './ReaderSearch.vue'
-import { normalizeSearchText, scanPdfMatches } from '../reader/search.mjs'
+import { usePdfSearch } from '../reader/pdf-search'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
 import { floatLeavingPanel, restoreLeavingPanel } from '../ui/panel-transition'
@@ -23,7 +23,7 @@ import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
 import { centerInPanel, peekBounds } from '../reader/panel-geometry'
 import PresentRail from './PresentRail.vue'
-import { LAND, LINKS, tidy, type OutlineEntry, type Peek, type SearchMatch, type Spot } from '../reader/pdf-navigation'
+import { LAND, LINKS, tidy, type OutlineEntry, type Peek, type Spot } from '../reader/pdf-navigation'
 import GeoLoader from './GeoLoader.vue'
 import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
 import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
@@ -150,148 +150,34 @@ let active = true
 let activation = 0
 let cachedView: { page: number; fraction: number; scale: number | null; outlineOpen: boolean; search?: { query: string; current: number } } | undefined
 const searchControl = ref<InstanceType<typeof ReaderSearch>>()
-const searchQuery = ref(props.initialView?.search?.query || '')
-const searchMatches = shallowRef<SearchMatch[]>([])
-const searchCurrent = ref(-1)
-const searchBusy = ref(false)
-const searchStatus = ref('')
-const searchCount = computed(() => searchCurrent.value < 0 ? 0 : searchCurrent.value + 1)
-let searchController: AbortController | undefined
-let searchTimer: ReturnType<typeof setTimeout> | undefined
-let searchedPages = 0
-let searchComplete = false
-let searchNavigation = 0
-// 这一轮搜索已经留过「跳转前」：在结果之间来回跳不再一个个留，清空搜索后重新算。
-let searchLeft = false
-let searchDesiredIndex = props.initialView?.search?.current ?? 0
-let restoringSearch = !!props.initialView?.search?.query
+const search = usePdfSearch({
+  get initial() { return props.initialView?.search },
+  get pdf() { return pdf },
+  get viewer() { return viewer },
+  get container() { return container.value },
+  get loading() { return loading.value },
+  get active() { return active },
+  get epoch() { return epoch },
+  get activation() { return activation },
+  leaveFor, scrollToMatch,
+})
+const { searchQuery, searchMatches, searchBusy, searchStatus, searchCount, nextSearch, previousSearch } = search
 
-function removeSearchHighlights() { container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => node.remove()) }
-function highlightSearch(view: any) {
-  view.slot.querySelector('.pdf-search-highlights')?.remove()
-  if (!active || !view.ready || view.disposed || !searchQuery.value || !view.layer?.textDivs) return
-  const matches = searchMatches.value.map((match, index) => ({ match, index })).filter(({ match }) => match.page === view.number)
-  if (!matches.length) return
-  const overlay = document.createElement('div')
-  overlay.className = 'pdf-search-highlights'
-  overlay.setAttribute('aria-hidden', 'true')
-  const bounds = view.slot.getBoundingClientRect()
-  let markers = 0
-  for (const { match, index } of matches) {
-    // Dense single-letter searches must not turn one cached page into an
-    // unbounded DOM layer. The selected result is always drawn in full.
-    if (markers >= 1200 && index !== searchCurrent.value) continue
-    for (const segment of match.segments) {
-      const span = view.layer.textDivs[segment.item] as HTMLElement | undefined
-      const text = span?.firstChild
-      if (!text || text.nodeType !== Node.TEXT_NODE || !text.textContent) continue
-      const range = document.createRange()
-      const end = Math.min(segment.end, text.textContent.length), start = Math.min(segment.start, end)
-      if (start === end) continue
-      range.setStart(text, start); range.setEnd(text, end)
-      for (const rectangle of range.getClientRects()) {
-        if (rectangle.width < .1 || rectangle.height < .1) continue
-        const marker = document.createElement('span')
-        marker.className = `document-search-hit${index === searchCurrent.value ? ' document-search-current' : ''}`
-        marker.dataset.match = String(index)
-        Object.assign(marker.style, { left: `${rectangle.left - bounds.left}px`, top: `${rectangle.top - bounds.top}px`, width: `${rectangle.width}px`, height: `${rectangle.height}px` })
-        overlay.append(marker)
-        markers++
-      }
-    }
-  }
-  view.slot.append(overlay)
-}
-function highlightRenderedSearch() { for (const view of viewer?.views?.values() || []) highlightSearch(view) }
-function stopSearch() { clearTimeout(searchTimer); searchTimer = undefined; searchController?.abort(); searchController = undefined; ++searchNavigation }
 function clearSearch() {
   const hadSearch = !!searchQuery.value || document.activeElement === searchControl.value?.$el?.querySelector('input')
-  stopSearch(); searchLeft = false; searchQuery.value = ''; searchMatches.value = []; searchCurrent.value = -1; searchBusy.value = false; searchStatus.value = ''; searchedPages = 0; searchComplete = false; searchDesiredIndex = 0
-  removeSearchHighlights()
+  search.clearSearch()
   return hadSearch
 }
 function focusSearch() { searchControl.value?.focus() }
-async function revealSearch(index: number) {
-  if (!active || !searchMatches.value.length || !viewer?.pdf) return
-  const normalized = (index + searchMatches.value.length) % searchMatches.value.length
-  const match = searchMatches.value[normalized], navigation = ++searchNavigation
-  searchCurrent.value = normalized
-  highlightRenderedSearch()
-  const current = epoch, visible = activation
-  // 第一个结果就在眼前时没留，这一轮的「跳转前」还留给后面的远跳。
-  if (!searchLeft) searchLeft = leaveFor(match.page)
-  const view = await viewer.goToPage(match.page)
-  if (!view || !active || current !== epoch || visible !== activation || navigation !== searchNavigation || searchMatches.value[normalized] !== match) return
-  highlightSearch(view)
-  const marker = view.slot.querySelector('.document-search-current') as HTMLElement | null
-  if (marker && container.value) {
-    const hit = marker.getBoundingClientRect(), surface = container.value.getBoundingClientRect()
-    container.value.scrollTop += hit.top - surface.top - container.value.clientHeight * .35
-    const left = hit.left - surface.left, right = hit.right - surface.right
-    if (left < 0) container.value.scrollLeft += left - 20
-    else if (right > 0) container.value.scrollLeft += right + 20
-    viewer.explicitPosition = { page: match.page, top: container.value.scrollTop }
-  }
+function scrollToMatch(page: number, marker: HTMLElement) {
+  if (!container.value) return
+  const hit = marker.getBoundingClientRect(), surface = container.value.getBoundingClientRect()
+  container.value.scrollTop += hit.top - surface.top - container.value.clientHeight * .35
+  const left = hit.left - surface.left, right = hit.right - surface.right
+  if (left < 0) container.value.scrollLeft += left - 20
+  else if (right > 0) container.value.scrollLeft += right + 20
+  viewer.explicitPosition = { page, top: container.value.scrollTop }
 }
-function nextSearch() { return revealSearch(searchCurrent.value + 1) }
-function previousSearch() { return revealSearch(searchCurrent.value - 1) }
-async function runSearch() {
-  if (!active || !pdf || loading.value || !normalizeSearchText(searchQuery.value) || searchComplete) return
-  searchController?.abort()
-  const controller = searchController = new AbortController(), document = pdf, current = epoch
-  let countFrame: number | undefined
-  function refreshCount() {
-    countFrame = undefined
-    triggerRef(searchMatches)
-  }
-  searchBusy.value = true; searchStatus.value = '正在搜索文档…'
-  try {
-    const result = await scanPdfMatches(document, searchQuery.value, {
-      signal: controller.signal, startPage: searchedPages + 1, limit: Math.max(0, 10000 - searchMatches.value.length),
-      onPage(number: number, matches: Omit<SearchMatch, 'page'>[]) {
-        if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
-        searchedPages = number
-        if (!matches.length) return
-        const results = searchMatches.value
-        for (const match of matches) results.push({ ...match, page: number })
-        // Navigation and highlights use every match immediately. Only batch the toolbar count.
-        if (results.length === matches.length) refreshCount()
-        else countFrame ??= requestAnimationFrame(refreshCount)
-        const view = viewer?.views?.get(number)
-        if (view) highlightSearch(view)
-        if (searchCurrent.value < 0 && searchMatches.value.length > searchDesiredIndex) {
-          if (restoringSearch) { searchCurrent.value = searchDesiredIndex; highlightRenderedSearch() }
-          else void revealSearch(searchDesiredIndex)
-        }
-      },
-      releasePage(number: number, page: any) { if (document === pdf && !viewer?.views?.has(number)) page.cleanup() },
-    })
-    if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
-    searchComplete = true; searchBusy.value = false
-    searchStatus.value = result.limited ? '仅显示前 10000 处匹配' : searchMatches.value.length ? '' : '没有找到匹配的文字（扫描版 PDF 无法搜索）'
-    if (searchCurrent.value < 0 && searchMatches.value.length) {
-      const index = Math.min(searchDesiredIndex, searchMatches.value.length - 1)
-      if (restoringSearch) { searchCurrent.value = index; highlightRenderedSearch() }
-      else void revealSearch(index)
-    }
-    restoringSearch = false
-  } catch (reason: any) {
-    if (controller.signal.aborted || current !== epoch || document !== pdf) return
-    searchBusy.value = false; searchStatus.value = reason?.message || '无法搜索文档文字。'
-  } finally {
-    if (countFrame !== undefined) {
-      cancelAnimationFrame(countFrame)
-      if (searchController === controller) refreshCount()
-    }
-    if (searchController === controller) searchController = undefined
-  }
-}
-function changeSearch() {
-  stopSearch(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; searchDesiredIndex = 0; restoringSearch = false; searchStatus.value = ''; removeSearchHighlights()
-  searchBusy.value = !!normalizeSearchText(searchQuery.value)
-  if (active && searchBusy.value) searchTimer = setTimeout(() => { searchTimer = undefined; void runSearch() }, 160)
-}
-watch(searchQuery, changeSearch)
 
 function readingWidth() {
   if (!container.value) return 0
@@ -982,12 +868,12 @@ function selectedText() {
   if (text) emit('selection', { text, page: selectedPage })
 }
 async function load() {
-  stopSearch(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; removeSearchHighlights()
+  search.reset()
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
   loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []; outlineResolved = false; centerPending = outlineOpen.value
   detected.value = undefined; outlineKnown.value = false; pinned.value = reading.value = undefined
-  references = null; refState.value = refIdle; ++refRun; peeks.value = []; searchLeft = false
+  references = null; refState.value = refIdle; ++refRun; peeks.value = []
   refScan.value?.dispose(); refScan.value = undefined; ruleLinks = null; linkCount.value = 0
   let outlineDone = () => {}
   outlineReady = new Promise(resolve => { outlineDone = resolve })
@@ -1032,7 +918,7 @@ async function load() {
       emit('progress', { page: page.value, pageCount: total.value, progress: page.value / total.value })
       emit('ready', { pdf, page: page.value })
       if (container.value && props.documentId) restoreCards(container.value, props.documentId)
-      if (searchQuery.value) void runSearch()
+      if (searchQuery.value) void search.runSearch()
     }
     const entries = await pdf.getOutline()
     const flat: any[] = []
@@ -1067,10 +953,10 @@ onMounted(async () => {
   await nextTick()
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; search.pruneHighlights(); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
     async onPageReady(view: any) {
       if (!active) return
-      highlightSearch(view)
+      search.highlightSearch(view)
       if (references) underlineSoon(view, references)
       if ((panelResizeHeld || outlineResizeHeld) && view.number === viewer.currentPage) preparePanelLayout()
       if (pendingPanelFit && view.number === viewer.currentPage) scheduleLayout()
@@ -1169,12 +1055,12 @@ watch(() => [props.pageLayout, props.coverAlone] as const, async ([layout, cover
 watch(() => props.initialZoom, value => { if (active && !loading.value && viewer?.pdf) void zoom(value === 'fit' ? null : value) })
 watch(() => props.fitRequest, requestPanelFit)
 watch(() => props.sidebarFitEnabled, enabled => { if (!enabled) pendingPanelFit = false; else requestPanelFit() })
-onBeforeUnmount(() => { if (container.value) releaseCards(container.value); stopFollow(); themeWatch?.disconnect(); stopSearch(); removeSearchHighlights(); active = false; ++activation; ++epoch; clearTimeout(layoutTimer); observer?.disconnect(); releaseViewport(); viewer?.reset(); releaseCommitWaiters(); for (const clear of transientMarkers) clear(); task?.destroy() })
+onBeforeUnmount(() => { if (container.value) releaseCards(container.value); stopFollow(); themeWatch?.disconnect(); search.suspend(); active = false; ++activation; ++epoch; clearTimeout(layoutTimer); observer?.disconnect(); releaseViewport(); viewer?.reset(); releaseCommitWaiters(); for (const clear of transientMarkers) clear(); task?.destroy() })
 function getViewState() {
   if (!active) return cachedView
   if (loading.value || !viewer?.pdf || !container.value) return undefined
   const number = viewer.currentPage
-  return { page: number, fraction: presenting.value ? 0 : (container.value.scrollTop - viewer.stack.offsetTop - viewer.offsets[number - 1]) / viewer.heights[number - 1], scale: presenting.value ? (beforePresent && !beforePresent.fit ? beforePresent.scale : null) : fitMode ? null : viewer.displayScale, outlineOpen: outlineOpen.value, search: { query: searchQuery.value, current: Math.max(0, searchCurrent.value) } }
+  return { page: number, fraction: presenting.value ? 0 : (container.value.scrollTop - viewer.stack.offsetTop - viewer.offsets[number - 1]) / viewer.heights[number - 1], scale: presenting.value ? (beforePresent && !beforePresent.fit ? beforePresent.scale : null) : fitMode ? null : viewer.displayScale, outlineOpen: outlineOpen.value, search: search.snapshot() }
 }
 
 // ---- 书签：位置是页码 + 页内比例；在右侧细条上的位置是它在整本书滚动范围里的比例。
@@ -1376,7 +1262,7 @@ function suspend() {
   cachedView = getViewState()
   // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
   outlineScroll = outlinePanel.value?.scrollTop || 0
-  stopSearch(); removeSearchHighlights()
+  search.suspend()
   active = false; ++activation; ++renderRevision
   clearTimeout(layoutTimer); observer?.disconnect()
   for (const clear of transientMarkers) clear()
@@ -1439,8 +1325,7 @@ async function resume() {
   await refreshLayout()
   if (!active || visible !== activation) return
   viewer.updateWindow(viewer.currentPage)
-  highlightRenderedSearch()
-  if (searchQuery.value && !searchComplete) void runSearch()
+  search.resume()
 }
 onActivated(resume)
 onDeactivated(suspend)
