@@ -21,8 +21,8 @@ import { captureLabel } from './reader/format'
 import { peekHostKey } from './reader/peek-host'
 import { createReaderRegistry } from './reader/registry'
 import { createReaderProgress } from './reader/progress'
+import { usePanelMotion } from './reader/panel-motion'
 import { installGlassContrast } from './ui/glass-contrast'
-import { restoreLeavingPanel } from './ui/panel-transition'
 import { useAssistantWidth } from './ui/use-assistant-width'
 import { listenExplainEvents, type ExplainMenuEvent } from './ui/explain-events'
 import { watchGridReflow } from './ui/grid-reflow'
@@ -213,7 +213,8 @@ const captureQuickStatus = computed(() => captureQuick.value?.status || (capture
 const settingsOpen = ref(false)
 const tourOpen = ref(false), tourFull = ref(false)
 const settingsTab = ref<'appearance' | 'reading' | 'shortcuts' | 'ai' | 'updates'>('appearance')
-const fitRequest = ref(0)
+const panelMotion = usePanelMotion({ visibleReaders, hasPanelFit })
+const { fitRequest, sideAnimating, panelResizeStart, panelResizeEnd, refitReaders } = panelMotion
 const query = ref('')
 const category = ref('all')
 const display = ref<'grid' | 'list'>('grid')
@@ -561,7 +562,6 @@ const translatePane = ref<{ focus: () => void }>()
 const TRANSLATE_WIDTH_KEY = 'kaizhi.translate.width'
 const translateWidth = ref((() => { try { const value = Number(localStorage.getItem(TRANSLATE_WIDTH_KEY)); return value >= 280 && value <= 720 ? value : 340 } catch { return 340 } })())
 let translateDrag: { x: number; width: number } | undefined
-function refitReaders() { for (const instance of visibleReaders()) void instance.fitWidth?.() }
 // 翻译栏可以放在阅读区的左边或右边：按住它的标题栏拖过窗口中线再松手就换边，位置记在本机。
 const TRANSLATE_SIDE_KEY = 'kaizhi.translate.side'
 const translateSide = ref<'left' | 'right'>((() => { try { return localStorage.getItem(TRANSLATE_SIDE_KEY) === 'right' ? 'right' : 'left' } catch { return 'left' } })())
@@ -593,8 +593,7 @@ function endTranslateDrag() {
   refitReaders()
 }
 function resetTranslateWidth() { translateWidth.value = 340; try { localStorage.removeItem(TRANSLATE_WIDTH_KEY) } catch { /* 忽略 */ } refitReaders() }
-let translateFit: ReturnType<typeof setTimeout> | undefined
-watch(() => translator.open, () => { clearTimeout(translateFit); translateFit = setTimeout(refitReaders, 750) })
+watch(() => translator.open, panelMotion.scheduleTranslateFit)
 function toggleTranslate() { translator.open = !translator.open; if (translator.open) void nextTick(() => translatePane.value?.focus()) }
 /** 选中的文字（阅读区、Markdown、阅读助手的回答）：有就翻译它，没有就开关翻译栏。 */
 function translateSelection(text = window.getSelection()?.toString() || '') {
@@ -1377,12 +1376,7 @@ const { aiWidth, startWidthDrag, moveWidthDrag, endWidthDrag, resetPanelWidth } 
     for (const instance of visibleReaders()) instance.dragWidth?.(dragging)
     onWidthDrag(dragging)
   },
-  holdResize() {
-    if (hasPanelFit()) for (const instance of visibleReaders()) instance.holdPanelResize?.(true)
-  },
-  releaseResize(fit) {
-    if (!resizingPanels.size) for (const instance of visibleReaders()) instance.holdPanelResize?.(false, fit)
-  },
+  ...panelMotion.widthHooks,
 })
 function openAssistant(focus = false, pinned: string | null = null) {
   if (!active.value) return
@@ -1409,21 +1403,10 @@ function toggleAssistant() {
 // active tab shows each document's current conversation instead.
 function setPanelConversation(key: string, id: string) { const panel = aiPanels.value.find(item => item.key === key); if (panel?.doc) panel.conversation = id }
 // 侧边对话展开 / 收起：窗口加宽或收回侧栏那一截，用弹簧动画；PDF 在动画期间跟着缩放，停下后按最终宽度重画。
-const sideAnimating = ref(new Set<string>())
 function setPanelSide(key: string, width: number) {
   const panel = aiPanels.value.find(item => item.key === key)
   if (!panel || (panel.side || 0) === width) return
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (!reduced) {
-    sideAnimating.value = new Set([...sideAnimating.value, key])
-    // 和助手栏开合一样（见 paneResizeStart）：阅读区每帧都在让位，玻璃先停掉背景模糊、Markdown 正文先定住宽度，免得每帧整片重算模糊、重新断行。
-    document.documentElement.dataset.paneMotion = ''; freezeArticles(true)
-    if (hasPanelFit()) for (const instance of visibleReaders()) instance.holdPanelResize?.(true, width > 0)
-    setTimeout(() => {
-      const next = new Set(sideAnimating.value); next.delete(key); sideAnimating.value = next
-      if (!next.size && !resizingPanels.size) { delete document.documentElement.dataset.paneMotion; freezeArticles(false); for (const instance of visibleReaders()) instance.holdPanelResize?.(false, true) }
-    }, 520)
-  }
+  panelMotion.animateSide(key, width)
   panel.side = width
 }
 // ---- Dragging windows to rearrange (lift, others slide aside) ---------------
@@ -2020,62 +2003,9 @@ async function setMarkdownFontSize(value: number) {
 }
 /* 在 Vue 改变面板布局之前锁定阅读区的屏幕位置；新位图与最终布局一起提交。
    窄屏下右侧面板是浮层，不占阅读宽度。 */
-const resizingPanels = new Map<Element, boolean>()
-let fitAfterPanelResize = false
-watch([sidebarOpen, aiOpen, chromeCollapsed], () => {
-  if (hasPanelFit() && !window.matchMedia('(max-width: 720px)').matches) for (const instance of visibleReaders()) instance.holdPanelResize?.(true)
-}, { flush: 'sync' })
-// Windows inside the workspace: only assistant windows change the documents' width when they come and go.
-function panelResizeStart(element: Element, entering: boolean) { if (element.classList.contains('ai-panel')) paneResizeStart(element, entering) }
-function panelResizeEnd(element: Element, cancelled = false) { if (resizingPanels.has(element)) paneResizeEnd(element, cancelled) }
-const resizeGeneration = new WeakMap<Element, number>()
-// 收放动画期间 Markdown 正文按动画开始时的宽度定住：阅读区每一帧都在变宽变窄，正文跟着每帧重新断行是最卡的那一步。
-// 落定后放开，只重排一次。
-// 宽度从一个一直在旁边看着的 ResizeObserver 里拿，不现场去量：现场一量就逼浏览器把整页（包括助手栏里几十条带公式的回答）立刻重排一遍。
-const paperWidths = new WeakMap<Element, number>()
-const paperWatch = new ResizeObserver(entries => { for (const entry of entries) paperWidths.set(entry.target, entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width) })
-const watchedPapers = new WeakSet<Element>()
-function freezeArticles(frozen: boolean) {
-  for (const paper of document.querySelectorAll<HTMLElement>('.reader-pane .markdown-paper')) {
-    if (!watchedPapers.has(paper)) { watchedPapers.add(paper); paperWatch.observe(paper) }
-    const width = paperWidths.get(paper)
-    if (frozen) { if (!paper.style.width && width) { paper.style.width = `${width}px`; paper.dataset.frozen = '' } }
-    else if ('frozen' in paper.dataset) { paper.style.removeProperty('width'); delete paper.dataset.frozen }
-  }
-}
-function paneResizeStart(element: Element, entering: boolean) {
-  resizeGeneration.set(element, (resizeGeneration.get(element) || 0) + 1)
-  resizingPanels.set(element, entering)
-  // 收放期间整个窗口的玻璃先不做背景模糊（见 motion.css）：面板每一帧都在变宽，模糊跟着重算是掉帧的主要来源。
-  document.documentElement.dataset.paneMotion = ''
-  freezeArticles(true)
-  if (hasPanelFit() && !window.matchMedia('(max-width: 720px)').matches) for (const instance of visibleReaders()) instance.holdPanelResize?.(true, entering)
-  // 关闭时面板留在原位做完收拢动画，阅读区在动画结束后才一次性展开，PDF 只重新适配一次。
-  if (entering) restoreLeavingPanel(element)
-}
-function paneResizeEnd(element: Element, cancelled = false) {
-  // 动画开头那一帧很慢时（比如新面板正在生成折射贴图），Vue 的兜底计时器会在弹簧刚起步就报告结束；
-  // 等宽度真正停下再让 PDF 按最终宽度适配，否则会按半途的宽度判断“没超宽”。
-  const springing = cancelled ? [] : element.getAnimations().filter(animation => 'transitionProperty' in animation && animation.playState === 'running')
-  if (springing.length) {
-    const generation = resizeGeneration.get(element)
-    void Promise.allSettled(springing.map(animation => animation.finished)).then(() => { if (resizeGeneration.get(element) === generation) paneResizeEnd(element) })
-    return
-  }
-  restoreLeavingPanel(element)
-  if (resizingPanels.get(element) && !cancelled) fitAfterPanelResize = true
-  resizingPanels.delete(element)
-  if (!resizingPanels.size) {
-    delete document.documentElement.dataset.paneMotion
-    freezeArticles(false)
-    if (hasPanelFit()) {
-      const targets = visibleReaders().filter(instance => instance.holdPanelResize)
-      for (const target of targets) target.holdPanelResize!(false, fitAfterPanelResize)
-      if (!targets.length && fitAfterPanelResize) fitRequest.value++
-    }
-    fitAfterPanelResize = false
-  }
-}
+watch([sidebarOpen, aiOpen, chromeCollapsed], panelMotion.beforePanelChange, { flush: 'sync' })
+function paneResizeStart(element: Element, entering: boolean) { panelMotion.paneResizeStart(element, entering) }
+function paneResizeEnd(element: Element, cancelled = false) { panelMotion.paneResizeEnd(element, cancelled) }
 function openSettings(tab: typeof settingsTab.value = 'appearance') { settingsTab.value = tab; settingsOpen.value = true }
 function aiSettingsSaved(value: any) { configureRequests(value); for (const instance of aiInstances.values()) instance.applySettings?.(value) }
 function shortcut(action: keyof typeof preferences.value.shortcuts) { return shortcutLabel(preferences.value.shortcuts[action]) }
@@ -2099,7 +2029,7 @@ function applyAppearance() {
 watch(effectiveAppearance, () => { applyAppearance(); display.value = effectiveAppearance.value.libraryView }, { immediate: true })
 // A tab may mount its reader while several panels are still transitioning.
 watch(reader, value => {
-  if (value?.holdPanelResize && resizingPanels.size && !window.matchMedia('(max-width: 720px)').matches) value.holdPanelResize(true)
+  panelMotion.holdMountedReader(value)
   if (!value) splitPicker.value = undefined
   if (value && active.value?.id === findPendingDocument) { value.focusSearch?.(); findPendingDocument = undefined }
 })
