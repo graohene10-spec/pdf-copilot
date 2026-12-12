@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ContinuousPdfViewer, DESKTOP_RENDERED_PAGES, DESKTOP_PAGE_PIXELS, DESKTOP_CANVAS_PIXELS } from '../src/reader/continuous.mjs';
-import { renderWindow, MAX_RENDERED_PAGES } from '../../extension/reader/scroll-layout.mjs';
-import { renderPixelRatio, MAX_CANVAS_PIXELS } from '../../extension/reader/geometry.mjs';
+import { PageWindow } from '../src/reader/page-window.mjs';
+import { pageOffsets, visiblePage, renderWindow, MAX_RENDERED_PAGES } from '../src/reader/scroll-layout.mjs';
+import { selectionRect, canvasCrop, renderPixelRatio, dataUrlBytes, destinationPage, MAX_CANVAS_PIXELS } from '../src/reader/geometry.mjs';
+import { rectangleSelector } from '../src/reader/selection.mjs';
 
 function node() {
   return { width: 2000, height: 2000, style: {}, classList: { remove() {} }, removeAttribute(name) { this[name] = undefined; } };
@@ -13,8 +15,7 @@ function view(number) {
 }
 
 test('desktop five-page cache keeps the former per-page resolution and a bounded staging allocation', () => {
-  assert.equal(MAX_RENDERED_PAGES, 3, 'browser-plugin defaults remain unchanged');
-  assert.equal(renderWindow(7, 20).length, 3);
+  assert.equal(DESKTOP_RENDERED_PAGES, 5);
   assert.deepEqual(renderWindow(7, 20, DESKTOP_RENDERED_PAGES), [5, 6, 7, 8, 9]);
   assert.equal(DESKTOP_PAGE_PIXELS, 12_000_000);
   // 2560×1440 at 125 % and 3840×2160 at 150 %: a fit-width A4 page gets the screen's full resolution.
@@ -28,6 +29,16 @@ test('desktop five-page cache keeps the former per-page resolution and a bounded
     assert.ok(pixels * 6 <= DESKTOP_CANVAS_PIXELS);
   }
   assert.equal(DESKTOP_CANVAS_PIXELS, 72_000_000);
+});
+
+test('switching to a two-page spread expands the desktop window to seven pages', () => {
+  const reader = Object.assign(Object.create(ContinuousPdfViewer.prototype), {
+    spread: { enabled: false, coverAlone: false }, stack: { style: {}, classList: { toggle() {} } },
+  });
+  reader.setSpread(true);
+  assert.deepEqual(renderWindow(7, 20, reader.maxRenderedPages), [4, 5, 6, 7, 8, 9, 10]);
+  reader.setSpread(false);
+  assert.equal(reader.maxRenderedPages, DESKTOP_RENDERED_PAGES);
 });
 
 test('inactive reader retains its current bitmap, drops neighbors, cancels queued work and resumes without reloading', async () => {
@@ -98,4 +109,167 @@ test('a raster job from the preceding activation cannot fetch, draw or commit af
   reader.suspended = true;
   await reader.paintBuffered({ disposed: false, renderVersion: 2 }, 2, 1, 9, undefined, undefined, 3);
   assert.equal(fetched, 0);
+});
+
+test('reverse drag and out-of-page drag stay inside the visible page', () => {
+  assert.deepEqual(selectionRect({ x: 80, y: 60 }, { x: -10, y: 500 }, 100, 200), { x: 0, y: 60, width: 80, height: 140 });
+});
+
+test('fractional CSS selection maps to high DPI pixels without clipping', () => {
+  assert.deepEqual(canvasCrop({ x: 10.25, y: 20.5, width: 20.5, height: 40.25 }, 100, 100, 200, 200), { x: 20, y: 41, width: 42, height: 81 });
+  assert.deepEqual(canvasCrop({ x: -20, y: 10, width: 150, height: 200 }, 100, 100, 200, 200), { x: 0, y: 20, width: 200, height: 180 });
+  assert.throws(() => canvasCrop({}, 0, 100, 200, 200), /尺寸/);
+});
+
+test('render memory stays bounded for oversized pages and high DPI screens', () => {
+  assert.equal(renderPixelRatio(600, 800, 2), 2);
+  const ratio = renderPixelRatio(20_000, 10_000, 3);
+  assert.ok(20_000 * 10_000 * ratio * ratio <= MAX_CANVAS_PIXELS + 0.01);
+  assert.ok(ratio < 1);
+});
+
+test('base64 attachment size handles padding correctly', () => {
+  assert.equal(dataUrlBytes('data:image/png;base64,YQ=='), 1);
+  assert.equal(dataUrlBytes('data:image/png;base64,YWI='), 2);
+  assert.equal(dataUrlBytes('data:image/png;base64,YWJj'), 3);
+});
+
+test('outline jumps resolve named, numeric and reference destinations', async () => {
+  const pdf = { numPages: 10, getDestination: async name => name === 'chapter' ? [{ num: 2, gen: 0 }, { name: 'XYZ' }] : null, getPageIndex: async ref => ref.num + 2 };
+  assert.equal(await destinationPage(pdf, 'chapter'), 5);
+  assert.equal(await destinationPage(pdf, [0, { name: 'Fit' }]), 1);
+  assert.equal(await destinationPage(pdf, [9, { name: 'Fit' }]), 10);
+  assert.equal(await destinationPage(pdf, [10]), null);
+  assert.equal(await destinationPage(pdf, [-1]), null);
+  assert.equal(await destinationPage(pdf, 'missing'), null);
+});
+
+test('continuous page offsets account for mixed dimensions and page gaps', () => {
+  const heights = [1000, 600, 1400], offsets = pageOffsets(heights);
+  assert.deepEqual(offsets, [0, 1024, 1648, 3048]);
+  assert.equal(visiblePage(offsets, heights, 1010, 1), 1);
+  assert.equal(visiblePage(offsets, heights, 1024, 1), 2);
+  assert.equal(visiblePage(offsets, heights, 50_000, 1), 3);
+  assert.equal(visiblePage(offsets, heights, -10, 1), 1);
+});
+
+test('natural scrolling changes current page only when the next page becomes more visible', () => {
+  const heights = [1200, 1200, 1200], offsets = pageOffsets(heights);
+  assert.equal(visiblePage(offsets, heights, 0, 700), 1);
+  assert.equal(visiblePage(offsets, heights, 300, 700), 1);
+  assert.equal(visiblePage(offsets, heights, 700, 700), 1);
+  assert.equal(visiblePage(offsets, heights, 1000, 700), 2);
+  assert.equal(visiblePage(offsets, heights, 600, 700), 1);
+});
+
+test('low zoom prioritizes a visible page near the viewport center', () => {
+  const heights = [200, 200, 200, 200, 200], offsets = pageOffsets(heights);
+  assert.equal(visiblePage(offsets, heights, 0, 800), 2);
+  assert.equal(visiblePage(offsets, heights, 300, 800), 4);
+});
+
+test('the default window retains three pages within a fixed aggregate canvas budget', () => {
+  assert.equal(MAX_RENDERED_PAGES, 3);
+  assert.deepEqual(renderWindow(1, 40), [1, 2, 3]);
+  assert.deepEqual(renderWindow(20, 40), [19, 20, 21]);
+  assert.deepEqual(renderWindow(40, 40), [38, 39, 40]);
+  assert.deepEqual(renderWindow(1, 1), [1]);
+  assert.deepEqual(renderWindow(2, 2), [1, 2]);
+  for (const page of renderWindow(20, 40)) {
+    assert.ok(page >= 1 && page <= 40);
+    const ratio = renderPixelRatio(10_000, 20_000, 3, MAX_CANVAS_PIXELS / MAX_RENDERED_PAGES);
+    assert.ok(10_000 * 20_000 * ratio * ratio * MAX_RENDERED_PAGES <= MAX_CANVAS_PIXELS + 0.01);
+  }
+});
+
+test('recycling a page releases capture handlers and unfinished pointer capture', () => {
+  const surface = new EventTarget();
+  const captures = new Set();
+  surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 300 });
+  surface.classList = { toggle() {}, remove() {} };
+  surface.setPointerCapture = id => captures.add(id);
+  surface.hasPointerCapture = id => captures.has(id);
+  surface.releasePointerCapture = id => captures.delete(id);
+  const overlay = { style: {}, hidden: true };
+  const pointer = (type, x, y) => {
+    const event = new Event(type, { cancelable: true });
+    Object.assign(event, { clientX: x, clientY: y, pointerId: 1, button: 0 });
+    surface.dispatchEvent(event);
+  };
+  let selected = 0;
+  for (let repeat = 0; repeat < 30; repeat++) {
+    const selector = rectangleSelector(surface, overlay, () => { selected++; });
+    selector.setActive(true);
+    pointer('pointerdown', 10, 10); pointer('pointerup', 40, 40);
+    assert.equal(selected, repeat + 1, 'one selection callback per gesture');
+    pointer('pointerdown', 10, 10);
+    selector.dispose();
+    assert.equal(captures.size, 0, 'release capture when a view is evicted');
+    pointer('pointerup', 40, 40);
+    assert.equal(selected, repeat + 1, 'disposed view cannot capture another region');
+  }
+});
+
+test('an awaited jump cannot return a same-numbered view from another document or zoom', async () => {
+  for (const changeDocument of [true, false]) {
+    let finish;
+    const view = { promise: new Promise(resolve => { finish = resolve; }), disposed: false };
+    const viewer = Object.assign(Object.create(PageWindow.prototype), {
+      pdf: { numPages: 2 }, epoch: 0, container: { scrollTop: 0 }, stack: { offsetTop: 0 },
+      offsets: [0, 824, 1648], views: new Map([[1, view]]), updateWindow(number) { this.currentPage = number; },
+    });
+    const navigation = viewer.goToPage(1);
+    viewer.epoch++;
+    if (changeDocument) viewer.pdf = { numPages: 2 };
+    viewer.views.set(1, { promise: Promise.resolve(), disposed: false });
+    finish();
+    assert.equal(await navigation, undefined, 'old geometry cannot be returned for a new view');
+  }
+});
+
+test('a newer page jump supersedes an older pending citation jump', async () => {
+  let finish;
+  const view = { promise: new Promise(resolve => { finish = resolve; }), disposed: false };
+  const viewer = Object.assign(Object.create(PageWindow.prototype), {
+    pdf: { numPages: 2 }, epoch: 0, container: { scrollTop: 0 }, stack: { offsetTop: 0 },
+    offsets: [0, 824, 1648], views: new Map([[1, view]]), updateWindow(number) { this.currentPage = number; },
+  });
+  const first = viewer.goToPage(1), latest = viewer.goToPage(1);
+  finish();
+  assert.equal(await first, undefined);
+  assert.equal(await latest, view);
+});
+
+test('a drag before rendering finishes opens its preview when the same page is ready', async () => {
+  let finish;
+  const view = { ready: false, disposed: false, promise: new Promise(resolve => { finish = resolve; }) };
+  const previews = [], pending = [];
+  const viewer = Object.assign(Object.create(PageWindow.prototype), {
+    pdf: {}, epoch: 1, selection: 0, capturing: true,
+    onSelect: (view, rect) => previews.push(rect), onSelectionPending: view => pending.push(view),
+  });
+  const rect = { x: 10, y: 20, width: 30, height: 40 };
+  const selected = viewer.select(view, rect);
+  assert.equal(pending.length, 1); assert.equal(previews.length, 0);
+  view.ready = true; finish(); await selected;
+  assert.deepEqual(previews, [rect]);
+});
+
+test('pending crops are discarded after cancellation, eviction, zoom or another crop', async () => {
+  for (const change of ['cancel', 'clear', 'evict', 'zoom', 'document', 'new-crop']) {
+    let finish, previews = 0;
+    const view = { ready: false, disposed: false, promise: new Promise(resolve => { finish = resolve; }) };
+    const viewer = Object.assign(Object.create(PageWindow.prototype), {
+      pdf: {}, epoch: 1, selection: 0, capturing: true, views: new Map(), onSelect: () => { previews++; },
+    });
+    const selected = viewer.select(view, {});
+    if (change === 'cancel') viewer.capture(false);
+    if (change === 'clear') viewer.clearOverlays();
+    if (change === 'evict') view.disposed = true;
+    if (change === 'zoom') viewer.epoch++;
+    if (change === 'document') viewer.pdf = {};
+    if (change === 'new-crop') { await viewer.select({ ready: true }, {}); previews = 0; }
+    view.ready = true; finish(); await selected;
+    assert.equal(previews, 0, change + ' cannot open a stale preview');
+  }
 });

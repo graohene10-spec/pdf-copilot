@@ -1,6 +1,6 @@
-import { ContinuousPdfViewer as PageWindow } from '../../../extension/reader/continuous.mjs';
-import { clamp, renderPixelRatio, snapToDevice } from '../../../extension/reader/geometry.mjs';
-import { MAX_RENDERED_PAGES, PAGE_GAP, visiblePage } from '../../../extension/reader/scroll-layout.mjs';
+import { PageWindow } from './page-window.mjs';
+import { clamp, renderPixelRatio, snapToDevice } from './geometry.mjs';
+import { PAGE_GAP, visiblePage } from './scroll-layout.mjs';
 import { installDarkFilter, imageUnits, classifyImages, photoLayer, releasePhotoLayer } from './dark-pages.mjs';
 
 // 每页位图的像素上限。原来是 400 万：A4 页面只要在屏幕上宽过 1680 个物理像素（2K、4K 屏加上 125%～200% 缩放，

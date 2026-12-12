@@ -1,7 +1,7 @@
 // 框选截图。原来松手时在主线程同步把选区编码成 PNG（大选区能卡住半秒以上），提问卡片要等它做完才弹出。
 // 现在主线程只做一次 drawImage，PNG 编码交给浏览器后台线程（toBlob）；长边最多 1600 像素——
 // 发给模型的图片本来就会被缩到这个量级，更大只是更慢。
-import { canvasCrop, dataUrlBytes, MAX_IMAGE_BYTES, MAX_IMAGE_DATA_URL_LENGTH } from '../../../extension/reader/geometry.mjs'
+import { canvasCrop, dataUrlBytes, MAX_IMAGE_BYTES, MAX_IMAGE_DATA_URL_LENGTH } from './geometry.mjs'
 
 export const MAX_CROP_EDGE = 1600
 type Rect = { x: number; y: number; width: number; height: number }
