@@ -23,6 +23,7 @@ import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
 import { centerInPanel, peekBounds } from '../reader/panel-geometry'
 import PresentRail from './PresentRail.vue'
+import { createRailSource } from '../reader/rail-source'
 import { LAND, LINKS, tidy, type OutlineEntry, type Peek, type Spot } from '../reader/pdf-navigation'
 import GeoLoader from './GeoLoader.vue'
 import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
@@ -125,6 +126,7 @@ const currentOutline = computed(() => {
   return found
 })
 let viewer: any
+const railSource = createRailSource(() => viewer)
 let pdf: any
 let task: any
 let epoch = 0
@@ -1361,7 +1363,7 @@ defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item =
     </div>
     <div class="reader-engine-body">
       <Transition name="pane" @before-enter="outlineResizeStart($event, true)" @before-leave="outlineResizeStart($event, false)" @after-enter="outlineResizeEnd" @after-leave="outlineResizeEnd" @enter-cancelled="outlineResizeEnd" @leave-cancelled="outlineResizeEnd">
-        <PresentRail v-if="outlineOpen && presenting" :viewer="viewer" :page="page" @go="number => goToPage(number, undefined, true)" @keydown="outlineKeydown" />
+        <PresentRail v-if="outlineOpen && presenting" :source="railSource" :page="page" @go="number => goToPage(number, undefined, true)" @keydown="outlineKeydown" />
         <aside v-else-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in shownOutline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="openOutlineEntry(item, index)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button>
           <template v-if="!shownOutline.length">
             <p class="subtle">{{ outlineEmpty }}</p>
