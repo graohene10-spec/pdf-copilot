@@ -1,12 +1,12 @@
 import { computed, inject } from 'vue'
 import { watchCaptureElements } from './capture-watch.ts'
-import type { Legacy, ReaderPort } from './contract'
+import type { LegacyMethods, ReaderPort } from './contract'
 import { LINKS, type Peek, type Spot } from './pdf-navigation.ts'
 import { peekHostKey } from './peek-host.ts'
 import { createPeekSession, peekBounds } from './peek-session.ts'
 import type { RefDefinition } from './ref-links'
 
-export function createPdfPort(reader: Pick<Legacy, 'goToPage' | 'getCaptureElements'>): Required<Pick<ReaderPort, 'jump' | 'watchCapture'>> {
+export function createPdfPort(reader: Pick<LegacyMethods, 'goToPage' | 'getCaptureElements'>): Pick<ReaderPort, 'jump' | 'watchCapture'> {
   return {
     jump(to) {
       if (to.page) return reader.goToPage(to.page, to.rect, true)

@@ -12,6 +12,7 @@ import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reade
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
 import ReaderSearch from './ReaderSearch.vue'
+import { emitLeave, type PdfEvents, type LegacyMethods, type ReaderDiagnostics, type ReaderPort } from '../reader/contract'
 import { createPdfPort, usePdfPeek } from '../reader/pdf-port'
 import { usePdfPresent } from '../reader/pdf-present'
 import { usePdfSearch } from '../reader/pdf-search'
@@ -64,7 +65,7 @@ const emit = defineEmits<{
   present: [value: boolean]
   assistant: []
   /** 远距离跳转前的位置：外面在这里留一个「跳转前」书签。 */
-  leave: [value: { page: number; fraction: number }, kept: (done: boolean) => void]
+  leave: PdfEvents['leave']
 }>()
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 const container = ref<HTMLElement>()
@@ -413,11 +414,7 @@ function leaveFor(number: number, fraction?: number) {
     : top + fraction * viewer.heights[index] >= view.scrollTop && top + fraction * viewer.heights[index] <= view.scrollTop + view.clientHeight - 24
   if (shown) return false
   const here = topSpot()
-  if (!here) return false
-  // 外面不一定真加了（这本书没在显示、书签已满）：由它回一声。
-  let kept = false
-  emit('leave', here, done => { kept = done })
-  return kept
+  return here ? emitLeave(emit, here) : false
 }
 /** 视口上沿正对着书里哪一处：页码 + 页内比例，不夹到 0–1。「跳转前」记这个，回来时原样落回去。
  *  上一页只露出下面一截时 currentPage 已经算下一页，按它算比例是负的（书签那样夹成 0 就落到下一页页顶）：这里换成上一页里的比例。
@@ -1123,7 +1120,24 @@ async function resume() {
 onActivated(resume)
 onDeactivated(suspend)
 const { jump, watchCapture } = createPdfPort({ goToPage, getCaptureElements })
-defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, dismissPeek, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats(), jump, watchCapture })
+const readerPort = {
+  suspend, resume, isSuspended: () => !active, getViewState,
+  jump, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })),
+  focusSearch, toggleOutline, nextPage, previousPage, zoomIn, zoomOut,
+  getBookmarkPosition, bookmarkRatio, goToBookmark, bookmarkPlace, bookmarkAt,
+  toggleCapture, cancelCapture, clearSelection: () => viewer?.clearOverlays(), dismissPeek, pickInk: ink.pick,
+  getCaptureFrame, watchCapture,
+  fitWidth, togglePresenting, stopPresenting, holdPanelResize,
+} satisfies ReaderPort
+const diagnostics = {
+  getCacheStats: () => viewer?.getCacheStats(), getPdf: () => pdf,
+} satisfies Required<ReaderDiagnostics>
+const legacy = {
+  goToPage, getCaptureElements, getPage: () => page.value,
+  toggleInk: ink.toggle, exitInk: ink.exit, clearSearch,
+  getDisplayScale: () => scale.value, startPresenting,
+} satisfies LegacyMethods
+defineExpose({ ...readerPort, ...diagnostics, ...legacy })
 </script>
 
 <template>

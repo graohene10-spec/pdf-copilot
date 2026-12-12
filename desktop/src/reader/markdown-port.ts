@@ -1,7 +1,7 @@
 import { watchCaptureElements } from './capture-watch.ts'
-import type { Legacy, ReaderPort } from './contract'
+import type { LegacyMethods, ReaderPort } from './contract'
 
-type MarkdownReader = Pick<Legacy, 'goToPage' | 'getCaptureElements'> & { readonly body: HTMLElement | undefined }
+type MarkdownReader = Pick<LegacyMethods, 'goToPage' | 'getCaptureElements'> & { readonly body: HTMLElement | undefined }
 type MarkdownPort = Required<Pick<ReaderPort, 'jump' | 'watchCapture' | 'freezePaper'>> & { dispose(): void }
 
 /** 引用折成两行时按指着的那一行摆。 */
