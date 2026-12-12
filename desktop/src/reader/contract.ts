@@ -48,9 +48,16 @@ type CommonEvents = {
   error: [value: string]
   zoomStep: [value: number]
 }
-// leave 发出后两端都会立即读取 kept 回传的结果。
 type Leave<Position> = [value: Position, kept: (done: boolean) => void]
 export type KeepReturn = (at: Mark) => boolean
+
+// 外壳同步回执。未显示或书签已满时返回 false，下次搜索跳转仍可留签。
+export function emitLeave<Position extends Mark>(emit: (event: 'leave', ...args: Leave<NoInfer<Position>>) => void, at: Position): boolean {
+  let kept = false
+  emit('leave', at, done => { kept = done })
+  return kept
+}
+
 export type PdfEvents = CommonEvents & {
   ready: [value: { pdf: PDFDocumentProxy; page: number }]
   selection: [value: Selection<'pdf-points'>]
@@ -79,7 +86,7 @@ export interface ReaderPort {
   isSuspended(): boolean
   getViewState(): View | undefined
 
-  jump?(to: Jump): void | Promise<void>
+  jump(to: Jump): void | Promise<void>
   getOutline(): { title: string; level: number; page?: number }[]
   focusSearch: Action
   toggleOutline: Action
@@ -100,7 +107,7 @@ export interface ReaderPort {
   dismissPeek(): boolean
   pickInk(tool: InkTool): void
   getCaptureFrame(selection: DocumentSelection): CaptureFrame | undefined
-  watchCapture?(selection: DocumentSelection, changed: () => void): () => void
+  watchCapture(selection: DocumentSelection, changed: () => void): () => void
 
   fitWidth?(): Promise<void>
   togglePresenting?(): Promise<void>
@@ -119,8 +126,7 @@ export interface ReaderDiagnostics {
   getPdf?(): PDFDocumentProxy | null | undefined
 }
 
-// 过渡期保留两端 defineExpose 的平铺接口，格式专有的方法只在对应实例上存在。
-export interface Legacy extends ReaderPort, ReaderDiagnostics {
+export interface LegacyMethods {
   goToPage(pageOrLine: number, rect?: Jump['rect'], leave?: boolean): void | Promise<void>
   getCaptureElements(selection: DocumentSelection): HTMLElement[]
   getPage(): number
@@ -134,3 +140,6 @@ export interface Legacy extends ReaderPort, ReaderDiagnostics {
   getZoom?(): number
   getFontSize?(): number
 }
+
+// 过渡期保留两端 defineExpose 的平铺接口，格式专有的方法只在对应实例上存在。
+export type Legacy = ReaderPort & ReaderDiagnostics & LegacyMethods

@@ -8,6 +8,7 @@ import { documentMarkdown } from '../reader/markdown-document'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 import { clampMarkdownFontSize, clampMarkdownContentWidth, clampMarkdownZoom, readingScrollTarget } from '../reader/layout.mjs'
 import { createMarkdownFind } from '../reader/markdown-find'
+import { emitLeave, type MdEvents, type LegacyMethods, type ReaderDiagnostics, type ReaderPort } from '../reader/contract'
 import { createMarkdownPort, markdownLinkRect } from '../reader/markdown-port'
 import { rectangleSelector } from '../../../extension/reader/selection.mjs'
 import { regionText, captureRegion } from '../reader/markdown-capture'
@@ -38,7 +39,7 @@ const emit = defineEmits<{
   zoomStep: [value: number]
   fontSizeChange: [value: number]
   /** 远距离跳转前的位置：外面在这里留一个「跳转前」书签。 */
-  leave: [value: { progress?: number; line?: number; part?: number; offset?: number; dy?: number }, kept: (done: boolean) => void]
+  leave: MdEvents['leave']
 }>()
 /** A framed region in the article's own (unzoomed) CSS pixels. */
 type MarkdownRect = { space: 'markdown'; x: number; y: number; width: number; height: number }
@@ -249,9 +250,7 @@ function leaveFor(top?: number) {
   const port = view.getBoundingClientRect()
   if (top !== undefined && top >= port.top && top <= port.bottom - 24) return false
   const here = getBookmarkPosition()
-  let kept = false
-  if (here) emit('leave', here, done => { kept = done })
-  return kept
+  return here ? emitLeave(emit, here) : false
 }
 // ---- 跳转：每一帧按当时的排版重新瞄准 ----
 // 屏外的块滚到眼前才按现在的宽度排版，路上每排一块，目标就挪一点：一次 scrollTo 会停在出发时算的旧位置。
@@ -919,7 +918,24 @@ const { jump, watchCapture, freezePaper, dispose } = createMarkdownPort({
   get body() { return body.value },
 })
 onBeforeUnmount(dispose)
-defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title: item.title, level: item.level - 1 })), bookmarkPlace, bookmarkAt, bookmarkAnchor, goToPage, goToHeading, isSuspended: () => !active, zoomIn, zoomOut, resetZoom, getZoom: () => zoom.value, toggleOutline, nextPage, previousPage, focusSearch, clearSearch, toggleCapture, cancelCapture, dismissPeek, getCaptureFrame, getCaptureElements, clearSelection, toggleInk, exitInk: ink.exit, pickInk: ink.pick, getPage: () => currentLine, getFontSize: () => displayFontSize.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, settleAt, suspend, resume, getCacheStats: () => ({ suspended: !active, pages: 0, pixels: 0 }), jump, watchCapture, freezePaper })
+const readerPort = {
+  suspend, resume, isSuspended: () => !active, getViewState,
+  jump, getOutline: () => headings.value.map(item => ({ title: item.title, level: item.level - 1 })),
+  focusSearch, toggleOutline, nextPage, previousPage, zoomIn, zoomOut,
+  getBookmarkPosition, bookmarkRatio, goToBookmark, bookmarkPlace, bookmarkAt,
+  toggleCapture, cancelCapture, clearSelection, dismissPeek, pickInk: ink.pick,
+  getCaptureFrame, watchCapture,
+  freezePaper, dragWidth, bookmarkAnchor, settleAt,
+} satisfies ReaderPort
+const diagnostics = {
+  getCacheStats: () => ({ suspended: !active, pages: 0, pixels: 0 }),
+} satisfies ReaderDiagnostics
+const legacy = {
+  goToPage, getCaptureElements, getPage: () => currentLine,
+  toggleInk, exitInk: ink.exit, clearSearch,
+  goToHeading, resetZoom, getZoom: () => zoom.value, getFontSize: () => displayFontSize.value,
+} satisfies LegacyMethods
+defineExpose({ ...readerPort, ...diagnostics, ...legacy })
 </script>
 
 <template>
