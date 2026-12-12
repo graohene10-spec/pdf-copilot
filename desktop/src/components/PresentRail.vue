@@ -43,7 +43,7 @@ function ratio(number: number) {
 const near = new Set<number>()
 const failed = new Set<number>()
 let observer: IntersectionObserver | undefined, resize: ResizeObserver | undefined
-let drawing = 0, task: any, idle = 0, timer: ReturnType<typeof setTimeout> | undefined, lastScroll = 0, asleep = false, gone = false
+let drawing = 0, task: any, idle = 0, scrollTimer = 0, retry = 0, asleep = false, gone = false
 
 function item(number: number) { return list.value?.children[number - 1] as HTMLElement | undefined }
 /** 画好的小图和现在的框宽对不上了（栏变宽变窄）：要按新宽度重画，不然会糊（拉大）或者白白多占（缩小）。 */
@@ -51,15 +51,24 @@ function stale(number: number) {
   const thumb = shelf.get(number), frame = item(number)?.querySelector<HTMLElement>('.rail-frame')
   return !!thumb && !!frame?.clientWidth && Math.abs(thumb.width - Math.round(frame.clientWidth * (window.devicePixelRatio || 1))) > 1
 }
-function scrolled() { lastScroll = performance.now() }
-/** 排下一张：空闲时再看，阅读器在画页、栏刚滚过就过一会儿再来。挑离栏中间最近的一张。 */
-function pump() {
-  if (gone || asleep || drawing || idle) return
+// 从最后一次滚动起算，期间观察器和上一张图完成时都不另排队。
+function scrolled() {
+  cancelIdleCallback(idle); idle = 0
+  clearTimeout(scrollTimer)
+  scrollTimer = window.setTimeout(() => {
+    scrollTimer = 0
+    pump(40)
+  }, 50)
+}
+/** 排下一张：空闲时再看，阅读器在画页就过一会儿再来。挑离栏中间最近的一张。 */
+function pump(timeout = 500) {
+  if (gone || asleep || drawing || idle || scrollTimer) return
+  clearTimeout(retry)
   idle = requestIdleCallback(() => {
     idle = 0
     if (gone || asleep || drawing) return
     const viewer = props.viewer
-    if (viewer.paintRunning || viewer.paintJobs?.length || performance.now() - lastScroll < 150) { clearTimeout(timer); timer = setTimeout(pump, 150); return }
+    if (viewer.paintRunning || viewer.paintJobs?.length) { retry = window.setTimeout(pump, 32); return }
     const panel = root.value, middle = panel ? panel.scrollTop + panel.clientHeight / 2 : 0
     let next = 0, distance = Infinity
     for (const number of near) {
@@ -69,7 +78,7 @@ function pump() {
       if (gap < distance) { next = number; distance = gap }
     }
     if (next) void draw(next)
-  }, { timeout: 500 })
+  }, { timeout })
 }
 async function draw(number: number) {
   drawing = number
@@ -133,7 +142,8 @@ const photoBox = (photo: Photo) => ({ left: percent(photo.x), top: percent(photo
 const photoImage = (photo: Photo) => ({ width: percent(1 / photo.w), height: percent(1 / photo.h), left: percent(-photo.x / photo.w), top: percent(-photo.y / photo.h) })
 function stop() {
   cancelIdleCallback(idle); idle = 0
-  clearTimeout(timer)
+  clearTimeout(scrollTimer); scrollTimer = 0
+  clearTimeout(retry)
   task?.cancel()
 }
 
