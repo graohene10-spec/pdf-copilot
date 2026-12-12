@@ -416,10 +416,6 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--r-full);
-  border-color: transparent;
   background: transparent;
   transition: background var(--dur-1) var(--ease-soft),
               border-color var(--dur-1) var(--ease-soft),
@@ -429,5 +425,4 @@
 .icon-button:hover:not(:disabled) {
   /* 明确可见的悬停底，保证图标按钮永远找得到。 */
   background: var(--control-hover);
-  border-color: transparent;
 }

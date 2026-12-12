@@ -652,8 +652,6 @@
 
 /* 回答排在横线本上：每行一条淡蓝线，左边一道红色页边线。 */
 :root[data-style='sketch'] .answer-body {
-  font-size: 16px;
-  line-height: 1.85;
   letter-spacing: .01em;
 }
 
@@ -789,8 +787,6 @@
 }
 :root[data-style='sketch'][data-theme='dark'] :is(.primary-button, .settings-footer .primary, .import-button):hover:not(:disabled) { background-color: color-mix(in srgb, var(--surface-3) 90%, var(--pencil)); }
 
-/* 阅读助手开关：一张黄色便利贴。 */
-
 /* 封面：像夹在本子里的旧照片。 */
 :root[data-style='sketch'] .document-cover {
   filter: sepia(.35) saturate(.8);
@@ -827,19 +823,13 @@
 
 /* 用户的问题写在便利贴上；回答写在纸上。 */
 :root[data-style='sketch'] .user-question {
-  background: var(--sticky);
   color: var(--pencil);
   border: 0;
   border-radius: 2px;
-  box-shadow: 1.5px 2.5px 4px rgb(60 50 30 / .22);
-  font-family: var(--font-answer);
-  font-size: 15.5px;
 }
 
 :root[data-style='sketch'] .composer-field {
   border-width: 1.5px;
-  border-color: var(--pencil);
-  background-color: var(--paper);
   background-image: none;
 }
 
@@ -1049,7 +1039,7 @@
   box-shadow: 2px 3px 6px rgb(60 50 30 / .25);
 }
 
-/* 阅读工具条也没有底板：工具散放在桌上，各自用铅笔圈起来。 */
+/* 阅读工具条上的工具各自用铅笔圈起来。 */
 :root[data-style='sketch'] .reader-tools {
   background: transparent;
   border-color: transparent;
@@ -1120,12 +1110,6 @@
 :root[data-style='sketch'] .reader-tools button::after { transition: opacity var(--dur-2) var(--ease-out); }
 
 :root[data-style='sketch'] .liquid-indicator { filter: url(#sk-pencil); }
-
-/* PDF 与 Markdown 的纸：桌上放着的一张白纸，带纸的投影。 */
-:root[data-style='sketch'] .page-slot,
-:root[data-style='sketch'] .markdown-paper {
-  box-shadow: 3px 5px 14px -4px rgb(60 50 30 / .35);
-}
 
 /* 阅读助手：横线本的一页，左边红色页边线，上面别着回形针；整页微微歪着。 */
 :root[data-style='sketch'] .ai-pane {
@@ -1291,11 +1275,9 @@
   border-radius: 50% 44% 52% 46%;
   background: var(--red-pencil);
   color: #fffdf8;
-  box-shadow: none;
 }
 
 :root[data-style='sketch'] .send-button:disabled { background: transparent; color: var(--muted); }
-:root[data-style='sketch'] .send-button::before { border-radius: 50% 44% 52% 46%; }
 
 /* 文字一律不歪着放：纸张、便签、标签原来都转零点几度，转过的文字落不到像素格上，
    同一屏里有的清楚有的发虚。手绘感留给铅笔描的边框、胶带、回形针和图标——那些可以歪。 */

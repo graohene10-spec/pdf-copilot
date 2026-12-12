@@ -509,7 +509,6 @@ kbd {
   font-size: 11px;
   font-weight: 500;
   color: inherit;
-  opacity: .62;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1154,14 +1153,12 @@ kbd {
   border: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--control-ink);
   border-radius: calc(var(--r-control) - 3px);
 }
 
 .view-switch button.selected {
   background: var(--control-selected);
   box-shadow: var(--glass-control-shadow);
-  color: var(--control-ink);
 }
 
 .view-switch button:hover:not(:disabled) {
@@ -1906,7 +1903,6 @@ kbd {
 .quiet-button:hover:not(:disabled) {
   background-color: var(--control-hover);
   border-color: transparent;
-  box-shadow: none;
   color: var(--control-ink);
 }
 
@@ -3571,10 +3567,6 @@ kbd {
 
 :root[data-theme=dark] .markdown-paper {
   box-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 18px 44px -18px rgb(0 0 0 / .6);
-}
-
-:is(.icon-button, .ai-toggle, .import-button, .primary-button):active:not(:disabled) {
-  box-shadow: var(--glass-pressed-shadow);
 }
 
 /* ---- 响应式 ---------------------------------------------------------- */

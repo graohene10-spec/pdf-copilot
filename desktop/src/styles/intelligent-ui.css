@@ -199,7 +199,7 @@
 .iui .iui-reset{height:28px;padding:0 12px;border:1px solid var(--iui-line-2);background:transparent;color:var(--iui-ink)}
 .iui .iui-tabs button{height:28px;padding:0 12px;border:1px solid var(--iui-line);background:transparent;color:var(--iui-mute)}
 .iui .iui-tabs button.on{border-color:transparent;background:var(--iui-fill-2);color:var(--iui-ink);font-weight:600}
-.iui .iui-submit{height:36px;padding:0 18px;border:0;border-radius:10px;background:var(--iui-ink);color:var(--iui-bg);font-size:13.5px;font-weight:600}
+.iui .iui-submit{height:36px;padding:0 18px;border:0;background:var(--iui-ink);color:var(--iui-bg);font-weight:600}
 .iui .iui-submit:disabled{opacity:.4;cursor:default}
 .iui :is(.iui-reset,.iui-tabs button:not(.on)):hover:not(:disabled){border-color:var(--iui-line-2);background:var(--iui-fill);color:var(--iui-ink)}
 .iui .iui-submit:hover:not(:disabled){background:var(--iui-ink);opacity:.86}
