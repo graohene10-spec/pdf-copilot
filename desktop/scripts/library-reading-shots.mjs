@@ -9,6 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { readCheckArgs } from './ui-check/args.mjs'
+import { readerActions, until } from './ui-check/reader-actions.mjs'
 import { GPU_ARGS, launch, seed, setAppearance } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 import { startVite, startModel, newSession, sleep, tocBook, MD_SAMPLE } from './ui-check/lib.mjs'
@@ -51,28 +52,14 @@ const browser = await launch(GPU_ARGS)
 const taken = [], problems = []
 let page, session, tag = ''
 
-const MAIN = '.ai-pane:not(.embedded):not(.translate-pane)'
 const R = '.pdf-reader:visible'
-const main = () => page.locator(MAIN).first()
-const column = () => main().locator(':scope > .ai-columns > .ai-main')
-const prompt = () => column().locator('textarea[aria-label="向 AI 提问"]')
-const busy = () => column().locator('.send-button.stop').count().then(count => count > 0)
-const settled = () => page.waitForFunction(() => !document.documentElement.dataset.themeTransition && !document.documentElement.dataset.viewSwitch && !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.dialog-enter-active'), null, { timeout: 8000 }).catch(() => {})
-async function until(condition, label, tries = 150) { for (let i = 0; i < tries; i++) { if (await condition()) return; await sleep(100) } throw new Error(`等不到：${label}`) }
+const { main, column, prompt, busy, settled, toLibrary, newConversation } = readerActions(() => page)
 async function shot(name, clip) { const file = `${tag}-${name}.png`; await page.screenshot({ path: join(out, file), caret: 'hide', ...(clip ? { clip } : {}) }); taken.push(file); console.log('拍', file) }
 async function configureAi(modelId = LONG_MODEL) {
   await page.evaluate(async ({ base, modelId }) => {
     const settings = await import('/src/ai/settings.mjs')
     await settings.saveAiSettings({ ...settings.loadAiSettings(), provider: 'deepseek', baseUrl: base, protocol: 'chat', model: modelId, effort: 'high', rememberKey: false }, 'synthetic-local-key')
   }, { base: model.origin, modelId })
-}
-async function toLibrary() {
-  for (let i = 0; i < 6 && !(await page.locator('.document-card').count()); i++) {
-    const back = page.getByRole('button', { name: '返回文档库' })
-    if (await back.count()) await back.first().click().catch(() => {}); else await page.locator('.tab-library').first().click().catch(() => {})
-    await sleep(700)
-  }
-  await page.locator('.document-card').first().waitFor(); await settled()
 }
 async function openDoc(name) {
   await toLibrary()
@@ -86,13 +73,6 @@ async function ensureOutline(open = true) {
 }
 async function openAssistant() { if (!(await main().count())) await page.getByRole('button', { name: '阅读助手', exact: true }).first().click(); await prompt().waitFor(); await settled(); await sleep(400) }
 async function closeAssistant() { if (await main().count()) { await main().getByRole('button', { name: '关闭阅读助手', exact: true }).click(); await main().waitFor({ state: 'detached' }); await sleep(300) } }
-async function newConversation() {
-  const button = main().locator('.ai-header .header-button[aria-label="新对话"]')
-  if (await button.isEnabled()) await button.click()
-  await sleep(300)
-  const toggle = column().getByRole('switch', { name: '文档上下文', exact: true })
-  if (await toggle.count() && await toggle.isChecked()) await toggle.uncheck({ force: true })
-}
 async function ask(text, { slow = false } = {}) {
   model.state.mode = slow ? 'slow' : 'fast'
   const before = await column().locator('.ai-message.assistant').count(), running = model.state.live.size
