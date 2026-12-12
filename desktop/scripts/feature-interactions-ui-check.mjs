@@ -1,4 +1,4 @@
-// 0.10.173 合并后的交叉检查：几条各自测过的分支合到一起以后，单条分支的检查测不到的交叉情况。
+// 跨功能交互检查：同时打开多个面板时的按键、焦点和阅读位置。
 //   A Esc 的先后（放映 + 缩略图栏 + 助手正在回答 + 各种临时的东西 / 全屏 / 没在回答 / 助手收起 / 翻译栏）
 //   B 方向键（放映中焦点在助手输入框、书页、缩略图栏、改问题的编辑框里）
 //   C 缩略图栏 × 认出来的目录   D 缩略图栏 × 冷跳落点   E 助手 × 书内链接（Markdown、PDF）
@@ -6,18 +6,20 @@
 // 每一下 Esc 之后记一行状态（放映、栏、全屏、正在生成、临时的东西、焦点），能自动判的自动判，判不了的记下两边。
 //
 // 用法（在 desktop 目录下）：
-//   node scripts/release-173-cross-check.mjs [port=1710] [model=1711] [out=<输出目录>] [only=A1,B,...]
+//   node scripts/feature-interactions-ui-check.mjs [port=1710] [model=1711] [out=<输出目录>] [only=A1,B,...]
 //   port / model  Vite 和本机假模型的端口，只用 1700–1719。
 //   out           cross-check.json 和失败时的截图放这里，默认 artifacts/release-173-cross。
 //   only          只跑名字以这些开头的场景（逗号分隔）。
 // 规矩：页面只放行本机 Vite 和假模型，其余请求一律 abort；助手用本机假模型（慢慢吐字），假 key 只在页面内存里。不改产品代码。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { readCheckArgs } from './ui-check/args.mjs'
+import { readerActions, until } from './ui-check/reader-actions.mjs'
 import { launch } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 import { startVite, startModel, newSession, sleep, tocBook, coverBook, MD_SAMPLE, TOC_EXPECTED, ROOT } from './ui-check/lib.mjs'
 
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 const VITE_PORT = Number(args.port || process.env.UI_CHECK_PORT || 1710), MODEL_PORT = Number(args.model || process.env.UI_CHECK_MODEL_PORT || 1711)
 const out = resolve(args.out || join(ROOT, 'artifacts', 'release-173-cross'))
 const only = args.only ? args.only.split(',').map(item => item.trim()).filter(Boolean) : null
@@ -38,17 +40,11 @@ const browser = await launch()
 const session = await newSession(browser, { allowed: [origin, model.origin], width: 1600, height: 1000, tag: () => current })
 const { page } = session
 
-const MAIN = '.ai-pane:not(.embedded):not(.translate-pane)'
 const R = '.pdf-reader:visible'
-const main = () => page.locator(MAIN).first()
-const column = () => main().locator(':scope > .ai-columns > .ai-main')
-const prompt = () => column().locator('textarea[aria-label="向 AI 提问"]')
-const busy = () => column().locator('.send-button.stop').count().then(count => count > 0)
+const { MAIN, main, column, prompt, busy, settled, toLibrary, newConversation } = readerActions(() => page)
 const questions = () => column().locator('.ai-message.user .user-question')
 const editor = () => column().locator('.question-editor textarea')
 const live = () => model.state.live.size
-const settled = () => page.waitForFunction(() => !document.documentElement.dataset.themeTransition && !document.documentElement.dataset.viewSwitch && !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.dialog-enter-active'), null, { timeout: 8000 }).catch(() => {})
-async function until(condition, label, tries = 150) { for (let i = 0; i < tries; i++) { if (await condition()) return; await sleep(100) } throw new Error(`等不到：${label}`) }
 
 const LECTURE = '放映讲义.pdf', TOC1 = '目录识别示例.pdf', TOC2 = '放映中识别目录.pdf', COLD = '冷跳示例.pdf', MD = '书内链接示例.md', SAMPLE = 'PDF 阅读示例.pdf'
 
@@ -57,14 +53,6 @@ async function configureAi(modelId = 'deepseek-flash') {
     const settings = await import('/src/ai/settings.mjs')
     await settings.saveAiSettings({ ...settings.loadAiSettings(), provider: 'deepseek', baseUrl: base, protocol: 'chat', model: modelId, effort: 'high', rememberKey: false }, 'synthetic-local-key')
   }, { base: model.origin, modelId })
-}
-async function toLibrary() {
-  for (let i = 0; i < 6 && !(await page.locator('.document-card').count()); i++) {
-    const back = page.getByRole('button', { name: '返回文档库' })
-    if (await back.count()) await back.first().click().catch(() => {}); else await page.locator('.tab-library').first().click().catch(() => {})
-    await sleep(700)
-  }
-  await page.locator('.document-card').first().waitFor(); await settled()
 }
 async function openDoc(name) {
   await toLibrary()
@@ -83,13 +71,6 @@ async function openAssistant() {
 }
 async function closeAssistant() {
   if (await main().count()) { await main().getByRole('button', { name: '关闭阅读助手', exact: true }).click(); await main().waitFor({ state: 'detached' }); await sleep(300) }
-}
-async function newConversation() {
-  const button = main().locator('.ai-header .header-button[aria-label="新对话"]')
-  if (await button.isEnabled()) await button.click()
-  await sleep(300)
-  const toggle = column().getByRole('switch', { name: '文档上下文', exact: true })
-  if (await toggle.count() && await toggle.isChecked()) await toggle.uncheck({ force: true })
 }
 async function setPrompt(text, at = text.length) { await prompt().click(); await prompt().fill(text); await prompt().evaluate((element, at) => element.setSelectionRange(at, at), at) }
 /** 发一个问题。slow：慢慢写、不收尾，等写出几个字再返回；否则等它答完。 */

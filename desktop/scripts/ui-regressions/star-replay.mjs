@@ -1,7 +1,7 @@
-// 第 6 条：回到文档库时，已收藏的星星不该再播一次「收藏」动画；只在点星星收藏的那一下播。
+// 回到文档库时，已收藏的星星不该再播一次「收藏」动画；只在点星星收藏的那一下播。
 // 主人的文档库（四份已收藏），列表、卡片两种视图：打开一份文档再回到文档库，马上数星星上在跑的动画、拍一张；
 // 再点一颗没收藏的星星，看它播；再点一下取消。五套风格、深浅两色、两种窗口。
-//   node scripts/opt-174/star-replay.mjs <outDir> [port=1647] [styles=…]
+//   node scripts/ui-regressions/star-replay.mjs <outDir> [port=1647] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, setAppearance, toLibrary, openDoc, sleep, settled, output, retry } from './lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'

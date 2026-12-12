@@ -1,24 +1,23 @@
 // 界面系统拍图：照主人的用法（2576×1378、构成主义、列表视图、分组、二三十份文档、书签、几个标签页）把各个界面拍一遍，
 // 每张图同时量一遍常见的毛病（字被硬切、对比度不够、构成主义里冒出圆角、深色里冒出一块浅色、整页横向溢出），写进 findings-<section>.json。
 // 浏览器预览（Vite + 浏览器 mock）+ 本机假模型；页面只放行本机请求。背景画面固定成一个（seed 的 loops），同一界面几张图背景一致。
-//   node scripts/ui-176/shoot.mjs <outDir> <section> [port=1655] [modelPort=1656] [combos]
+//   node scripts/visual-audit/capture.mjs <outDir> <section> [port=1655] [modelPort=1656] [combos]
 //   section：library pdf md ai second loops（second 是次要界面：设置、翻译栏、总结 / 学习、对话管理、放映、教程、对话框；
 //            loops 是构成主义的四个背景画面各自衬在文档库后面）
 //   combos：main（2576×1378 五套风格 × 深浅 + 1280×800 构成主义深浅，默认）、second（2576×1378 构成主义深浅，second / loops 默认）、或 style:theme:WxH,…
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { STYLES, startVite, startModel, configureAi, launch, GPU_ARGS, session, setAppearance, toLibrary, openDoc, openSettings, closeSettings, sleep, settled } from '../opt-174/lib.mjs'
+import { STYLES, tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, setAppearance, toLibrary, openDoc, openSettings, closeSettings, sleep, settled } from '../ui-regressions/lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
-import { book } from '../constructivist/lib.mjs'
 import { followPdf, FOLLOW_MD } from '../peek-follow/fixtures.mjs'
 import { writePdf, tocBook } from '../ui-check/lib.mjs'
+import { parseCombos } from './combos.mjs'
 
 const [outArg, section = 'library', portArg, modelArg, comboArg] = process.argv.slice(2)
 const OUT = resolve(outArg || 'artifacts/ui-176'); mkdirSync(OUT, { recursive: true })
 const port = Number(portArg || 1655), modelPort = Number(modelArg || 1656)
-const tone = theme => theme === 'light' ? '浅色' : '深色'
 const COMBOS = comboArg && comboArg !== 'main' && comboArg !== 'second'
-  ? comboArg.split(',').map(text => { const [style, theme, size] = text.split(':'); const [width, height] = size.split('x').map(Number); return { style, theme, width, height } })
+  ? parseCombos(comboArg)
   : comboArg === 'second' || (!comboArg && (section === 'second' || section === 'loops'))
     ? [{ style: 'constructivist', theme: 'light', width: 2576, height: 1378 }, { style: 'constructivist', theme: 'dark', width: 2576, height: 1378 }]
     : [...STYLES.flatMap(style => ['light', 'dark'].map(theme => ({ style, theme, width: 2576, height: 1378 }))), { style: 'constructivist', theme: 'light', width: 1280, height: 800 }, { style: 'constructivist', theme: 'dark', width: 1280, height: 800 }]

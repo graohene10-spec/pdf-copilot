@@ -1,6 +1,6 @@
-// 第 2 条：卡片视图里很长的分组名。主人的文档库（owner-library）再加一个很长名字的分组，五套风格、深浅两色、两种窗口，
+// 卡片视图里很长的分组名。主人的文档库（owner-library）再加一个很长名字的分组，五套风格、深浅两色、两种窗口，
 // 量组名有没有被截（字比框宽）、截的地方有没有省略号、有没有伸出卡片右沿；拍卡片那一块。
-//   node scripts/opt-174/group-chip.mjs <outDir> [port=1642] [styles=…]
+//   node scripts/ui-regressions/group-chip.mjs <outDir> [port=1642] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, setAppearance, toLibrary, sleep, settled, output, retry } from './lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'

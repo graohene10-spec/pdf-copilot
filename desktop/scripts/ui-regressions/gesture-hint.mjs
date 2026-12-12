@@ -1,6 +1,6 @@
-// 第 5 条：底部的手势提醒（.gesture-hint）该在窗口正中。五套风格、深浅两色、两种窗口，直接把一条提醒挂出来，
+// 底部的手势提醒（.gesture-hint）该在窗口正中。五套风格、深浅两色、两种窗口，直接把一条提醒挂出来，
 // 量它的中心离窗口中线多远；进场动画（从下面 12px 升上来）中途也取一帧看横向有没有跳。
-//   node scripts/opt-174/gesture-hint.mjs <outDir> [port=1646] [styles=…]
+//   node scripts/ui-regressions/gesture-hint.mjs <outDir> [port=1646] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, sleep, output, retry } from './lib.mjs'
 

@@ -1,7 +1,7 @@
-// 第 4 条：助手回答下面「重试（模型名）」的悬停提示。模型名很长时提示从助手栏左边伸出去，盖到阅读区上。
+// 助手回答下面「重试（模型名）」的悬停提示。模型名很长时提示从助手栏左边伸出去，盖到阅读区上。
 // 本机假模型（OpenAI 兼容流），模型名起得很长；问一句、等答完，鼠标停在「重试」上，量提示和助手栏的左右边。
 // 顺带量助手栏顶上几个按钮的提示（靠右边的那几个），看收进栏里以后没有别的走样。
-//   node scripts/opt-174/retry-tip.mjs <outDir> [port=1644] [modelPort=1645] [styles=…]
+//   node scripts/ui-regressions/retry-tip.mjs <outDir> [port=1644] [modelPort=1645] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output, retry } from './lib.mjs'
 

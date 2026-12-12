@@ -1,19 +1,21 @@
-// 0.10.173 合并后的一套截图：文档库按主人的真实用法灌（同 constructivist/owner-setup.mjs：三十份文档、四个分组、封面、收藏、
+// 文档库和阅读场景截图：文档库按主人的真实用法灌（同 constructivist/owner-setup.mjs：三十份文档、四个分组、封面、收藏、
 // 标签、进度、书签），另加几份测试用的书。每套拍：文档库列表 / 卡片；放映 + 缩略图栏（再加助手正在回答）；没有书签的 PDF 的
 // 「识别目录」一行和认出来的目录；助手回答下面三个按钮（很长的模型名、助手栏最窄、悬停「重试」）、双击编辑、↑ 翻历史；
 // Markdown 识别后的下划线 + 悬停卡片、钉住两张；总结 / 学习的「按章节选」用认出来的目录。
 //
-// 用法（在 desktop 目录下）：node scripts/release-173-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=…]
+// 用法（在 desktop 目录下）：node scripts/library-reading-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=…]
 //   sets：逗号分隔，默认 cx-light,cx-dark,warm-light,cx-light-1280。1280 那套只拍第 1、2、4 项。
-// 规矩同 release-173-cross-check.mjs：只放行本机 Vite 和假模型；不用任何真实账号、key。
+// 规矩同 feature-interactions-ui-check.mjs：只放行本机 Vite 和假模型；不用任何真实账号、key。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { readCheckArgs } from './ui-check/args.mjs'
+import { readerActions, until } from './ui-check/reader-actions.mjs'
 import { GPU_ARGS, launch, seed, setAppearance } from './constructivist/lib.mjs'
-import { samplePdf } from '../../tests/fixtures/pdf.mjs'
+import { GROUPS, LOOSE, PROGRESS, COVERS, STARRED, TAGS, LEARNING, MARKS, libraryDocuments } from './constructivist/owner-library-data.mjs'
 import { startVite, startModel, newSession, sleep, tocBook, MD_SAMPLE } from './ui-check/lib.mjs'
 
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
-if (!args.out) { console.error('用法：node scripts/release-173-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=cx-light,cx-dark,warm-light,cx-light-1280]'); process.exit(2) }
+const args = readCheckArgs()
+if (!args.out) { console.error('用法：node scripts/library-reading-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=cx-light,cx-dark,warm-light,cx-light-1280]'); process.exit(2) }
 const out = resolve(args.out); mkdirSync(out, { recursive: true })
 const SETS = { 'cx-light': { style: 'constructivist', theme: 'light', size: [2576, 1378], tag: '构成主义-浅色-2576', items: [1, 2, 3, 4, 5, 6] },
   'cx-dark': { style: 'constructivist', theme: 'dark', size: [2576, 1378], tag: '构成主义-深色-2576', items: [1, 2, 3, 4, 5, 6] },
@@ -22,25 +24,9 @@ const SETS = { 'cx-light': { style: 'constructivist', theme: 'light', size: [257
 const wanted = (args.sets || 'cx-light,cx-dark,warm-light,cx-light-1280').split(',').map(key => { if (!SETS[key]) throw new Error(`不认识的一套：${key}`); return [key, SETS[key]] })
 
 // ---- 主人真实用法的库（照 owner-setup.mjs） ----------------------------------------------------------
-const GROUPS = {
-  原子物理: ['第一章 原子的位形：卢瑟福模型.pdf', '第二章 原子的量子态：玻尔模型.pdf', '第四章 原子的精细结构.pdf', '第五章 多电子原子：泡利原理.pdf'],
-  数据结构: ['线性表与链表.pdf', '栈、队列与递归.pdf', '树与二叉树.pdf', '图的遍历与最短路.pdf', '查找与排序笔记.md'],
-  '群论/李代数': ['群与同态.pdf', '西罗定理.pdf', '李代数入门笔记.md'],
-  课题: ['文献综述：太赫兹物理.md', '数据集、模型与划分.md', '开题报告草稿.md'],
-}
-const LONG = 'Introduction to Lie Algebras and Representation Theory 读书笔记与习题解答（含附录 A–F 的全部推导，2026 年秋季学期整理，第三次修订）.pdf'
-const LOOSE = [LONG, '大学物理实验.pdf', '经典力学习题选.pdf', '数学物理方法.pdf', '周报 12 月第 1 周.md', '待读清单.md', '实验记录：迈克尔逊干涉.md']
-const PROGRESS = { '第二章 原子的量子态：玻尔模型.pdf': .75, '第四章 原子的精细结构.pdf': .01, '线性表与链表.pdf': 1, '数据集、模型与划分.md': .13, '群与同态.pdf': .4, '经典力学习题选.pdf': .64 }
-const COVERS = { '数学物理方法.pdf': 'page', '大学物理实验.pdf': 'page', '待读清单.md': 'image', '群与同态.pdf': 'page', '西罗定理.pdf': 'image', '开题报告草稿.md': 'page', '第一章 原子的位形：卢瑟福模型.pdf': 'page', '第二章 原子的量子态：玻尔模型.pdf': 'page', '树与二叉树.pdf': 'image' }
-const STARRED = ['经典力学习题选.pdf', '群与同态.pdf', '周报 12 月第 1 周.md', '第四章 原子的精细结构.pdf']
-const TAGS = { '数学物理方法.pdf': ['期末', '必读'], '西罗定理.pdf': ['群论', '习题', '证明', '待复习'], '文献综述：太赫兹物理.md': ['课题'], [LONG]: ['李代数', '笔记'] }
-const LEARNING = { '群与同态.pdf': [3, 8], '经典力学习题选.pdf': [5, 12] }
-const MARKS = { '群与同态.pdf': ['同态基本定理', '正规子群', '习题 2.14', '商群的例子', '第二同构定理'], '第二章 原子的量子态：玻尔模型.pdf': ['玻尔假设', '里德伯公式', '弗兰克-赫兹实验'], '线性表与链表.pdf': ['双向链表', '', '约瑟夫环'], '李代数入门笔记.md': ['根系', '嘉当子代数', 'sl(2) 的表示', ''], '数学物理方法.pdf': ['留数定理', '格林函数', '', '勒让德多项式', '贝塞尔函数'], '文献综述：太赫兹物理.md': ['待补的引用'] }
 const TOC1 = '目录识别示例.pdf', TOC2 = '没有书签的讲义.pdf', MD = '书内链接示例.md', NOTE = '线性代数复习提纲.md', REF = 'refbook.pdf'
 const LONG_MODEL = 'deepseek-v4-reasoner-long-ctx'
-const extra = [...[...Object.values(GROUPS).flat(), ...LOOSE].map((name, index) => name.endsWith('.pdf')
-  ? { name, type: 'application/pdf', data: samplePdf(2 + index % 5) }
-  : { name, type: 'text/markdown', data: `# ${name.replace(/\.md$/, '')}\n\n${'这是一段示例正文。'.repeat(12)}\n` }),
+const extra = [...libraryDocuments(GROUPS, LOOSE),
   { name: TOC1, type: 'application/pdf', data: tocBook() }, { name: TOC2, type: 'application/pdf', data: tocBook() }, { name: MD, type: 'text/markdown', data: Buffer.from(MD_SAMPLE) }]
 
 const port = Number(args.port || 1712), modelPort = Number(args.model || 1713)
@@ -50,28 +36,14 @@ const browser = await launch(GPU_ARGS)
 const taken = [], problems = []
 let page, session, tag = ''
 
-const MAIN = '.ai-pane:not(.embedded):not(.translate-pane)'
 const R = '.pdf-reader:visible'
-const main = () => page.locator(MAIN).first()
-const column = () => main().locator(':scope > .ai-columns > .ai-main')
-const prompt = () => column().locator('textarea[aria-label="向 AI 提问"]')
-const busy = () => column().locator('.send-button.stop').count().then(count => count > 0)
-const settled = () => page.waitForFunction(() => !document.documentElement.dataset.themeTransition && !document.documentElement.dataset.viewSwitch && !document.querySelector('.view-enter-active,.view-leave-active,.pane-enter-active,.pane-leave-active,.dialog-enter-active'), null, { timeout: 8000 }).catch(() => {})
-async function until(condition, label, tries = 150) { for (let i = 0; i < tries; i++) { if (await condition()) return; await sleep(100) } throw new Error(`等不到：${label}`) }
+const { main, column, prompt, busy, settled, toLibrary, newConversation } = readerActions(() => page)
 async function shot(name, clip) { const file = `${tag}-${name}.png`; await page.screenshot({ path: join(out, file), caret: 'hide', ...(clip ? { clip } : {}) }); taken.push(file); console.log('拍', file) }
 async function configureAi(modelId = LONG_MODEL) {
   await page.evaluate(async ({ base, modelId }) => {
     const settings = await import('/src/ai/settings.mjs')
     await settings.saveAiSettings({ ...settings.loadAiSettings(), provider: 'deepseek', baseUrl: base, protocol: 'chat', model: modelId, effort: 'high', rememberKey: false }, 'synthetic-local-key')
   }, { base: model.origin, modelId })
-}
-async function toLibrary() {
-  for (let i = 0; i < 6 && !(await page.locator('.document-card').count()); i++) {
-    const back = page.getByRole('button', { name: '返回文档库' })
-    if (await back.count()) await back.first().click().catch(() => {}); else await page.locator('.tab-library').first().click().catch(() => {})
-    await sleep(700)
-  }
-  await page.locator('.document-card').first().waitFor(); await settled()
 }
 async function openDoc(name) {
   await toLibrary()
@@ -85,13 +57,6 @@ async function ensureOutline(open = true) {
 }
 async function openAssistant() { if (!(await main().count())) await page.getByRole('button', { name: '阅读助手', exact: true }).first().click(); await prompt().waitFor(); await settled(); await sleep(400) }
 async function closeAssistant() { if (await main().count()) { await main().getByRole('button', { name: '关闭阅读助手', exact: true }).click(); await main().waitFor({ state: 'detached' }); await sleep(300) } }
-async function newConversation() {
-  const button = main().locator('.ai-header .header-button[aria-label="新对话"]')
-  if (await button.isEnabled()) await button.click()
-  await sleep(300)
-  const toggle = column().getByRole('switch', { name: '文档上下文', exact: true })
-  if (await toggle.count() && await toggle.isChecked()) await toggle.uncheck({ force: true })
-}
 async function ask(text, { slow = false } = {}) {
   model.state.mode = slow ? 'slow' : 'fast'
   const before = await column().locator('.ai-message.assistant').count(), running = model.state.live.size

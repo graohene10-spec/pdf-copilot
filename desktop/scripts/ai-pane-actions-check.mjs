@@ -67,7 +67,7 @@ async function assertLayout(label) {
   // 同一个毛病：任务数再长一点（「2 进行中 · 1 排队」）时，新对话和关闭键被挤出顶栏右沿。
   assert.ok(value.clear.right <= value.close.x + 1 && value.close.right <= value.header.right + 1, `New conversation and close stay inside the header without overlapping. ${JSON.stringify(header)}`);
   if (value.summary) assert.ok(value.summary.right <= value.clear.x + 1 && value.summary.bottom <= value.header.bottom);
-  // 标题至少留 60px（fix-178 定的：AiPane.vue .history-host 的 min-width，fix-178/checks.mjs 的 topbar 也按 60 判）。
+  // 标题至少留 60px（AiPane.vue .history-host 的 min-width，tabs-and-reader-layout-check.mjs 的 topbar 也按 60 判）。
   assert.ok(value.title.width >= 60, `The conversation title keeps readable width at the minimum window size. ${JSON.stringify(header)}`);
   assert.ok(parseFloat(value.pickerFont) >= 11);
   assert.ok(value.context.right <= value.picker.x + 1 && value.picker.right <= value.send.x + 1, 'Context switch, model picker and send occupy separate hit areas.');

@@ -11,17 +11,17 @@
 //   dpr    屏幕缩放比例，默认 1（按 125%、150% 的屏幕量就给 1.25、1.5）。
 //   only=gallery style=<glass|crystal|warm|sketch|constructivist> dark=<0|1>  不检查，只按这种风格、明暗截一套给人看的图。
 // 页面只放行本机这个 Vite 的请求，别的一律拦掉：不碰任何 AI 服务和账号。
-import { chromium } from 'playwright'
+import { startEdgePreview } from './ui-check/edge-preview.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readCheckArgs } from './ui-check/args.mjs'
 import assert from 'node:assert/strict'
 import { followPdf, FOLLOW_MD, FOLLOW_MD_LONG } from './peek-follow/fixtures.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 const port = Number(args.port || process.env.UI_CHECK_PORT || 1683)
 if (!process.env.UI_CHECK_PORT && !(port >= 1680 && port <= 1699)) { console.error('需要 port=1680…1699'); process.exit(2) } // 统一入口给了端口就照它的
 const shots = resolve(root, args.shots || process.env.UI_CHECK_OUT || 'artifacts/peek-follow-ui-check')
@@ -38,11 +38,7 @@ const check = (name, detail) => { report.checks.push(detail === undefined ? name
 const round = value => Math.round(value * 100) / 100
 const near = (a, b, tolerance, what) => assert.ok(Math.abs(a - b) <= tolerance, `${what}：${round(a)} 和 ${round(b)} 差 ${round(Math.abs(a - b))}，应不超过 ${tolerance}`)
 
-const { createServer } = await import('vite')
-const server = await createServer({ root, configLoader: 'native', cacheDir, logLevel: 'error', server: { host: '127.0.0.1', port, strictPort: true, watch: null, hmr: false, fs: { allow: [root, realpathSync(resolve(root, 'node_modules'))] } } })
-await server.listen()
-const origin = `http://127.0.0.1:${port}`
-const browser = await chromium.launch({ channel: 'msedge', headless: true })
+const { server, origin, browser } = await startEdgePreview(root, port, cacheDir)
 report.browser = browser.version()
 let page
 const shot = async name => { await page.waitForTimeout(250); await page.screenshot({ path: resolve(shots, `${name}.png`) }) }

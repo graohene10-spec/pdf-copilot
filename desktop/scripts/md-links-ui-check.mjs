@@ -10,16 +10,16 @@
 //   cache  Vite 的依赖缓存，默认系统临时目录下 kaizhi-md-links-vite-<port>；不放进 node_modules。
 //   size   窗口大小，默认 1280x820；按主人平时的大窗口看就给 2576x1378。
 // 页面只放行本机这个 Vite 的请求，别的一律拦掉：不碰任何 AI 服务和账号。
-import { chromium } from 'playwright'
+import { startEdgePreview } from './ui-check/edge-preview.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readCheckArgs } from './ui-check/args.mjs'
 import assert from 'node:assert/strict'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 const port = Number(args.port || process.env.UI_CHECK_PORT || 1563)
 if (!process.env.UI_CHECK_PORT && !(port >= 1560 && port <= 1579) && !(port >= 1680 && port <= 1699)) { console.error('需要 port=1560…1579 或 1680…1699'); process.exit(2) } // 统一入口给了端口就照它的
 const shots = resolve(root, args.shots || process.env.UI_CHECK_OUT || 'artifacts/md-links-ui-check')
@@ -92,11 +92,7 @@ const report = { passed: false, checks: [], links: [], choices: {} }
 const errors = []
 const check = (name, detail) => { report.checks.push(detail === undefined ? name : `${name}：${typeof detail === 'string' ? detail : JSON.stringify(detail)}`); console.log('✓', name, detail === undefined ? '' : (typeof detail === 'string' ? detail : JSON.stringify(detail))) }
 
-const { createServer } = await import('vite')
-const server = await createServer({ root, configLoader: 'native', cacheDir, logLevel: 'error', server: { host: '127.0.0.1', port, strictPort: true, watch: null, hmr: false, fs: { allow: [root, realpathSync(resolve(root, 'node_modules'))] } } })
-await server.listen()
-const origin = `http://127.0.0.1:${port}`
-const browser = await chromium.launch({ channel: 'msedge', headless: true })
+const { server, origin, browser } = await startEdgePreview(root, port, cacheDir)
 let page
 const shot = async name => { await page.waitForTimeout(250); await page.screenshot({ path: resolve(shots, `${name}.png`) }) }
 
