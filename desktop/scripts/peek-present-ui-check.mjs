@@ -8,11 +8,12 @@
 //   port 只用 1700–1719。结果写 <out>/peek-present.json，截图放 <out>/。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { readCheckArgs } from './ui-check/args.mjs'
 import { launch } from './constructivist/lib.mjs'
 import { followPdf } from './peek-follow/fixtures.mjs'
 import { startVite, newSession, sleep, ROOT } from './ui-check/lib.mjs'
 
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 const PORT = Number(args.port || 1712)
 const out = resolve(args.out || join(ROOT, 'artifacts', 'release-173', 'peek-present')); mkdirSync(out, { recursive: true })
 const sizes = (args.sizes || '1280x800,2576x1378').split(',').map(text => text.split('x').map(Number))

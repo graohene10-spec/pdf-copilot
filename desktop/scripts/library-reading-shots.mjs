@@ -8,11 +8,12 @@
 // 规矩同 feature-interactions-ui-check.mjs：只放行本机 Vite 和假模型；不用任何真实账号、key。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { readCheckArgs } from './ui-check/args.mjs'
 import { GPU_ARGS, launch, seed, setAppearance } from './constructivist/lib.mjs'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 import { startVite, startModel, newSession, sleep, tocBook, MD_SAMPLE } from './ui-check/lib.mjs'
 
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 if (!args.out) { console.error('用法：node scripts/library-reading-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=cx-light,cx-dark,warm-light,cx-light-1280]'); process.exit(2) }
 const out = resolve(args.out); mkdirSync(out, { recursive: true })
 const SETS = { 'cx-light': { style: 'constructivist', theme: 'light', size: [2576, 1378], tag: '构成主义-浅色-2576', items: [1, 2, 3, 4, 5, 6] },
