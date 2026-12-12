@@ -241,19 +241,24 @@ export function deserializeManifest(raw: string | null, book: string): ScanManif
     return format === FORMAT && stored === book ? { pdfjs, textPages, chunks } : null
   } catch { return null }
 }
-// 每页一行数组：[页码, 行数, [[行号, 原文]…], [[行号, 种类, 编号, 原文, 角色]…], [[条目, 行, 定义处 x y 栏左 栏右 或 0, 文字项 起 止…]…]]
+// 每页一行数组。定义处存坐标和栏边界，其余存 0。文字段按「文字项、起、止」依次平铺。
+type StoredMention = [line: number, kind: string, number: string, text: string, role: string]
+type StoredAnchor = [mention: number, row: number, spot: 0 | [x: number, y: number, left: number, right: number], ...segments: number[]]
+type StoredPage = [page: number, count: number, lines: [number, string][], mentions: StoredMention[], anchors: StoredAnchor[]]
+type StoredChunk = [format: number, book: string, pages: StoredPage[]]
+
 export function serializeChunk(book: string, records: [number, ScanRecord][]) {
   return JSON.stringify([FORMAT, book, records.map(([page, r]) => [page, r.count, [...r.lines], r.mentions.map(m => [m.line, m.kind, m.number, m.text, m.role]),
-    r.anchors.map(a => [a.mention, a.row, a.spot ? [a.spot.x, a.spot.y, ...a.spot.column] : 0, ...a.segments.flatMap(s => [s.item, s.start, s.end])])])])
+    r.anchors.map(a => [a.mention, a.row, a.spot ? [a.spot.x, a.spot.y, ...a.spot.column] : 0, ...a.segments.flatMap(s => [s.item, s.start, s.end])])])] satisfies StoredChunk)
 }
 export function deserializeChunk(raw: string | null, book: string): Map<number, ScanRecord> | null {
   try {
-    const [format, stored, pages] = JSON.parse(raw!)
+    const [format, stored, pages]: StoredChunk = JSON.parse(raw!)
     if (format !== FORMAT || stored !== book) return null
-    return new Map(pages.map(([page, count, lines, mentions, anchors]: any[]) => [page, {
+    return new Map(pages.map(([page, count, lines, mentions, anchors]) => [page, {
       count, lines: new Map(lines),
-      mentions: mentions.map(([line, kind, number, text, role]: any[]) => ({ line, kind, number, text, role })),
-      anchors: anchors.map(([mention, row, spot, ...flat]: any[]) => ({ mention, row, segments: Array.from({ length: flat.length / 3 }, (_, i) => ({ item: flat[3 * i], start: flat[3 * i + 1], end: flat[3 * i + 2] })),
+      mentions: mentions.map(([line, kind, number, text, role]) => ({ line, kind, number, text, role })),
+      anchors: anchors.map(([mention, row, spot, ...flat]) => ({ mention, row, segments: Array.from({ length: flat.length / 3 }, (_, i) => ({ item: flat[3 * i], start: flat[3 * i + 1], end: flat[3 * i + 2] })),
         ...(spot ? { spot: { x: spot[0], y: spot[1], column: [spot[2], spot[3]] } } : {}) })),
     }]))
   } catch { return null }
