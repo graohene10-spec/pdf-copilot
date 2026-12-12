@@ -3,6 +3,7 @@ import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick,
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
 import { groups, members, groupFilter, currentGroup, loadGroups, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
+import { size, progressPercent, stemOf } from './library/document-display'
 import type { Doc } from './sdk/types'
 import AppIcon from './components/AppIcon.vue'
 import ClockChip from './components/ClockChip.vue'
@@ -472,7 +473,6 @@ function reallyRemove(id: string) {
   void library.remove(id).catch(() => { /* 下次打开它还在，不算丢 */ })
 }
 window.addEventListener('pagehide', () => { for (const id of [...leaving.keys()]) reallyRemove(id) })
-function size(bytes: number) { return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB` }
 function date(value: number) {
   if (!value) return '尚未阅读'
   const timestamp = value < 100000000000 ? value * 1000 : value
@@ -481,7 +481,6 @@ function date(value: number) {
   if (day.toDateString() === now.toDateString()) return '今天'
   return `${day.getMonth() + 1} 月 ${day.getDate()} 日`
 }
-function progressPercent(doc: Doc) { return Math.round(Math.min(1, Math.max(0, doc.progress || 0)) * 100) }
 function updateLocal(doc: Doc) {
   const open = tabs.value.find(tab => tab.doc.id === doc.id)?.doc
   const pending = pendingProgress.get(doc.id)
@@ -1323,7 +1322,6 @@ async function summaryName(documentId: string, text: string) {
 }
 // 在文档库里改文件名：卡片上的名字变成输入框，回车或点到别处生效，Esc 取消。
 const renamingDoc = ref(''), renameText = ref('')
-const stemOf = (name: string) => name.replace(/\.(pdf|md|markdown|mdown)$/i, '')
 function startRename(doc: Doc) { renamingDoc.value = doc.id; renameText.value = stemOf(doc.name) }
 // 从右键菜单进来时，菜单关掉会把焦点还给卡片：稍后再拿一次。
 function grabRename(el: HTMLInputElement) { const take = () => { if (el.isConnected) { el.focus(); el.select() } }; take(); window.setTimeout(take, 60) }
