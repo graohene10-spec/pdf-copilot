@@ -17,77 +17,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readCheckArgs } from './ui-check/args.mjs'
+import { bodyLines, HEADS, sleep, tocBook, writePdf } from './ui-check/lib.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 const port = Number(args.port || process.env.UI_CHECK_PORT || (args.book ? 1581 : 1580))
 if (!process.env.UI_CHECK_PORT && !(port >= 1580 && port <= 1599)) { console.error('port 只用 1580–1599'); process.exit(2) } // 统一入口给了端口就照它的
 const out = resolve(root, args.out || process.env.UI_CHECK_OUT || 'artifacts/pdf-toc-ui'), shots = resolve(root, args.shots || out)
 mkdirSync(out, { recursive: true }); mkdirSync(shots, { recursive: true })
-const sleep = ms => new Promise(done => setTimeout(done, ms))
 const results = [], errors = []
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail))}`) }
 
-// ---- 现造的 PDF：中文用不嵌入的 STSong-Light（UniGB-UCS2-H），pdf.js 用系统字体画，文字层照常取得到 ----
-// boxes：每页的大小 [宽, 高]，缺省 500×700。outline 的每条是 [标题, 页, 落点高度?]，落点高度缺省是页顶。
-function writePdf(pageList, { outline, boxes = [] } = {}) {
-  const objects = []
-  const add = value => { objects.push(value); return objects.length }
-  add(''); add('')
-  const font = add('<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 /W [1 95 500] >>] >>')
-  const hex = text => '<' + [...text].map(c => c.codePointAt(0).toString(16).padStart(4, '0')).join('') + '>'
-  const pages = []
-  for (const [index, drawing] of pageList.entries()) {
-    const ops = drawing.map(op => op.text !== undefined ? `BT /F1 ${op.size} Tf ${op.x} ${op.y} Td ${hex(op.text)} Tj ET` : op.raw).join('\n')
-    const content = add(`<< /Length ${Buffer.byteLength(ops)} >>\nstream\n${ops}\nendstream`)
-    const [width, height] = boxes[index] || [500, 700]
-    pages.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`))
-  }
-  let extra = ''
-  if (outline) {
-    const top = objects.length + 1, first = top + 1
-    add(`<< /Type /Outlines /First ${first} 0 R /Last ${first + outline.length - 1} 0 R /Count ${outline.length} >>`)
-    outline.forEach(([title, page, y], i) => add(`<< /Title ${hex('﻿' + title)} /Parent ${top} 0 R${i ? ` /Prev ${first + i - 1} 0 R` : ''}${i < outline.length - 1 ? ` /Next ${first + i + 1} 0 R` : ''} /Dest [${pages[page - 1]} 0 R /XYZ 0 ${y ?? (boxes[page - 1] || [500, 700])[1]} null] >>`))
-    extra = ` /Outlines ${top} 0 R`
-  }
-  objects[0] = `<< /Type /Catalog /Pages 2 0 R${extra} >>`
-  objects[1] = `<< /Type /Pages /Kids [${pages.map(id => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`
-  let body = '%PDF-1.7\n'
-  const offsets = []
-  objects.forEach((object, index) => { offsets.push(Buffer.byteLength(body)); body += `${index + 1} 0 obj\n${object}\nendobj\n` })
-  const xref = Buffer.byteLength(body)
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(value => String(value).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
-  return Buffer.from(body)
-}
-const BODY = ['这一页是正文，用来撑起页面，让标题的字号显得大一些。', '群论里常说的运算满足结合律，有单位元，也有逆元。', '下面几行只是凑数的文字，读起来没有什么意思。', '再写一行正文，保证这一页的大多数字都是正文字号。']
-const bodyLines = (n, from, page) => Array.from({ length: n }, (_, i) => ({ text: BODY[(i + page) % BODY.length], size: 11, x: 60, y: from - i * 18 }))
-// 章 22 号字、在页顶；节 15 号字、在页中间；正文 11 号字，页脚印页码。第 6 页有一条定理，第 20 页引用它（书内链接 1 处）。
-// 第 15 页上下两节；第 23 页章名和第一节同页（当前章节要按页内位置分清）。
-const HEADS = { 2: [['第 1 章 群的定义', 22]], 5: [['1.1 运算与单位元', 15]], 8: [['1.2 子群', 15]], 12: [['第 2 章 同态', 22]], 15: [['2.1 核与像', 15], ['2.2 同构定理', 15]], 23: [['第 3 章 群作用', 22], ['3.1 轨道', 15]], 31: [['3.2 稳定子', 15]], 36: [['第 4 章 西罗定理', 22]] }
 const EXPECTED = Object.entries(HEADS).flatMap(([page, list]) => list.map(([title, size]) => ({ title, page: Number(page), depth: size > 20 ? 0 : 1 })))
-function tocBook(pages = 40) {
-  const list = []
-  for (let n = 1; n <= pages; n++) {
-    const ops = []
-    if (n === 1) ops.push({ text: '目录识别示例', size: 26, x: 150, y: 520 }, { text: '一本没有书签的小书', size: 13, x: 190, y: 480 })
-    else {
-      let y = 620
-      const heads = HEADS[n] || []
-      for (const [title, size] of heads.filter(([, size]) => size > 20)) { ops.push({ text: title, size, x: 60, y }); y -= 50 }
-      ops.push(...bodyLines(8, y, n)); y -= 8 * 18 + 20
-      for (const [index, [title, size]] of heads.filter(([, size]) => size < 20).entries()) {
-        if (index) { ops.push(...bodyLines(5, y, n + index)); y -= 5 * 18 + 20 }
-        ops.push({ text: title, size, x: 60, y }); y -= 32
-      }
-      if (n === 6) { ops.push({ text: '定理 1.1（单位元唯一）设 G 是群，则 G 的单位元只有一个。', size: 11, x: 60, y }); y -= 18 }
-      if (n === 20) { ops.push({ text: '由定理 1.1 可知，同态把单位元送到单位元。', size: 11, x: 60, y }); y -= 18 }
-      ops.push(...bodyLines(Math.max(0, Math.floor((y - 80) / 18)), y, n + 1))
-    }
-    ops.push({ text: String(n), size: 10, x: 245, y: 40 })
-    list.push(ops)
-  }
-  return writePdf(list)
-}
 const plainBook = (pages = 4) => writePdf(Array.from({ length: pages }, (_, i) => [...bodyLines(28, 640, i), { text: String(i + 1), size: 10, x: 245, y: 40 }]))
 const scanBook = (pages = 3) => writePdf(Array.from({ length: pages }, () => Array.from({ length: 24 }, (_, i) => ({ raw: `0.35 g 60 ${620 - i * 22} ${300 + (i * 37) % 80} 9 re f` }))))
 // 封面比正文页矮（很多扫描书这样）：没画过的页先按第 1 页的尺寸估着排。自带书签，落点是各节标题上面一点（XYZ 的高度）。

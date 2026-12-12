@@ -35,7 +35,7 @@
    实时模糊与折射几乎看不出区别，却要在页面每次重绘时整块重算（软件合成下一帧就要几十毫秒）。
    这些面板直接用玻璃的底色与高光；用图片底板时恢复完整的实时模糊与折射。
    压在正文上的玻璃（页码胶囊、菜单、弹窗、提示）始终保留实时模糊。 */
-:root[data-style='glass'][data-background='default'] :is(.app-sidebar, .app-topbar, .reader-tools, .ai-pane, .document-card, .library-heading, .library-search, .library-summary, .library-toolbar, .view-switch, .library-sort, .sort-direction, .arrange-reset, .summary-note, .topbar-actions, .tab-library) {
+:root[data-style='glass'][data-background='default'] :is(.app-sidebar, .app-topbar, .reader-tools, .ai-pane, .document-card, .library-heading, .library-search, .library-summary, .view-switch, .library-sort, .sort-direction, .arrange-reset, .summary-note, .topbar-actions, .tab-library) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
@@ -114,11 +114,11 @@
 
 /* 光与镜面环需要定位上下文；预先给常用玻璃定位，悬停时不改变布局。 */
 :where(
-  .app-topbar, .reading-pill, .library-search, .library-summary > div, .view-switch,
+  .app-topbar, .library-search, .library-summary > div, .view-switch,
   .file-drop-target, .settings-group, .icon-button, .quiet-button,
   .ai-toggle, .import-button, .primary-button, .tab-library, .reader-zoom, .brand-symbol,
-  .sidebar-bottom button, .send-button, .secondary-action, .close-assistant,
-  .suggestions button, .settings-close, .settings-footer button, .background-heading button,
+  .sidebar-bottom button, .send-button, .close-assistant,
+  .settings-close, .settings-footer button, .background-heading button,
   .quick-prompt-heading button, .danger-button, .dialog-actions button, .add-tag button,
   .composer-field, .source-list button, .secondary-button, .confirm-dialog, .selection-context,
   .reader-tools, .ai-pane
@@ -153,7 +153,7 @@
   z-index: 0;
 }
 
-:where([data-glass-live='control'] > :not(.folder-shape)) {
+:where([data-glass-live='control'] > *) {
   position: relative;
   z-index: 1;
 }
@@ -179,8 +179,8 @@
 
 :is(
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
-  .sidebar-bottom button, .selection-ask, .send-button, .secondary-action, .close-assistant,
-  .suggestions button, .settings-close, .settings-footer button:not(.text-action),
+  .sidebar-bottom button, .send-button, .close-assistant,
+  .settings-close, .settings-footer button:not(.text-action),
   .background-heading button, .quick-prompt-heading button, .capture-quick-actions button,
   .danger-button, .dialog-actions button, .add-tag button, .source-list button, .secondary-button,
   .card-star, .reader-zoom button, .reader-page-control button, .reader-search button
@@ -192,7 +192,7 @@
 
 :is(
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
-  .sidebar-bottom button, .send-button, .secondary-action, .close-assistant,
+  .sidebar-bottom button, .send-button, .close-assistant,
   .settings-close, .settings-footer button:not(.text-action), .background-heading button,
   .quick-prompt-heading button, .danger-button, .dialog-actions button, .add-tag button,
   .secondary-button, .card-star
@@ -202,14 +202,14 @@
 }
 
 /* 长条按钮放大比例更小，避免宽度变化显得夸张。 */
-:is(.suggestions button, .capture-quick-actions button, .source-list button, .selection-ask):hover:not(:disabled) {
+:is(.capture-quick-actions button, .source-list button):hover:not(:disabled) {
   scale: 1.015;
 }
 
 :is(
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
-  .sidebar-bottom button, .selection-ask, .send-button, .secondary-action, .close-assistant,
-  .suggestions button, .settings-close, .settings-footer button:not(.text-action),
+  .sidebar-bottom button, .send-button, .close-assistant,
+  .settings-close, .settings-footer button:not(.text-action),
   .background-heading button, .quick-prompt-heading button, .capture-quick-actions button,
   .danger-button, .dialog-actions button, .add-tag button, .source-list button, .secondary-button,
   .card-star, .reader-zoom button, .reader-page-control button, .reader-search button

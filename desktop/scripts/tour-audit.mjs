@@ -20,9 +20,10 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readCheckArgs } from './ui-check/args.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 const port = Number(args.port || process.env.UI_CHECK_PORT)
 if (!process.env.UI_CHECK_PORT && !(port >= 1540 && port <= 1559)) { console.error('需要 port=1540…1559'); process.exit(2) } // 统一入口给了端口就照它的
 const style = args.style || 'glass', dark = args.dark === '1', loops = Number(args.loops || 2), tag = args.tag || 'run', shots = args.shots === '1' || args.shots === '2', clickShots = args.shots === '2'

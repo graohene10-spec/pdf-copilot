@@ -2,34 +2,33 @@
 import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { activityNote, seconds, count } from '../ai/message-format'
-import { noteLabel, excerptLabel, type QuotePop } from '../ai/message-preview'
+import { noteLabel, excerptLabel } from '../ai/message-preview'
 import { answerLabel, type Filled } from '../ai/quiz-answer'
-import { shotKey, imageFiles, type Shot, type Viewing } from '../ai/composer-images'
 import { MEMORY_MODES, EFFORT_LABELS } from '../ai/pane-options'
 import { COMMANDS, type Btw } from '../ai/commands'
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent } from 'vue'
 import 'katex/dist/katex.min.css'
-import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
-import { registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
-import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, pendingImages, setPendingImages, keepImage, type Message, type ChatState, type PendingImage, type Stroke } from '../ai/workspace'
-import { renderMarkdown, renderDiagrams } from '../ai/render'
+import { useModelPicker } from '../ai/use-model-picker'
+import { isNative } from '../ai/native-models'
+import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, type Message, type ChatState } from '../ai/workspace'
+import { renderMarkdown } from '../ai/render'
 import { memoryMode } from '../ai/memory'
-import { summaryChat, summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
+import { summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
 import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
 import LearningPlan from './LearningPlan.vue'
-import { rangeText } from '../reader/selection-text'
+import type { Jump } from '../reader/contract'
+import { documentLabel, sourceLabel } from '../reader/format'
 import type { SelectionPayload } from '../document/workspace'
 import QuizCard from './QuizCard.vue'
-import { parseLearning, readableLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
+import { parseLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
 import { normalizeLearning } from '../ai/learning-normalize'
 import { radioKeys } from '../ui/radio-keys'
 import { hintLearned } from '../ui/hints'
-import { mountIntelligentUi } from '../ai/intelligent-ui'
-import { nudgeGlassMotion } from '../ui/glass-motion'
+import { useAnswerExcerpts } from '../ai/use-answer-excerpts'
+import { useAnswerRendering } from '../ai/use-answer-rendering'
 import { vMarquee } from '../ui/marquee'
-import { loadAiSettings, saveModelChoice, supportsFast } from '../ai/settings.mjs'
-import { warmNative } from '../ai/native.mjs'
+import { loadAiSettings } from '../ai/settings.mjs'
 import { ANTIGRAVITY_DISABLED, DEFAULT_APPEAL } from '../ai/antigravity-notice.mjs'
 import { confirmAntigravity, declinedAntigravity, needsAntigravityConsent } from '../ai/antigravity-consent'
 import { openAppealPage } from '../sdk/updater'
@@ -42,7 +41,7 @@ import AssistantMark from './AssistantMark.vue'
 import { greetingFor, placeholderFor, thinkingVerb, thinkingTitle, spinnerFor } from '../ai/greeting'
 import { useQuestionPrediction } from '../ai/use-question-prediction'
 import { useMessageScroll } from '../ai/use-message-scroll'
-import { cropImageAsync } from '../reader/crop'
+import { useComposerImages } from '../ai/use-composer-images'
 const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
 const ImageViewer = defineAsyncComponent(() => import('./ImageViewer.vue'))
@@ -56,7 +55,7 @@ const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。
   side?: boolean; mainTitle?: string
   /** 外层窗口刚放进附属对话输入框的摘录，用来闪一下。 */
   arrived?: string }>()
-const emit = defineEmits<{ jump: [value: { page: number; rect?: any; line?: number }]; close: []; settings: []; error: [value: string]; clearSelection: []; conversation: [id: string]; manage: []; grab: [event: PointerEvent]; switchDocument: [id: string]; openConversation: [value: { documentId: string; conversationId: string }]
+const emit = defineEmits<{ jump: [value: Jump]; close: []; settings: []; error: [value: string]; clearSelection: []; conversation: [id: string]; manage: []; grab: [event: PointerEvent]; switchDocument: [id: string]; openConversation: [value: { documentId: string; conversationId: string }]
   /** 侧边对话打开 / 收起：整个助手窗口要加宽（或收回）的像素数，0 表示收起。 */
   side: [width: number]
   /** 大纲在屏幕左边滑进 / 滑出的开始与落定：阅读区每帧都在让位，外面照侧栏开合那样先停住 PDF、定住正文。 */
@@ -151,7 +150,6 @@ const avatar = computed(() => preferences.value.assistant.avatar)
 const seed = (text: string) => { let hash = 0; for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0; return (hash % 9973) / 9973 }
 const greeting = computed(() => greetingFor(new Date(), seed(state.value.id), preferences.value.assistant.greeting.style, preferences.value.assistant.greeting.custom))
 const placeholder = computed(() => placeholderFor(seed(`${state.value.id}:${messages.value.length}`)))
-const dark = computed(() => document.documentElement.dataset.theme === 'dark' || effectiveAppearance.value.theme === 'dark')
 
 // ---- Conversations -------------------------------------------------------
 const historyOpen = ref(false)
@@ -324,85 +322,13 @@ function endSideDrag() {
   sideDrag = undefined; document.documentElement.classList.remove('resizing-panels')
   try { localStorage.setItem(SIDE_KEY, String(sideWidth.value)) } catch { /* 存不下就只在这次有效 */ }
 }
-const quotePop = ref<QuotePop | null>(null)
-function readQuote(): QuotePop | null {
-  const selection = window.getSelection()
-  if (props.side || !selection || selection.isCollapsed || !selection.rangeCount || !pane.value) return null
-  const range = selection.getRangeAt(0)
-  const anchor = (range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)
-  const answer = anchor?.closest('.answer-body')
-  if (!answer || !pane.value.contains(answer) || answer.closest('.summary-card, .btw-card')) return null
-  const text = rangeText(range)
-  if (!text) return null
-  // 浮条挂在窗口最上层（不被助手窗口的边框裁掉），坐标按整个窗口算。
-  const rect = range.getBoundingClientRect()
-  return { from: answer.closest('.ai-pane.embedded') ? 'side' : 'main', text: text.slice(0, 8000), rect, left: rect.left + rect.width / 2, top: Math.max(48, rect.top - 8) }
-}
-let quoteFrame = 0
-function selectionChanged() { cancelAnimationFrame(quoteFrame); quoteFrame = requestAnimationFrame(() => { quotePop.value = readQuote() }) }
-// 量出浮条的实际宽度（手写体更宽）：太靠近窗口左右边缘就往里挪，始终一行、不被截断。
-const quoteEl = ref<HTMLElement>()
-watch(quotePop, () => void nextTick(() => {
-  const pop = quotePop.value, element = quoteEl.value, box = document.documentElement.clientWidth
-  if (!pop || !element || !box) return
-  const half = element.offsetWidth / 2
-  const left = Math.max(8 + half, Math.min(box - 8 - half, pop.left))
-  if (Math.abs(left - pop.left) > .5) quotePop.value = { ...pop, left }
-}))
-// 摘录飞过去：一张小纸条从选区飞进目标对话的输入框，落下后输入框上方多一枚摘录。
-function fly(text: string, from: DOMRect, target: HTMLElement | null | undefined) {
-  if (!pane.value || !target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve()
-  const box = pane.value.getBoundingClientRect(), goal = target.getBoundingClientRect()
-  const slip = document.createElement('div')
-  slip.className = 'note-flyer'
-  slip.textContent = text.length > 60 ? `${text.slice(0, 60)}…` : text
-  pane.value.append(slip)
-  const startX = from.left - box.left, startY = from.top - box.top
-  const endX = goal.left - box.left + 18, endY = goal.top - box.top + 8
-  const animation = slip.animate([
-    { transform: `translate(${startX}px, ${startY}px) scale(1)`, opacity: .95 },
-    { transform: `translate(${(startX + endX) / 2}px, ${Math.min(startY, endY) - 40}px) scale(.9) rotate(${endX > startX ? 3 : -3}deg)`, opacity: 1, offset: .45 },
-    { transform: `translate(${endX}px, ${endY}px) scale(.82)`, opacity: .2 },
-  ], { duration: 560, easing: 'cubic-bezier(.3,.7,.2,1)' })
-  return animation.finished.catch(() => {}).finally(() => slip.remove())
-}
-const arrivedNote = ref('')
-async function quoteAction(action: 'add' | 'side' | 'main') {
-  const pop = quotePop.value ?? readQuote()
-  if (!pop) return false
-  const target = action === 'add' ? pop.from : action
-  window.getSelection()?.removeAllRanges(); quotePop.value = null
-  if (target === 'side') openSide()
-  await nextTick()
-  const targetId = target === 'side' ? sideConversation(props.document.id, state.value.id, true)!.id : state.value.id
-  const field = target === 'side' ? pane.value?.querySelector<HTMLElement>('.ai-pane.embedded .composer-field') : composerField.value
-  await fly(pop.text, pop.rect, field || pane.value?.querySelector<HTMLElement>('.ai-side'))
-  const excerpt = addExcerpt(props.document.id, targetId, pop.text, action === 'add' ? 'self' : pop.from)
-  if (excerpt) { arrivedNote.value = excerpt.id; setTimeout(() => { if (arrivedNote.value === excerpt.id) arrivedNote.value = '' }, 1200) }
-  if (target === 'main') focusPrompt()
-  else void nextTick(() => pane.value?.querySelector<HTMLTextAreaElement>('.ai-pane.embedded .prompt-box textarea')?.focus())
-  return true
-}
-// Ctrl+↓ / Ctrl+→ / Ctrl+←：只在选中了这个窗口里回答的文字时接管，平时仍是书签跳转等原来的快捷键。
-function quoteKeys(event: KeyboardEvent) {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.defaultPrevented) return
-  const action = event.key === 'ArrowDown' ? 'add' : event.key === 'ArrowRight' ? 'side' : event.key === 'ArrowLeft' ? 'main' : null
-  if (!action) return
-  const pop = readQuote()
-  if (!pop || (action === 'side' && pop.from !== 'main') || (action === 'main' && pop.from !== 'side')) return
-  event.preventDefault(); event.stopPropagation()
-  quotePop.value = pop
-  void quoteAction(action)
-}
-// 摘录只占一行：图标表示来处，悬停看全文。
-const excerpts = computed(() => state.value.excerpts || [])
-// arrivedNote 在外层窗口里设置；附属对话里的摘录由外层带着 id 落进来，这里也要认得。
-const arrivedExcerpt = computed(() => props.arrived || arrivedNote.value)
-onMounted(() => { if (props.side) return; document.addEventListener('selectionchange', selectionChanged); window.addEventListener('keydown', quoteKeys, true) })
-onBeforeUnmount(() => { cancelAnimationFrame(quoteFrame); document.removeEventListener('selectionchange', selectionChanged); window.removeEventListener('keydown', quoteKeys, true) })
+const pane = ref<HTMLElement>()
+const composerField = ref<HTMLElement>()
+const { quotePop, quoteEl, quoteAction, excerpts, arrivedNote, arrivedExcerpt } = useAnswerExcerpts({
+  props, state, pane, composerField, openSide, focusPrompt,
+})
 
 // ---- Regenerate, branch and edit ----------------------------------------
-const pane = ref<HTMLElement>()
 let unwatch: (() => void) | undefined
 // 正在屏幕上的对话答完不需要提示；藏起来（去了文档库、窗口最小化）时才提示。
 watch(() => state.value.id, id => { unwatch?.(); unwatch = watchConversation(id, () => !!pane.value?.offsetParent && document.visibilityState === 'visible') }, { immediate: true })
@@ -509,95 +435,11 @@ const compactAt = computed(() => Math.min(preferences.value.assistant.compactK *
 const contextRatio = computed(() => fullness(state.value.messages, compactAt.value))
 
 // ---- Answer rendering ----------------------------------------------------
-function jump(source: any) { emit('jump', { page: source.page, rect: source.rect, ...(source.line ? { line: source.line } : {}) }) }
-const renderTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
-// 滚动、导航条刷新等也会触发指令更新；只有回答本身变了才重绘，图示不会反复重画。
-const renderedKeys = new WeakMap<HTMLElement, string>()
-const uiStyle = computed(() => effectiveAppearance.value.style === 'crystal' ? 'glass' : effectiveAppearance.value.style)
-const answerKey = (message: Message) => `${message.content.length}:${message.content.slice(-24)}:${message.finishedAt || 0}:${message.sources.length}:${dark.value}:${uiStyle.value}`
-function renderAnswer(element: HTMLElement, message: Message) {
-  // 读者正在这条还在写的回答里划选：先不重画（重画会把选区冲掉），选完或答完再补上。
-  const picking = window.getSelection()
-  if (!message.finishedAt && renderedKeys.has(element) && picking && !picking.isCollapsed && picking.anchorNode && element.contains(picking.anchorNode)) return
-  renderedKeys.set(element, answerKey(message))
-  // 读者点开的折叠段落：回答重画（还在写、换主题）后保持原样。
-  const unfolded = [...element.querySelectorAll('details')].map(item => item.open)
-  // 总结对话：文档正文在草稿面板里，这里只留一枚小牌子。
-  // 学习对话还在写时，最后一行若是刚起头的围栏（``` 或 ```learn-q），先不画：不然会闪出一个空代码框。
-  element.innerHTML = renderMarkdown(state.value.summary ? summaryChat(message.content) : state.value.learning ? normalizeLearning(message.finishedAt ? message.content : message.content.replace(/(^|\n) {0,3}`{1,3}[\w-]*$/, '$1')) : message.content, message.finishedAt ? message : undefined)
-  // 读者让它调整大纲时，回答可能只有一张路线图：补一句，免得大纲收起时什么回应都看不到。
-  if (state.value.learning && message.finishedAt && !element.textContent?.trim() && /```learn-plan/i.test(message.content)) element.textContent = '大纲已更新。'
-  if (unfolded.includes(true)) element.querySelectorAll('details').forEach((item, index) => { if (unfolded[index]) item.open = true })
-  // 模型有时引用前几轮回答里的来源，甚至写出不存在的编号：先在整场对话的来源里找，找不到就把编号去掉，绝不把 [S…] 原样留在正文里。
-  if (/[[【]\s*S[a-zA-Z0-9]+-/.test(element.textContent || '')) {
-    const sourceMap = new Map([...messages.value.flatMap(item => item.sources || []), ...message.sources].map(source => [source.sourceId, source]))
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), nodes: Node[] = []
-    while (walker.nextNode()) if (!(walker.currentNode.parentElement?.closest('pre,code,.katex,button'))) nodes.push(walker.currentNode)
-    for (const node of nodes) {
-      // 一对方括号里可以有一个或多个编号：[S12ab-3]、[S12ab-3, S12ab-4]。
-      const text = node.textContent || '', pattern = /\s?[\[【]\s*(S[a-zA-Z0-9]+-\d+(?:\s*[,，、;；]\s*S[a-zA-Z0-9]+-\d+)*)\s*[\]】]/g, fragment = document.createDocumentFragment()
-      let match: RegExpExecArray | null, last = 0
-      while ((match = pattern.exec(text))) {
-        fragment.append(document.createTextNode(text.slice(last, match.index)))
-        for (const id of match[1].split(/[,，、;；]/).map(item => item.trim())) {
-          const source: any = sourceMap.get(id); if (!source) continue
-          const button = document.createElement('button')
-          button.className = 'inline-citation'; button.textContent = source.line ? `第 ${source.line} 行` : `第 ${source.page} 页`; button.dataset.tip = source.text
-          button.onclick = () => jump(source); fragment.append(button)
-        }
-        last = pattern.lastIndex
-      }
-      if (last) { fragment.append(document.createTextNode(text.slice(last))); node.parentNode?.replaceChild(fragment, node) }
-    }
-  }
-  if (message.finishedAt) void renderDiagrams(element, dark.value, uiStyle.value)
-  // 回答里的 ```ui 块画成可操作的界面；表单的按钮把填好的内容当作下一个问题发出去。
-  mountIntelligentUi(element, { streaming: !message.finishedAt, onAction: text => { if (!busy.value) void send(text) } })
-}
-// Streaming answers re-render at most every 90ms; markdown and KaTeX stay cheap.
-function scheduleRender(element: HTMLElement, message: Message) {
-  // 流式输出时对话区每 90ms 重排一次：图片底板上的玻璃先撤掉折射透镜，停下再装回。
-  if (!message.finishedAt) nudgeGlassMotion()
-  if (message.finishedAt || !renderTimers.has(element)) {
-    clearTimeout(renderTimers.get(element)); renderTimers.delete(element)
-    renderAnswer(element, message)
-    // 每次重画都要把整篇回答再解析一遍：超过四千字的长回答隔得久一点，滚动和输入不被拖住。
-    if (!message.finishedAt) renderTimers.set(element, setTimeout(() => { renderTimers.delete(element); renderAnswer(element, message) }, message.content.length > 4000 ? 180 : 90))
-    return
-  }
-}
-const vAnswer = {
-  mounted: (el: HTMLElement, binding: any) => renderAnswer(el, binding.value),
-  updated: (el: HTMLElement, binding: any) => { if (renderedKeys.get(el) !== answerKey(binding.value)) scheduleRender(el, binding.value) },
-  beforeUnmount: (el: HTMLElement) => { clearTimeout(renderTimers.get(el)); renderTimers.delete(el) },
-}
-function answerClick(event: MouseEvent) {
-  // 草稿牌子：点一下打开草稿，再点一下收起。
-  if ((event.target as Element).closest('[data-draft]')) { emit('draft', { conversationId: state.value.id }); return }
-  const button = (event.target as Element).closest<HTMLButtonElement>('[data-copy]')
-  if (!button) return
-  const code = button.closest('.answer-code-block')?.querySelector('code')?.textContent || ''
-  void copy(code).then(ok => {
-    if (!ok) return
-    button.classList.add('copied'); button.setAttribute('aria-label', '已复制'); button.dataset.tip = '已复制'
-    setTimeout(() => { button.classList.remove('copied'); button.setAttribute('aria-label', '复制代码'); button.dataset.tip = '复制代码' }, 1400)
-  })
-}
-// 复制问题、复制回答：图标换成对勾一会儿，知道已经复制了。
-const copiedId = ref('')
-let copiedTimer = 0
-function copyMessage(message: Message) {
-  // 学习对话里给应用看的块（题目的 JSON 连同答案、路线图、结论）不复制出去，题目只留题干和选项。
-  void copy(message.role === 'assistant' ? readableLearning(normalizeLearning(message.content)) : message.content).then(ok => {
-    if (!ok) return
-    copiedId.value = message.id; clearTimeout(copiedTimer)
-    copiedTimer = window.setTimeout(() => { copiedId.value = '' }, 1400)
-  })
-}
-onBeforeUnmount(() => clearTimeout(copiedTimer))
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); return true } catch { state.value.status = '复制失败，请手动选择文字。'; state.value.error = true; return false }
-}
+function jump(source: Jump) { emit('jump', { page: source.page, rect: source.rect, ...(source.line ? { line: source.line } : {}) }) }
+const { vAnswer, answerClick, copiedId, copyMessage } = useAnswerRendering({
+  state, messages, effectiveAppearance, busy, jump, send,
+  toggleDraft: conversationId => emit('draft', { conversationId }),
+})
 
 // ---- Scrolling and the question navigator ---------------------------------
 const {
@@ -629,105 +471,19 @@ function resize(event: PointerEvent) {
 }
 function endResize() { if (!resizeStart) return; resizeStart = undefined; try { localStorage.setItem(COMPOSER_KEY, String(composerHeight.value)) } catch {} }
 function resetResize() { composerHeight.value = 76; try { localStorage.removeItem(COMPOSER_KEY) } catch {} }
-const pickerOpen = ref(false)
-// 模型与强度抽屉第一次拉开后保持挂载，收起时才有回弹动画。
-const drawerMounted = ref(false)
-const pickerHost = ref<HTMLElement>()
-const composerField = ref<HTMLElement>()
-const pickerLoading = ref(false)
-const pickerError = ref('')
-let pickerRequest: AbortController | undefined
-const pickerModels = computed<{ id: string; name: string; efforts?: string[]; defaultEffort?: string; tiers?: { id: string; name?: string; description?: string }[] }[]>(() => {
-  const list: any[] = isNative(settings.value.provider) ? inventoryOf(settings.value.provider) : getProvider(settings.value.provider)?.models || []
-  const current = settings.value.model || ''
-  const extra = isNative(settings.value.provider) && !list.some(item => !item.id) ? [{ id: '', name: '模型默认' }] : []
-  const custom = current && !list.some(item => item.id === current) ? [{ id: current, name: current }] : []
-  return [...extra, ...custom, ...list]
+const {
+  pickerOpen, drawerMounted, pickerHost, pickerPanel, pickerModels, pickerLoading, pickerError,
+  modelLabel, retryLabel, fastChoice, tierChoice, bolts, chooseModel, chooseEffort, chooseFast, chooseTier,
+  refreshPickerModels, drawerEscape, closePicker, disposePicker,
+} = useModelPicker({
+  props, settings, busy, composerField,
+  onChoice() { if (props.side) emit('choice'); else sidePane.value?.applySettings(settings.value) },
 })
-const modelLabel = computed(() => pickerModels.value.find(item => item.id === (settings.value.model || ''))?.name || settings.value.model || '默认模型')
-// 回答下面的「重试」后面写上点下去会用的模型（和模型按钮上的名字一样）；用的是默认、说不出名字时只写「重试」。
-const retryLabel = computed(() => {
-  const id = settings.value.model || '', name = pickerModels.value.find(item => item.id === id)?.name
-  const shown = id ? name || id : name === '模型默认' ? '' : name
-  return shown ? `重试（${shown}）` : '重试'
-})
-// 主对话和附属对话各拿一份设置：一边换了模型，另一边的模型按钮和「重试（模型名）」也跟着换（发请求时两边都读存着的那份）。
-function commitChoice(model: string, effort: string, fast?: boolean, tier?: string) {
-  saveModelChoice(model, effort, fast, tier); settings.value = loadAiSettings()
-  if (props.side) emit('choice'); else sidePane.value?.applySettings(settings.value)
-}
-const fastChoice = computed(() => supportsFast(settings.value.provider) ? Boolean(settings.value.fast) : undefined)
-function chooseFast(value: boolean) { commitChoice(settings.value.model || '', settings.value.effort || '', value, value ? 'priority' : '') }
-// Codex 的速度档（标准 / 快速 / 超快，按当前模型有的来）：选了哪一档就记哪一档，发请求时再按模型核对。
-function chooseTier(id: string) { commitChoice(settings.value.model || '', settings.value.effort || '', id !== '', id) }
-const tierChoice = computed(() => {
-  const tiers = pickerModels.value.find(item => item.id === (settings.value.model || ''))?.tiers || []
-  const want = (settings.value as any).tier || (settings.value.fast ? 'priority' : '')
-  return tiers.some(item => item.id === want) ? want : ''
-})
-const speedyTier = computed(() => settings.value.provider === 'codex' && pickerModels.value.find(item => item.id === (settings.value.model || ''))?.tiers?.length ? tierChoice.value !== '' : Boolean(fastChoice.value))
-/** 模型按钮上画几道闪电：快速一道，超快两道，标准和省额度不画。 */
-const bolts = computed(() => !speedyTier.value ? 0 : tierChoice.value === 'flex' ? 0 : tierChoice.value === 'ultrafast' ? 2 : 1)
-// Codex：面板一出现就把小助手拉起来，第一次提问不用等冷启动。
-onMounted(() => { if (!props.side && settings.value.provider === 'codex') void warmNative() })
-function chooseModel(id: string) {
-  const model = pickerModels.value.find(item => item.id === id)
-  let effort = settings.value.effort || ''
-  if (effort && model?.efforts && !model.efforts.includes(effort)) effort = model.defaultEffort || ''
-  commitChoice(id, effort)
-}
-function chooseEffort(value: string) { commitChoice(settings.value.model || '', value) }
-function pickerOutside(event: PointerEvent) { if (event.target instanceof Node && !composerField.value?.contains(event.target)) pickerOpen.value = false }
-async function refreshPickerModels() {
-  if (pickerLoading.value || !isNative(settings.value.provider)) return
-  pickerError.value = ''
-  if (!(globalThis as any).__TAURI_INTERNALS__) { pickerError.value = '完整模型列表需在 Windows 桌面版中读取。'; return }
-  const request = new AbortController()
-  pickerRequest = request; pickerLoading.value = true
-  try {
-    let list: any[]
-    if (settings.value.provider === 'antigravity') {
-      const info: any = await getNativeStatus(request.signal, 'antigravity')
-      if (!info.installed || !info.loggedIn) throw new Error(info.installed ? 'Antigravity 尚未登录。' : '未找到 Antigravity CLI。')
-      list = await loadInventory('antigravity', request.signal)
-      if (request.signal.aborted || pickerRequest !== request) return
-    } else {
-    const info: any = await getNativeStatus(request.signal)
-    if (!info.compatible || !info.loggedIn) throw new Error(info.diagnostic || (info.loggedIn === false ? 'Codex 尚未登录。请先在 Codex 中登录。' : '未找到可用 Codex。'))
-    list = await getNativeModels(request.signal)
-    if (request.signal.aborted || pickerRequest !== request) return
-    registerNativeModelInventory(list)
-    }
-    if (!list.length) pickerError.value = '未读取到可用模型，可重新读取或打开 AI 设置。'
-  } catch (cause: any) {
-    if (!request.signal.aborted && pickerRequest === request) pickerError.value = cause?.message || String(cause)
-  } finally { if (pickerRequest === request) { pickerRequest = undefined; pickerLoading.value = false } }
-}
-const pickerPanel = ref<{ hintWheel: () => void }>()
-watch(pickerOpen, open => {
-  if (open) {
-    drawerMounted.value = true
-    // 抽屉拉开、模型排好之后再问要不要提醒滚轮（头一回打开时组件还在加载，多等一会儿）。
-    window.setTimeout(() => { if (pickerOpen.value) pickerPanel.value?.hintWheel() }, 700)
-    window.addEventListener('keydown', strayEscape, true)
-    document.addEventListener('pointerdown', pickerOutside, true)
-    if (isNative(settings.value.provider) && !inventoryOf(settings.value.provider).length) void refreshPickerModels()
-  } else {
-    document.removeEventListener('pointerdown', pickerOutside, true)
-    window.removeEventListener('keydown', strayEscape, true)
-    pickerRequest?.abort(); pickerRequest = undefined; pickerLoading.value = false
-  }
-})
-watch(busy, value => { if (value) pickerOpen.value = false })
 // 答完的那一下：输入栏外沿荡开一圈，停止键换回发送键，灰掉的控件亮回来。只放一次。
 const settled = ref(false)
 let settleTimer = 0
 watch(busy, (value, before) => { clearTimeout(settleTimer); settled.value = Boolean(before && !value); if (settled.value) settleTimer = window.setTimeout(() => { settled.value = false }, 950) })
 onBeforeUnmount(() => clearTimeout(settleTimer))
-function drawerEscape(event: KeyboardEvent) { if (!pickerOpen.value || event.defaultPrevented) return; event.preventDefault(); event.stopPropagation(); closePicker() }
-// 抽屉里的按钮在读取模型时会暂时禁用，焦点随之落回页面：这时 Esc 仍然收起抽屉。
-function strayEscape(event: KeyboardEvent) { if (event.key === 'Escape' && (document.activeElement === document.body || !document.activeElement)) drawerEscape(event) }
-function closePicker() { pickerOpen.value = false; void nextTick(() => pickerHost.value?.querySelector<HTMLElement>('.model-picker')?.focus()) }
 function historyEscape(event: KeyboardEvent) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (historyQuery.value) { historyQuery.value = ''; return } historyOpen.value = false; pane.value?.querySelector<HTMLElement>('.history-host button')?.focus() } }
 function historyOutside(event: PointerEvent) { if (!(event.target as Element)?.closest?.('.history-host')) historyOpen.value = false }
 watch(historyOpen, open => { deleteArmed.value = ''; if (open) { document.addEventListener('pointerdown', historyOutside, true); window.addEventListener('keydown', historyEscape, true) } else { document.removeEventListener('pointerdown', historyOutside, true); window.removeEventListener('keydown', historyEscape, true) } })
@@ -811,63 +567,11 @@ function keydown(event: KeyboardEvent) {
     void nextTick(() => { field.selectionStart = field.selectionEnd = start + 1 })
   }
 }
-// ---- 输入框附图：Ctrl+V 粘贴、拖进输入框，或点「添加图片」；随问题一起发出，发出后清空 ----
-// 这些图片按文档记在外面（workspace）：按住 Shift 截图时，上一张截图也是存到这里。
-const imageKey = computed(() => props.document.id + (props.side ? '#side' : ''))
-const attachments = computed<PendingImage[]>({ get: () => pendingImages(imageKey.value), set: value => setPendingImages(imageKey.value, value) })
-// 刚截的图还没确认，只是临时的：再截一张、粘贴或添加图片都会把它换掉。点一下就留住（加上红框），之后再截图是新增一张。
-// 换一张截图时，新图要等编码好才有：这期间先留着上一张，不让输入栏空一下再回来。
-const heldShot = ref('')
-watch(() => selected.value.image, image => { if (image) heldShot.value = image }, { immediate: true })
-watch(() => [Boolean(props.context?.selection?.image), Boolean(props.context?.selection?.imagePending)], ([image, pending]) => { if (!image && !pending) heldShot.value = '' })
-const freshShot = computed(() => { const image = (selected.value.image || (selected.value.imagePending ? heldShot.value : '')) as string; return image && !attachments.value.some(item => item.image === image) ? image : '' })
-// 显示次序就是发出去的次序：留住的、粘贴的在前，刚截的在最后。
-// 刚截的那张留住后沿用同一个 key（shotKey），缩略图原地变红框，不重新进场。
-const shots = computed<Shot[]>(() => [...attachments.value.map(item => ({ key: item.id, image: item.image, kept: true, item })), ...(freshShot.value ? [{ key: shotKey(freshShot.value), image: freshShot.value, kept: false }] : [])])
-function keepShot(image = freshShot.value) {
-  if (!image) return
-  const kept = keepImage(imageKey.value, image, shotKey(image))
-  if (!kept) { attachNote(`一次最多附 ${MAX_ATTACHMENTS} 张图片。`); return }
-  emit('clearSelection')
-  return kept
-}
-// 单击留住要等一下：双击是放大看，不该顺手把它留住。
-let keepTimer = 0
-function tapShot(shot: Shot) { if (shot.kept) return; clearTimeout(keepTimer); keepTimer = window.setTimeout(() => { if (freshShot.value === shot.image) keepShot() }, 220) }
-onBeforeUnmount(() => clearTimeout(keepTimer))
-function dropShot(shot: Shot) { if (shot.kept) attachments.value = attachments.value.filter(item => item.id !== shot.key); else emit('clearSelection') }
-// ---- 看大图：双击输入框里的缩略图或问题里的图片。输入框里还没发的可以标注，问题里已发出的只能看 ----
-const viewing = shallowRef<Viewing>()
-function viewShot(shot: Shot) {
-  clearTimeout(keepTimer)
-  viewing.value = { src: shot.image, entry: shot.item, fresh: !shot.kept, origin: () => [...composerField.value?.querySelectorAll<HTMLElement>('.shot') || []].find(element => element.dataset.key === shot.key)?.querySelector('img') }
-}
-function viewSent(image: string, event: MouseEvent) {
-  const element = event.currentTarget as HTMLElement
-  viewing.value = { src: image, origin: () => element }
-}
-// 画了一笔或撤回：刚截的那张先自动留住（之后粘贴就不会把它换掉），记下原图和笔画，再在后台压成成品图给缩略图和发送用。
-async function drawOn(strokes: Stroke[]) {
-  const view = viewing.value!
-  const entry = view.entry || keepShot(view.src)
-  if (!entry) return
-  if (!view.entry) viewing.value = { ...view, entry }
-  entry.base ||= entry.image
-  entry.strokes = markRaw(strokes)
-  const image = strokes.length ? await (await import('./ImageViewer.vue')).flattenStrokes(entry.base, strokes) : entry.base
-  // 编码期间又画了一笔：这张作废，等下一次。
-  if (entry.strokes === strokes) entry.image = image
-}
+const {
+  attachments, snapshotImages, shots, tapShot, dropShot, viewing, viewShot, viewSent, drawOn,
+  pasteImages, dragImages, dropImages, pickImages,
+} = useComposerImages({ props, selected, composerField, emit, attachNote })
 const attachInput = ref<HTMLInputElement>()
-async function imageToDataUrl(file: Blob) {
-  const bitmap = await createImageBitmap(file)
-  const canvas = document.createElement('canvas')
-  canvas.width = bitmap.width; canvas.height = bitmap.height
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0); bitmap.close()
-  // 与框选截图同一套处理：长边压到 1600 像素以内，后台编码成 PNG。
-  try { return await cropImageAsync(canvas, { x: 0, y: 0, width: canvas.width, height: canvas.height }, canvas.width, canvas.height) }
-  finally { canvas.width = canvas.height = 0 }
-}
 // 这类提醒几秒后自己收起，读者接着打字时也收起；收起前若已换成别的错误就不动它。
 let noteTimer = 0, note: { target: ChatState; text: string } | null = null
 function attachNote(text: string) {
@@ -882,36 +586,6 @@ function clearNote() {
   note = null
 }
 onBeforeUnmount(() => clearTimeout(noteTimer))
-async function addImages(files: File[]) {
-  for (const file of files) {
-    if (attachments.value.length >= MAX_ATTACHMENTS) { attachNote(`一次最多附 ${MAX_ATTACHMENTS} 张图片。`); return }
-    try {
-      attachments.value = [...attachments.value, { id: crypto.randomUUID(), image: await imageToDataUrl(file) }]
-      // 刚截、还没留住的那张是临时的：贴进或添加了图片就把它换掉。
-      if (freshShot.value) emit('clearSelection')
-    }
-    catch { attachNote(`无法读取图片「${file.name || '粘贴的图片'}」。`) }
-  }
-}
-function pasteImages(event: ClipboardEvent) {
-  const files = imageFiles(event.clipboardData?.files)
-  if (files.length) { event.preventDefault(); void addImages(files) }
-}
-function dragImages(event: DragEvent) {
-  if (![...(event.dataTransfer?.types || [])].includes('Files')) return
-  event.preventDefault(); event.stopPropagation()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
-}
-function dropImages(event: DragEvent) {
-  const files = imageFiles(event.dataTransfer?.files)
-  if (!files.length) return
-  event.preventDefault(); event.stopPropagation(); void addImages(files)
-}
-function pickImages(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = imageFiles(input.files); input.value = ''
-  void addImages(files)
-}
 // ---- 斜杠命令：/btw 顺便问、/compress 压缩对话、/usage 用量 ------------------------------
 const commandIndex = ref(0)
 // 只有还在输入命令名（以 / 开头、还没有空格）时才弹出命令列表。
@@ -1111,12 +785,12 @@ function send(question?: string) {
   // 发出去的选区就算交给了 AI：输入框上方的选区随之清空，改在问题气泡下面显示。
   const usesSelection = includeSelection.value && Boolean(selection?.image || selection?.text)
   const consumeCapture = props.consumeCapture
-  const sentImages = [...attachments.value], sentKey = imageKey.value
+  const { sentImages, removeSentImages } = snapshotImages()
   setFollow(true)
   return sendChat({ ...props.document }, { ...props.context }, () => { if (id === props.document.id) emit('settings') }, () => {
     // The request can be accepted after this pane closes or switches files.
     if (usesSelection) consumeCapture?.({ documentId: id, selection })
-    if (sentImages.length) setPendingImages(sentKey, pendingImages(sentKey).filter(item => !sentImages.includes(item)))
+    removeSentImages()
     if (typed) sentHistory.add(typed)
   }, question, { conversationId: state.value.id, attachments: sentImages })
 }
@@ -1138,7 +812,7 @@ onMounted(() => {
   })
 })
 bindRailLifecycle()
-onBeforeUnmount(() => { pickerRequest?.abort(); document.removeEventListener('pointerdown', pickerOutside, true); window.removeEventListener('keydown', strayEscape, true); document.removeEventListener('pointerdown', historyOutside, true) })
+onBeforeUnmount(() => { disposePicker(); document.removeEventListener('pointerdown', historyOutside, true) })
 defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversation: startConversation, closeSide, summarize, revise, learn })
 </script>
 
@@ -1255,7 +929,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
                   <span v-for="item in message.excerpts || []" :key="item.id" class="sent-quote sent-excerpt" :data-tip="`${excerptLabel(item.from)}：${item.text.slice(0, 300)}`"><AppIcon :name="item.from === 'self' ? 'pin' : 'branch'" :size="10" />{{ item.text.slice(0, 40) }}{{ item.text.length > 40 ? '…' : '' }}</span>
                   <img v-for="(image, index) in (message.images || []).slice(0, 5)" :key="index" :src="image" alt="随问题发送的图片" data-tip="双击放大" @dblclick="viewSent(image, $event)" />
                   <span v-if="message.ask?.text" class="sent-quote" :title="message.ask.text">“{{ message.ask.text.slice(0, 60) }}{{ message.ask.text.length > 60 ? '…' : '' }}”</span>
-                  <span v-if="message.ask?.includeDocument" class="sent-doc"><AppIcon name="book" :size="11" />{{ document.kind === 'pdf' ? `文档 · 第 ${message.ask.page || 1} 页` : '文档' }}</span>
+                  <span v-if="message.ask?.includeDocument" class="sent-doc"><AppIcon name="book" :size="11" />{{ documentLabel(document.kind, message.ask) }}</span>
                 </div>
               </div>
             </template>
@@ -1272,7 +946,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
             <div v-if="live(message) && !expanded.has(message.id) && message.reasoning?.trim()" class="thinking-direction" aria-live="off"><p>{{ message.reasoning.trim().slice(-1200) }}</p></div>
             <div v-if="message.reasoning && expanded.has(message.id)" class="reasoning-body">{{ message.reasoning }}</div>
             <!-- 参考原文收在 Thinking 里：点开思考过程时一起列出，平时不占地方。 -->
-            <div v-if="message.sources.length && expanded.has(message.id)" class="source-list"><p class="source-heading">参考原文 · {{ message.sources.length }} 段</p><button v-for="source in message.sources" :key="source.sourceId" @click="jump(source)"><span>{{ source.line ? `第 ${source.line} 行` : `第 ${source.page} 页` }}</span><small>{{ source.text }}</small></button></div>
+            <div v-if="message.sources.length && expanded.has(message.id)" class="source-list"><p class="source-heading">参考原文 · {{ message.sources.length }} 段</p><button v-for="source in message.sources" :key="source.sourceId" @click="jump(source)"><span>{{ sourceLabel(source) }}</span><small>{{ source.text }}</small></button></div>
             <div v-if="message.content" v-answer="message" class="answer-body" />
             <!-- 大纲出来、等读者点头时：就在这条回答下面列出来，带上开始键。大纲栏收着也看得到、点得到。 -->
             <div v-if="state.learning?.phase === 'plan' && state.learning.plan && isLastAnswer(message) && message.finishedAt && !message.failed" class="plan-inline">

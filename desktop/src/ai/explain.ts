@@ -195,9 +195,11 @@ function writeNotes(doc: string, change: (list: Saved[]) => Saved[]) {
   if (list.length) store[doc] = list.slice(-200); else delete store[doc]
   void ready.then(persist)
 }
-export function keepNote(doc: string, line: number, item: Explain, size?: { width?: number; height?: number }) { writeNotes(doc, list => { const old = list.find(note => note.id === item.id); return [...list.filter(note => note.id !== item.id), { id: item.id, line, term: item.term, text: item.text, question: item.question, size: size ?? old?.size }] }) }
-export function dropNote(doc: string, id: string) { writeNotes(doc, list => list.filter(note => note.id !== id)) }
+function keepNote(doc: string, line: number, item: Explain, size?: { width?: number; height?: number }) { writeNotes(doc, list => { const old = list.find(note => note.id === item.id); return [...list.filter(note => note.id !== item.id), { id: item.id, line, term: item.term, text: item.text, question: item.question, size: size ?? old?.size }] }) }
+function dropNote(doc: string, id: string) { writeNotes(doc, list => list.filter(note => note.id !== id)) }
 
+const noteActions = { ask: askExplain, rerun: rerunExplain, keep: keepNote, drop: dropNote }
+export type NoteActions = typeof noteActions
 const mounted = new WeakMap<HTMLElement, Set<App>>()
 /** 正显示着的 Markdown 释义：右键菜单要能找到它、关掉它。 */
 export const shownNotes = new Map<string, { item: Explain; doc: string; remove: () => void }>()
@@ -215,7 +217,7 @@ function insertNote(block: HTMLElement, item: Explain, kept: boolean) {
   mounted.set(paper, apps)
   const doc = paper.dataset.explainDoc || ''
   const close = () => { stopExplain(item); shownNotes.delete(item.id); app.unmount(); apps.delete(app); host.remove() }
-  const app = createApp(ExplainNote, { item, kept, doc, line: Number(block.dataset.sourceLine) || 1, size: kept ? (store[doc] || []).find(note => note.id === item.id)?.size : undefined, onClose: close })
+  const app = createApp(ExplainNote, { item, kept, doc, line: Number(block.dataset.sourceLine) || 1, size: kept ? (store[doc] || []).find(note => note.id === item.id)?.size : undefined, actions: noteActions, onClose: close })
   shownNotes.set(item.id, { item, doc, remove: () => { dropNote(doc, item.id); close() } })
   apps.add(app)
   app.mount(host)

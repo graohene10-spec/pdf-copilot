@@ -10,6 +10,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import type { FunctionalComponent } from 'vue'
 import type { BookmarkArt } from '../library/bookmark-art'
+import { isBookmarkBlankTarget } from '../reader/hit-test'
 
 /** hollow：「跳转前」书签，空心、没有画。 */
 type Mark = { id: string; name: string; ratio: number; hint: string; art: BookmarkArt; flip?: boolean; x?: number; hollow?: boolean }
@@ -222,7 +223,7 @@ function paneDown(event: PointerEvent) {
   if (target.closest('.bookmark')) return
   // 书签旁边的空白：阅读区右缘一条，让开滚动条；底下是书页或别的控件时不算。
   const blank = props.marks.length > 0 && event.clientX >= box.right - 140 && event.clientX <= box.right - 12 && event.clientY >= box.top + 56
-    && !target.closest('.page-slot, .markdown-paper, button, input, textarea, a, .explain-card, .page-peek, .reading-pill, .document-outline')
+    && isBookmarkBlankTarget(target)
   if (!blank) { if (picked.size) picked.clear(); return }
   event.preventDefault(); event.stopPropagation(); swallow = true
   window.getSelection()?.removeAllRanges()

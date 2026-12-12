@@ -138,18 +138,22 @@ export class ContinuousPdfViewer extends PageWindow {
     this.updateWindow(number);
   }
 
-  presentRow() { return Math.max(1, Math.floor((this.container.parentElement || this.container).clientHeight)); }
+  presentBounds() {
+    let available = this.presentAvailable;
+    if (!(available > 0)) { const style = getComputedStyle(this.container); available = this.container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); }
+    const row = Math.max(1, Math.floor((this.container.parentElement || this.container).clientHeight));
+    return { available, row };
+  }
 
   /**
    * 这一页画多大：放映时每页各自整页放进一屏（宽、高都不超出），比一屏小的页放大、大的缩小，
    * 不管进放映时停在哪一页（封面比正文小、横竖混排的书，每页都正好一屏）。不放映时所有页同一个缩放。
    */
-  pageScale(number) {
+  pageScale(number, bounds) {
     if (!this.present) return this.displayScale;
     const size = this.sizes.get(number) || this.defaultSize;
-    let available = this.presentAvailable;
-    if (!(available > 0)) { const style = getComputedStyle(this.container); available = this.container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); }
-    return available > 0 ? clamp(Math.min(available / size.width, this.presentRow() / size.height), .001, 4) : this.displayScale || 1;
+    const { available, row } = bounds ?? this.presentBounds();
+    return available > 0 ? clamp(Math.min(available / size.width, row / size.height), .001, 4) : this.displayScale || 1;
   }
 
   // 双页时跳到右页：滚到这一行，当前页记为左页，但仍返回目标页本身（引用高亮、书签要定位到它）。
@@ -280,7 +284,9 @@ export class ContinuousPdfViewer extends PageWindow {
     // up an intermediate panel width and bypass the reader's resize hold.
     if (this.scale === null && this.defaultSize) this.scale = this.getFitScale();
     super.layout();
-    this.layoutSpread();
+    // 页面框和文字层共用这一轮的放映尺寸，避免每写一页样式就读容器尺寸触发重排。
+    const bounds = this.present ? this.presentBounds() : null;
+    this.layoutSpread(bounds);
     // 文字层要的缩放变量写在外层一次，所有页面继承；只有页面单位特殊（userUnit ≠ 1，很少见）的那几页单独写。
     // 以前每次缩放给几百个页面框各写 5 个变量，一格滚轮缩放就要二三十毫秒。
     const host = this.stack || this.container;
@@ -289,7 +295,7 @@ export class ContinuousPdfViewer extends PageWindow {
       const userUnit = this.views.get(index + 1)?.page?.userUnit || 1;
       // 放映时每页的缩放各不相同：文字层要的缩放变量每页单独写；退出放映时摘掉，回到只写在外层。
       if (this.present) {
-        const scale = this.pageScale(index + 1);
+        const scale = this.pageScale(index + 1, bounds);
         slot.style.setProperty('--scale-factor', String(scale)); slot.style.setProperty('--total-scale-factor', String(scale * userUnit)); slot.style.setProperty('--user-unit', String(userUnit));
         slot.dataset.presentScale = '';
         continue;
@@ -301,14 +307,14 @@ export class ContinuousPdfViewer extends PageWindow {
   }
 
   /** 双页排版：页面栈变成两列网格，同一行的两页共用一个纵向位置（offsets 按行算），其余滚动逻辑不变。 */
-  layoutSpread() {
+  layoutSpread(bounds) {
     const count = this.slots.length;
     this.rowFirst = new Array(count + 1);
     if (this.present) {
       // 放映：位置表按行算，翻到第几页就是滚到第几行。每页按自己的缩放定大小，在行里居中。
-      const row = this.presentRow(), device = globalThis.devicePixelRatio || 1;
+      const { row } = bounds, device = globalThis.devicePixelRatio || 1;
       for (const [index, slot] of this.slots.entries()) {
-        const size = this.sizes.get(index + 1) || this.defaultSize, scale = this.pageScale(index + 1);
+        const size = this.sizes.get(index + 1) || this.defaultSize, scale = this.pageScale(index + 1, bounds);
         const height = snapToDevice(size.height * scale, device);
         slot.style.width = `${snapToDevice(size.width * scale, device)}px`; slot.style.height = `${height}px`;
         this.heights[index] = height;
@@ -397,7 +403,8 @@ export class ContinuousPdfViewer extends PageWindow {
     const pdf = this.pdf;
     const valid = () => !this.suspended && activity === this.activity && !view.disposed && view.renderVersion === version && epoch === this.epoch && pdf === this.pdf;
     if (!valid()) return;
-    const settle = (this.zoomSettleUntil || 0) - performance.now();
+    // 放映按窗口自动适配，不等连续滚轮缩放的停手时间，避免主页面占着绘制队列。
+    const settle = this.present ? 0 : (this.zoomSettleUntil || 0) - performance.now();
     if (settle > 0) { await new Promise(resolve => setTimeout(resolve, settle)); if (!valid()) return; }
     let buffer;
     try {

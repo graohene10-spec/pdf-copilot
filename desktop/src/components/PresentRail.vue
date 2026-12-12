@@ -15,15 +15,16 @@ let railCount = 0
 import { nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { OPS } from 'pdfjs-dist'
 import { imageUnits, classifyImages } from '../reader/dark-pages.mjs'
+import type { RailSource } from '../reader/rail-source'
 
-const props = defineProps<{ viewer: any; page: number }>()
+const props = defineProps<{ source: RailSource; page: number }>()
 const emit = defineEmits<{ go: [page: number] }>()
 // 画好的最多留这么多张（编成小 JPEG，一张几十 KB），多了丢掉离得最远的。
 const KEEP = 240
 // 缩略图最高这么高（CSS 像素）：A4、Letter 这样的竖页不受影响，更高瘦的页按比例收窄，不在栏里拉出一长条。
 const TALL = 280
 const id = `present-rail-${++railCount}`
-const pdf = props.viewer.pdf
+const pdf = props.source.pdf
 const count: number = pdf?.numPages || 0
 const shelf = shelves.get(pdf) ?? new Map<number, Thumb>()
 shelves.set(pdf, shelf)
@@ -36,7 +37,7 @@ const photos = reactive(new Map<number, Photo[]>())
 function ratio(number: number) {
   const known = ratios.get(number)
   if (known) return known
-  const size = props.viewer.sizes?.get(number) || props.viewer.defaultSize
+  const size = props.source.sizeAt(number)
   return size ? size.width / size.height : .75
 }
 // 栏里看得见的和上下各一屏的页；画不出来的页不再试。
@@ -67,8 +68,7 @@ function pump(timeout = 500) {
   idle = requestIdleCallback(() => {
     idle = 0
     if (gone || asleep || drawing) return
-    const viewer = props.viewer
-    if (viewer.paintRunning || viewer.paintJobs?.length) { retry = window.setTimeout(pump, 32); return }
+    if (props.source.isBusy()) { retry = window.setTimeout(pump, 32); return }
     const panel = root.value, middle = panel ? panel.scrollTop + panel.clientHeight / 2 : 0
     let next = 0, distance = Infinity
     for (const number of near) {
@@ -120,7 +120,7 @@ async function draw(number: number) {
     task = undefined; drawing = 0
     root.value?.removeAttribute('data-drawing')
     // 阅读器窗口里的页它自己还要用，不清。
-    if (page && !props.viewer.views?.has(number)) page.cleanup()
+    if (page && !props.source.hasView(number)) page.cleanup()
     pump()
   }
 }

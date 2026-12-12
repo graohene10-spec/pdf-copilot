@@ -1,8 +1,8 @@
-# 开智 0.10.179
+# 开智 0.10.180
 
 开智是一款 Windows PDF / Markdown 阅读与管理工具，支持并排阅读、同书多开、本机手写标记和 AI 文档问答。界面采用可调节的液态玻璃材质，文档库、阅读进度、设置和对话记录保存在本机。
 
-[下载 0.10.179](https://github.com/graohene10-spec/pdf-copilot/releases/tag/desktop-v0.10.179) · [本版更新](RELEASE_NOTES_0.10.179.md) · [0.7.0 更新](RELEASE_NOTES_0.7.0.md) · [升级指南](docs/UPDATING.md) · [隐私与数据](docs/PRIVACY.md) · [构建与发布](docs/RELEASING.md)
+[下载 0.10.180](https://github.com/graohene10-spec/pdf-copilot/releases/tag/desktop-v0.10.180) · [本版更新](RELEASE_NOTES_0.10.180.md) · [0.7.0 更新](RELEASE_NOTES_0.7.0.md) · [升级指南](docs/UPDATING.md) · [隐私与数据](docs/PRIVACY.md) · [构建与发布](docs/RELEASING.md)
 
 ## 0.7.1 更新
 
@@ -17,9 +17,9 @@
 
 | GitHub 附件 | 用途 |
 | --- | --- |
-| [kaizhi_0.10.179_x64-setup.exe](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.179/kaizhi_0.10.179_x64-setup.exe) | Windows x64 安装版 |
-| [kaizhi_0.10.179_x64-portable.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.179/kaizhi_0.10.179_x64-portable.zip) | 免安装版；解压后运行 `OpenIntelligence-portable/OpenIntelligence.exe` |
-| [kaizhi_0.10.179_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.179/kaizhi_0.10.179_source.zip) | 完整源码，供开发者构建 |
+| [kaizhi_0.10.180_x64-setup.exe](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.180/kaizhi_0.10.180_x64-setup.exe) | Windows x64 安装版 |
+| [kaizhi_0.10.180_x64-portable.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.180/kaizhi_0.10.180_x64-portable.zip) | 免安装版；解压后运行 `OpenIntelligence-portable/OpenIntelligence.exe` |
+| [kaizhi_0.10.180_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.180/kaizhi_0.10.180_source.zip) | 完整源码，供开发者构建 |
 | manifest.json / SHA256SUMS.txt | 文件清单、源码提交和附件校验值 |
 
 1. 安装程序，或将免安装 ZIP 全部解压，保留 `OpenIntelligence.exe` 旁的 `native-host/` 文件夹。
@@ -147,7 +147,9 @@ PDF 和 Markdown 的工具栏均提供框选与标记。Markdown 框选会同时
 
 桌面端使用 Tauri 2、Vue 3 / TypeScript、Rust 和 SQLite；浏览器扩展保留在仓库根目录的 `extension/`，两者分别使用版本号和发布标签。
 
-Windows 开发环境需要 Node.js 22（与 CI 一致）、Rust MSVC（项目最低 1.90）、Microsoft C++ Build Tools / Windows SDK 和 WebView2。本机 Codex 助手使用 Windows 的 .NET Framework 4.x 编译器。
+Windows 开发环境建议使用 Node.js 22.x 的最新补丁版，与 CI 的主版本一致。`pdfjs-dist` 要求 Node.js 至少为 22.13.0，`npm test` 还需要 Node.js 默认支持直接导入 `.ts` 文件。
+
+构建桌面版还需要 Rust MSVC（项目最低 1.90）、Microsoft C++ Build Tools / Windows SDK 和 WebView2。本机 Codex 助手使用 Windows 的 .NET Framework 4.x 编译器。
 
 从仓库根目录开始：
 
@@ -169,7 +171,7 @@ npm test
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 npm run desktop:build
 npm run package:desktop
-node scripts/release-assets.mjs --tag desktop-v0.10.179
+node scripts/release-assets.mjs --tag desktop-v0.10.180
 ```
 
 本机测试使用 release 配置可复用正式构建缓存；CI 当前使用默认测试配置。工具不在 PATH 时可使用 `scripts/build-windows.ps1`。本机构建产物在 `release/` 中使用中文名称；`release/github/` 中整理为上方表格的英文附件名。程序运行时可加 `package:desktop -- --staging` 先输出至 `artifacts/package-staging/`。
@@ -182,7 +184,7 @@ node scripts/release-assets.mjs --tag desktop-v0.10.179
 
 PDF 缩放或侧栏适配时，旧画面保留，新位图在后台准备后整体提交；邻页预绘有像素预算，后台阅读器减少绘制。关闭标签或淘汰缓存会释放阅读器资源，已保存的阅读进度、对话和笔迹仍在本机。
 
-`npm test` 包含设置、队列、搜索、缓存、笔迹与更新选择等检查。`scripts/` 中另有分屏、同书多开、对话、PDF 标记、搜索、设置和玻璃界面的隔离浏览器检查，以及正式程序的原生检查。检查报告和截图写入被 Git 忽略的 `artifacts/`。
+`npm test` 包含设置、队列、搜索、缓存、笔迹与更新选择等检查。用 `npm run ui-check -- --list` 查看[界面检查清单和运行方式](scripts/ui-check/README.md)，区分默认检查、需点名的截图和量测，以及需手动运行的原生检查。浏览器检查的报告和截图默认写入被 Git 忽略的 `artifacts/ui-check/`。
 
 各版本的构建记录见 [GitHub Actions](https://github.com/graohene10-spec/pdf-copilot/actions/workflows/desktop-release.yml)。
 

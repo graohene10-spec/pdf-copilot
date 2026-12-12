@@ -1,6 +1,6 @@
 # 界面检查
 
-`desktop/scripts` 下的界面检查都在浏览器预览里跑：
+`npm run ui-check` 统一运行浏览器预览里的界面检查。
 - 每个脚本自己起一个 Vite 开发服务器，用仓库里的浏览器 mock 代替原生接口；
 - 用 Playwright 开一次性的浏览器，去点界面、做断言；
 - 模型请求只发给本机的假模型，不用真账号、真 key。
@@ -10,10 +10,18 @@
 在 `desktop` 目录下：
 
 ```
-npm run ui-check                      # 全跑（在浏览器预览里测不了的那几个除外）
-npm run ui-check -- --quick           # 跳过耗时长的那一组
+npm run ui-check                      # 跑默认检查，含慢项
+npm run ui-check -- --quick           # 跳过默认检查中的慢项
 npm run ui-check -- pdf-toc md-links  # 只跑点名的
-node scripts/ui-check.mjs --list      # 看清单：每个查什么、哪些算慢的、哪些入口不跑
+npm run ui-check -- --list            # 列出默认、点名和手动检查
+```
+
+点名后只跑指定项，即使加了 `--quick` 也会跑点名的慢项。手动检查不能通过入口点名运行。
+
+跑完默认检查后，用下面的命令补跑截图和量测。`--resume` 会保留同一输出目录下的汇总，跳过已有结果的项目。
+
+```
+npm run ui-check -- library-states shots opt-md-reopen-shift ui-176-shoot --resume
 ```
 
 可选参数：
@@ -34,7 +42,13 @@ node scripts/ui-check.mjs --list      # 看清单：每个查什么、哪些算�
 
 ## 写新检查的约定
 
-共用模块是 `ui-check/lib.mjs`：
+### 参数、预览和阅读操作
+
+- 只收 `key=value` 参数的脚本可用 `ui-check/args.mjs` 的 `readCheckArgs()`，单独的键取值为 `'1'`。
+- `ui-check/edge-preview.mjs` 的 `startEdgePreview(root, port, cacheDir)` 同时启动 Vite 和无头 Edge，返回 `{ server, origin, browser }`。
+- `ui-check/reader-actions.mjs` 的 `readerActions(() => page)` 提供助手定位、返回文档库和新建对话等操作。换页后会取当前的 `page`。
+
+### 通用函数（`ui-check/lib.mjs`）
 
 - **端口、输出目录**：入口用环境变量给，单独跑时用脚本自己的默认值。
   - `vitePort(默认)` 读 `UI_CHECK_PORT`；
@@ -49,12 +63,12 @@ node scripts/ui-check.mjs --list      # 看清单：每个查什么、哪些算�
   - `startModel(port)`：OpenAI 兼容的流式假模型，可以慢慢吐字；
   - `newSession(browser, …)`：一次性的页面，只放行给定的源，并记下报错；
   - `writePdf` / `tocBook` / `coverBook` / `MD_SAMPLE`：现造的测试书。
-  - 主人真实用法的那套文档库样例在 `constructivist/owner-library.mjs`；构成主义风格的样例数据、快照对照在 `constructivist/lib.mjs`。
+  - 用 `constructivist/owner-library.mjs` 的 `seedOwnerLibrary(page)` 在新页面里建好带分组、封面和书签的样例库。需要自定义分组或追加测试书时，复用 `constructivist/owner-library-data.mjs` 的样例数据和 `libraryDocuments(groups, loose)`，将生成的文档作为 `extra` 传给 `constructivist/lib.mjs` 的 `seed`。
 - **老界面常要的几步**：
   - `showLibrary(page)`：打开应用时文档库是收着的，先展开它；
   - `useLocalModel(page, base)`：把助手接到本机假模型；
   - `setAppearance(page, { style: 'glass' })`：默认风格是「铅笔草稿」，量玻璃的检查先换回玻璃；
-  - 「使用教程」会在打开约 1.4 秒后自己弹出、挡住点击。先在 `context.addInitScript` 里写 `localStorage['tour.v2'] = {"seen":{},"hidden":true}`。
+  - 「使用教程」会在打开约 1.4 秒后自己弹出、挡住点击。`newSession` 已将它隐藏。自己建上下文时，在 `context.addInitScript` 的回调里执行 `localStorage.setItem('tour.v2', JSON.stringify({ seen: {}, hidden: true }))`。
 - **结果**：二选一，入口按 `registry.mjs` 里的 `result` 去读。
   - 逐项记 `{ passed, failed, results }` 到报告 JSON；
   - 或者用 `passed()` 当检查清单：一处不过就停的写法。它每过一项都记进 `progress.jsonl`，入口就能报「过了几项、停在哪」。
