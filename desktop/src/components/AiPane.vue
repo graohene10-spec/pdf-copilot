@@ -5,13 +5,14 @@ import { activityNote, seconds, count } from '../ai/message-format'
 import { noteLabel, excerptLabel, plainText, type QuotePop, type Mark } from '../ai/message-preview'
 import { answerLabel, type Filled } from '../ai/quiz-answer'
 import { shotKey, imageFiles, type Shot, type Viewing } from '../ai/composer-images'
+import { MEMORY_MODES, EFFORT_LABELS } from '../ai/pane-options'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
 import { nativeModelInventory, registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
 import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, pendingImages, setPendingImages, keepImage, type Message, type ChatState, type PendingImage, type Stroke } from '../ai/workspace'
 import { renderMarkdown, renderDiagrams } from '../ai/render'
-import { memoryMode, type MemoryMode } from '../ai/memory'
+import { memoryMode } from '../ai/memory'
 import { summaryChat, summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
 import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
@@ -496,12 +497,6 @@ function clock(message: Message) {
   return `${at.getFullYear() === today.getFullYear() ? '' : `${at.getFullYear()}年`}${at.getMonth() + 1}月${at.getDate()}日 ${time}`
 }
 function thinkingTime(message: Message) { return seconds((message.firstTokenAt || message.finishedAt || now.value) - (message.startedAt || now.value)) }
-// 记忆的三种用法。说明里把「读」和「记」都说到，免得只知道一半。
-const MEMORY_MODES: { id: MemoryMode; label: string; note: string }[] = [
-  { id: 'book', label: '本书', note: '只用这本书里记下的' },
-  { id: 'all', label: '全局', note: '用所有书里记下的' },
-  { id: 'off', label: '不用', note: '不读记忆，这段对话也不记' },
-]
 const memoryNow = computed(() => memoryMode(state.value))
 const expanded = ref(new Set<string>())
 function toggleReasoning(id: string) { const next = new Set(expanded.value); if (next.has(id)) next.delete(id); else next.add(id); expanded.value = next }
@@ -757,7 +752,6 @@ function resize(event: PointerEvent) {
 }
 function endResize() { if (!resizeStart) return; resizeStart = undefined; try { localStorage.setItem(COMPOSER_KEY, String(composerHeight.value)) } catch {} }
 function resetResize() { composerHeight.value = 76; try { localStorage.removeItem(COMPOSER_KEY) } catch {} }
-const EFFORT_LABELS: Record<string, string> = { '': '默认', none: '不思考', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高', ultra: '极致' }
 const pickerOpen = ref(false)
 // 模型与强度抽屉第一次拉开后保持挂载，收起时才有回弹动画。
 const drawerMounted = ref(false)
