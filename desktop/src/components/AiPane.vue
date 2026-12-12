@@ -3,6 +3,7 @@ import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { activityNote, seconds, count } from '../ai/message-format'
 import { noteLabel, excerptLabel, plainText, type QuotePop, type Mark } from '../ai/message-preview'
+import { answerLabel, type Filled } from '../ai/quiz-answer'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
@@ -1174,7 +1175,6 @@ function quizzesOf(message: Message): Quiz[] {
   return list
 }
 const answerOf = (message: Message, quiz: Quiz) => messages.value.flatMap(item => item.learn || []).find(item => item.quizOf === message.id && item.index === quiz.index)
-type Filled = { quiz: Quiz; answer: QuizAnswer; correct?: boolean }
 function submitQuiz(message: Message, items: Filled[]) {
   follow = true
   void answerQuiz({ ...props.document }, { ...props.context }, askSettings, state.value.id, message.id, items)
@@ -1197,9 +1197,6 @@ function toggleAdjust() {
   if (!state.value.learning?.plan) { attachNote('还没有大纲。'); return }
   outlineHidden.value = false; adjusting.value = !adjusting.value
 }
-const SURE = ['蒙的', '不太确定', '比较确定', '确定']
-const answerLabel = (list: NonNullable<Message['learn']>) => list.length > 1 ? `答了 ${list.length} 题` : oneLabel(list[0]!)
-const oneLabel = (learn: NonNullable<Message['learn']>[number]) => [learn.skipped ? '跳过' : learn.dontKnow ? '不知道' : learn.correct === true ? '答对' : learn.correct === false ? '答错' : '已作答', learn.sure === undefined ? '' : SURE[learn.sure]].filter(Boolean).join(' · ')
 // ---- 总结模式 ----
 /** 开一段总结对话，停在设置表格上。extra 是跟在 /summary 后面写的要求，放进输入框里等读者确认。 */
 function summarize(extra = '') {
