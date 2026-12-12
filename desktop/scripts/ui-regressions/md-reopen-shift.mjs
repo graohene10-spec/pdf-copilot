@@ -1,6 +1,6 @@
-// 第 1 条的后半（只量，没改）：Markdown 框选、取消提问后底下那条「已框选……」还在时，关掉文档、刷新、再打开，
+// 只量阅读位置变化：Markdown 框选、取消提问后底下那条「已框选……」还在时，关掉文档、刷新、再打开，
 // 读到的位置和关之前差多少。不留那条时作对照。
-//   node scripts/opt-174/md-reopen-shift.mjs <outDir> [port=1641] [style=sketch]
+//   node scripts/ui-regressions/md-reopen-shift.mjs <outDir> [port=1641] [style=sketch]
 import { join } from 'node:path'
 import { startVite, launch, GPU_ARGS, session, seed, openDoc, sleep, output } from './lib.mjs'
 

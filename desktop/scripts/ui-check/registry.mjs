@@ -67,24 +67,24 @@ CHECKS.push(
   { name: 'r10', file: 'r10-ui-check.mjs', what: '第 10 轮：书签（Alt+B、起名、跳转、删除）、玻璃排序菜单、窗口里收起顶栏成左缘细把手、阅读区边缘淡出' },
 )
 
-// ---- opt-174、visual-audit 和标签与阅读布局检查：检查写 report.json，截图写 findings-<section>.json ----
-// opt-174 的脚本吃位置参数：<输出目录> <端口> [假模型端口] [风格…]
+// ---- ui-regressions、visual-audit 和标签与阅读布局检查：检查写 report.json，截图写 findings-<section>.json ----
+// ui-regressions 的脚本用位置参数：<输出目录> <端口> [假模型端口] [风格…]
 const optArgs = (model = false) => c => [c.out, String(c.port), ...(model ? [String(c.model)] : [])]
 CHECKS.push(
-  { name: 'opt-gesture-hint', file: 'opt-174/gesture-hint.mjs', what: '底部的手势提醒在窗口正中，进场动画中途也是（五套风格 × 深浅 × 两种窗口）', args: optArgs(), result: 'report' },
-  { name: 'opt-group-chip', file: 'opt-174/group-chip.mjs', what: '卡片视图里很长的分组名：截断处有省略号、不压到别的东西', args: optArgs(), result: 'report' },
-  { name: 'opt-learn-ticks', file: 'opt-174/learn-ticks.mjs', what: '学习设置「按章节选」勾上的方框里有对勾，和总结设置一样', args: optArgs(), result: 'report' },
-  { name: 'opt-md-capture-hint', file: 'opt-174/md-capture-hint.mjs', what: 'Markdown 框选后底下的提示写「第几行」，开关助手时位置不变', args: optArgs(), result: 'report' },
-  { name: 'opt-mermaid-cjk', file: 'opt-174/mermaid-cjk.mjs', what: '助手回答里 Mermaid 图的中文节点，字不被裁掉', args: optArgs(true), result: 'report' },
-  { name: 'opt-present-fit', file: 'opt-174/present-fit.mjs', what: '放映：每一页各自缩放到占满一屏、不溢出、不露出别的页，从哪一页进都一样', args: optArgs(), result: 'report' },
-  { name: 'opt-present-rail', file: 'opt-174/present-rail.mjs', what: '放映缩略图栏：深色下照片不反相；栏变宽变窄后小图重画', args: optArgs(), result: 'report' },
-  { name: 'opt-present-start', file: 'opt-174/present-start.mjs', what: '在页码框输入页码马上按 F5：从输入的那一页开始放映', args: optArgs(), result: 'report' },
-  { name: 'opt-retry-tip', file: 'opt-174/retry-tip.mjs', what: '「重试（模型名）」的悬停提示收在助手栏里，不伸到阅读区上', args: optArgs(true), result: 'report' },
-  { name: 'opt-side-model', file: 'opt-174/side-model.mjs', what: '主对话换模型后，附属对话的模型按钮和「重试」跟着换，和实际发出去的一致', args: optArgs(true), result: 'report' },
-  { name: 'opt-star-replay', file: 'opt-174/star-replay.mjs', what: '回到文档库时已收藏的星星不再播收藏动画', args: optArgs(), result: 'report' },
+  { name: 'opt-gesture-hint', file: 'ui-regressions/gesture-hint.mjs', what: '底部的手势提醒在窗口正中，进场动画中途也是（五套风格 × 深浅 × 两种窗口）', args: optArgs(), result: 'report' },
+  { name: 'opt-group-chip', file: 'ui-regressions/group-chip.mjs', what: '卡片视图里很长的分组名：截断处有省略号、不压到别的东西', args: optArgs(), result: 'report' },
+  { name: 'opt-learn-ticks', file: 'ui-regressions/learn-ticks.mjs', what: '学习设置「按章节选」勾上的方框里有对勾，和总结设置一样', args: optArgs(), result: 'report' },
+  { name: 'opt-md-capture-hint', file: 'ui-regressions/md-capture-hint.mjs', what: 'Markdown 框选后底下的提示写「第几行」，开关助手时位置不变', args: optArgs(), result: 'report' },
+  { name: 'opt-mermaid-cjk', file: 'ui-regressions/mermaid-cjk.mjs', what: '助手回答里 Mermaid 图的中文节点，字不被裁掉', args: optArgs(true), result: 'report' },
+  { name: 'opt-present-fit', file: 'ui-regressions/present-fit.mjs', what: '放映：每一页各自缩放到占满一屏、不溢出、不露出别的页，从哪一页进都一样', args: optArgs(), result: 'report' },
+  { name: 'opt-present-rail', file: 'ui-regressions/present-rail.mjs', what: '放映缩略图栏：深色下照片不反相；栏变宽变窄后小图重画', args: optArgs(), result: 'report' },
+  { name: 'opt-present-start', file: 'ui-regressions/present-start.mjs', what: '在页码框输入页码马上按 F5：从输入的那一页开始放映', args: optArgs(), result: 'report' },
+  { name: 'opt-retry-tip', file: 'ui-regressions/retry-tip.mjs', what: '「重试（模型名）」的悬停提示收在助手栏里，不伸到阅读区上', args: optArgs(true), result: 'report' },
+  { name: 'opt-side-model', file: 'ui-regressions/side-model.mjs', what: '主对话换模型后，附属对话的模型按钮和「重试」跟着换，和实际发出去的一致', args: optArgs(true), result: 'report' },
+  { name: 'opt-star-replay', file: 'ui-regressions/star-replay.mjs', what: '回到文档库时已收藏的星星不再播收藏动画', args: optArgs(), result: 'report' },
   { name: 'ui-176-fixes', file: 'visual-audit/layout-check.mjs', what: '0.10.176 的几条界面小改动：卡片对齐、助手栏很窄 / 宽度记住、学习设置粗体、构成主义节号、解释卡片跟着书页、预览小窗底边渐隐、组名黑带让开星标', args: c => [c.out, 'grid', 'narrow', 'width', 'learn', 'sec', 'explain', 'peek', 'chip', `port=${c.port}`, `model=${c.model}`], result: 'report' },
   { name: 'fix-178', file: 'tabs-and-reader-layout-check.mjs', what: 'fix-178 的 5 个修复：标签条 End 焦点、中键关标签、最小窗口助手顶栏、收起目录后比例复原、页宽不一的 PDF 适应宽度时居中', args: c => [c.out, 'tabsend', 'midclose', 'topbar', 'outline', 'mixed', `port=${c.port}`, `model=${c.model}`], result: 'report' },
-  { name: 'opt-md-reopen-shift', file: 'opt-174/md-reopen-shift.mjs', what: 'Markdown 框选、取消提问后关掉再开，阅读位置差多少（只量，没改）', kind: 'measure', optional: '只量，不判通过', args: optArgs(), result: 'report' },
+  { name: 'opt-md-reopen-shift', file: 'ui-regressions/md-reopen-shift.mjs', what: 'Markdown 框选、取消提问后关掉再开，阅读位置差多少（只量，没改）', kind: 'measure', optional: '只量，不判通过', args: optArgs(), result: 'report' },
   { name: 'ui-176-shoot', file: 'visual-audit/capture.mjs', what: '照主人的用法把界面拍一遍，同时量字被硬切、对比度、圆角、深色里的浅块、横向溢出（入口里只拍文档库；别的界面直接跑脚本）', kind: 'shots', optional: '只拍图、量给人看', minutes: 40, args: c => [c.out, 'library', String(c.port), String(c.model)], result: 'report' },
 )
 

@@ -1,7 +1,7 @@
-// 第 7 条：主对话换了模型以后，附属对话（侧边对话）的模型按钮、「重试（模型名）」也该跟着换，和实际发出去用的一致。
+// 主对话换了模型以后，附属对话（侧边对话）的模型按钮、「重试（模型名）」也该跟着换，和实际发出去用的一致。
 // 本机假模型（OpenAI 兼容流）。主对话、附属对话各问一句；在主对话里换模型，看附属对话写的是什么、再问一句实际用的是什么；
 // 反过来在附属对话里换回去，看主对话。五套风格、深浅两色、两种窗口，拍助手栏。
-//   node scripts/opt-174/side-model.mjs <outDir> [port=1648] [modelPort=1649] [styles=…]
+//   node scripts/ui-regressions/side-model.mjs <outDir> [port=1648] [modelPort=1649] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, openDoc, sleep, output, retry } from './lib.mjs'
 

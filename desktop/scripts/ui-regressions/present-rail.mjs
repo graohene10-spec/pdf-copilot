@@ -1,10 +1,10 @@
-// 第 10 条：放映的缩略图栏（PresentRail）。
+// 放映的缩略图栏（PresentRail）。
 // A. 深色下小图里的彩色照片不该被反相：和阅读区里同一页一样，字和线反相、照片保持原色。合成一本 6 页的书：
 //    第 1、3、5 页各有一张彩色「照片」（RGB 图），第 2 页有一张白底黑字的灰度「扫描」图（阅读区里它跟着文字反相）。
 //    量栏里小图上照片中心那一点的颜色，和阅读区同一页同一处比；拍栏和阅读区。
 // B. 栏的宽度变了（窗口变窄 / 变宽，栏跟着变宽窄），已经画好的小图要按新宽度重画，不糊、不留白。
 //    量每张小图画的像素宽和它现在的框宽（乘设备像素比）差多少。
-//   node scripts/opt-174/present-rail.mjs <outDir> [port=1652] [styles=…] [sections=photo,width]
+//   node scripts/ui-regressions/present-rail.mjs <outDir> [port=1652] [styles=…] [sections=photo,width]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output, retry } from './lib.mjs'
 

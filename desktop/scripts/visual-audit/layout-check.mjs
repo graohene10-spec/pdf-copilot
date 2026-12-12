@@ -4,7 +4,7 @@
 //            sec（构成主义 Markdown 页边节号挨近）explain（快速解释卡片开目录栏后跟着书页）peek（预览小窗底边渐隐）chip（构成主义组名黑带让开星标）
 //   直接运行还可选 mdpos、hint、polish、cxai、barhint、switches、cxsecond、neterr、bmlabel、contrast、drag。
 import { join } from 'node:path'
-import { tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output } from '../opt-174/lib.mjs'
+import { tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output } from '../ui-regressions/lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
 import { followPdf, FOLLOW_MD } from '../peek-follow/fixtures.mjs'
 import { parseCombos } from './combos.mjs'

@@ -1,5 +1,5 @@
-// 第 1 条：Markdown 框选后底下的提示。框选一段 → 弹出的快捷提问按 Esc 取消 → 看提示的字和位置；再把助手打开、关掉，位置不该变。
-//   node scripts/opt-174/md-capture-hint.mjs <outDir> [port=1640] [styles=glass,crystal,warm,sketch,constructivist]
+// Markdown 框选后底下的提示。框选一段 → 弹出的快捷提问按 Esc 取消 → 看提示的字和位置；再把助手打开、关掉，位置不该变。
+//   node scripts/ui-regressions/md-capture-hint.mjs <outDir> [port=1640] [styles=glass,crystal,warm,sketch,constructivist]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output, retry } from './lib.mjs'
 

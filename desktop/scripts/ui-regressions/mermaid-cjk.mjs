@@ -1,7 +1,7 @@
-// 第 11 条：助手回答里的 Mermaid 图，中文节点的字被裁掉一半（所有风格）。
+// 助手回答里的 Mermaid 图，中文节点的字被裁掉一半（所有风格）。
 // 本机假模型回一张带中文节点的流程图；五套风格、深浅两色、两种窗口，量每个标签的字有没有超出 Mermaid 给它量好的框
 // （超出的部分被裁掉）；拍图。
-//   node scripts/opt-174/mermaid-cjk.mjs <outDir> [port=1653] [modelPort=1654] [styles=…]
+//   node scripts/ui-regressions/mermaid-cjk.mjs <outDir> [port=1653] [modelPort=1654] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, openDoc, sleep, output, retry } from './lib.mjs'
 

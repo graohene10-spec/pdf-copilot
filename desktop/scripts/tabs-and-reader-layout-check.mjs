@@ -2,7 +2,7 @@
 //   node scripts/tabs-and-reader-layout-check.mjs <outDir> <section…> [port=1647 model=1648 combos=warm:light:1400x980,…]
 //   section：tabsend（标签退场时的键盘焦点）midclose（中键关标签）topbar（默认和最窄助手栏）outline（收起目录后比例回来）mixed（页宽不一的 PDF 适应宽度）
 import { join } from 'node:path'
-import { startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output } from './opt-174/lib.mjs'
+import { startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output } from './ui-regressions/lib.mjs'
 import { seedOwnerLibrary } from './constructivist/owner-library.mjs'
 import { writePdf } from './ui-check/lib.mjs'
 

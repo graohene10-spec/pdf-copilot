@@ -1,6 +1,6 @@
-// 第 3 条：学习设置「按章节选」里勾上的小方框，和总结设置里同一处比。只打开设置表格，不点「开始」，不调用模型。
+// 学习设置「按章节选」里勾上的小方框，和总结设置里同一处比。只打开设置表格，不点「开始」，不调用模型。
 // 一份带章节的 Markdown：总结、学习两张表里各勾一整章、再只勾另一章的一节，拍章节列表；量勾上的方框里有没有画对勾。
-//   node scripts/opt-174/learn-ticks.mjs <outDir> [port=1643] [styles=…]
+//   node scripts/ui-regressions/learn-ticks.mjs <outDir> [port=1643] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output, retry } from './lib.mjs'
 

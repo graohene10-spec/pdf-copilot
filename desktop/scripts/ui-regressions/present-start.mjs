@@ -1,7 +1,7 @@
-// 第 8 条：在页码框里输入页码、马上按 F5 进放映，应当从输入的那一页开始（原来输 300 落在 287–296）。
+// 在页码框里输入页码、马上按 F5 进放映，应当从输入的那一页开始（原来输 300 落在 287–296）。
 // 600 页的 refbook.pdf，每次都从第 1 页开始：输 300 → 回车 → 立刻 F5；回车等 1.5 秒再 F5；输 300 / 9999 / 0 不回车直接 F5（先用上框里的数，同回车）。
 // 量屏幕正中是第几页、页码框写的是几，进放映后吸附有没有放开（下一页 / 上一页仍一页一页对齐）。五套风格、深浅两色、两种窗口。
-//   node scripts/opt-174/present-start.mjs <outDir> [port=1650] [styles=…]
+//   node scripts/ui-regressions/present-start.mjs <outDir> [port=1650] [styles=…]
 import { join } from 'node:path'
 import { STYLES, SIZES, tone, startVite, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output, retry } from './lib.mjs'
 

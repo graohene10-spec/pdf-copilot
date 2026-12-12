@@ -2,7 +2,7 @@
 // 三本书：mixed-sizes.pdf（12 页、A4 竖横、A5、Letter、300×300、200×842 各不相同）、封面比正文小的书、只有一页的书。
 // 从不同的页进放映；用 ↓↑、缩略图、页码框翻页；放映中改窗口大小、开关缩略图栏、开着阅读助手；退出放映后回到原来的缩放和页。
 // 每一步量屏幕正中那一页：超出一屏多少、有没有占满（宽或高贴满一屏；缩放到了 400% 上限的小页除外）、别的页露没露出来。
-//   node scripts/opt-174/present-fit.mjs <outDir> [port=1651] [style=constructivist]
+//   node scripts/ui-regressions/present-fit.mjs <outDir> [port=1651] [style=constructivist]
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { startVite, launch, GPU_ARGS, session, seed, setAppearance, openDoc, toLibrary, sleep, settled, output, retry, SIZES, tone } from './lib.mjs'

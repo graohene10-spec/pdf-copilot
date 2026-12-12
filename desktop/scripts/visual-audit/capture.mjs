@@ -7,7 +7,7 @@
 //   combos：main（2576×1378 五套风格 × 深浅 + 1280×800 构成主义深浅，默认）、second（2576×1378 构成主义深浅，second / loops 默认）、或 style:theme:WxH,…
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { STYLES, tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, setAppearance, toLibrary, openDoc, openSettings, closeSettings, sleep, settled } from '../opt-174/lib.mjs'
+import { STYLES, tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, setAppearance, toLibrary, openDoc, openSettings, closeSettings, sleep, settled } from '../ui-regressions/lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
 import { followPdf, FOLLOW_MD } from '../peek-follow/fixtures.mjs'
 import { writePdf, tocBook } from '../ui-check/lib.mjs'
