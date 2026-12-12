@@ -11,9 +11,8 @@
 //   dpr    屏幕缩放比例，默认 1（按 125%、150% 的屏幕量就给 1.25、1.5）。
 //   only=gallery style=<glass|crystal|warm|sketch|constructivist> dark=<0|1>  不检查，只按这种风格、明暗截一套给人看的图。
 // 页面只放行本机这个 Vite 的请求，别的一律拦掉：不碰任何 AI 服务和账号。
-import { chromium } from 'playwright'
+import { startEdgePreview } from './ui-check/edge-preview.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,11 +37,7 @@ const check = (name, detail) => { report.checks.push(detail === undefined ? name
 const round = value => Math.round(value * 100) / 100
 const near = (a, b, tolerance, what) => assert.ok(Math.abs(a - b) <= tolerance, `${what}：${round(a)} 和 ${round(b)} 差 ${round(Math.abs(a - b))}，应不超过 ${tolerance}`)
 
-const { createServer } = await import('vite')
-const server = await createServer({ root, configLoader: 'native', cacheDir, logLevel: 'error', server: { host: '127.0.0.1', port, strictPort: true, watch: null, hmr: false, fs: { allow: [root, realpathSync(resolve(root, 'node_modules'))] } } })
-await server.listen()
-const origin = `http://127.0.0.1:${port}`
-const browser = await chromium.launch({ channel: 'msedge', headless: true })
+const { server, origin, browser } = await startEdgePreview(root, port, cacheDir)
 report.browser = browser.version()
 let page
 const shot = async name => { await page.waitForTimeout(250); await page.screenshot({ path: resolve(shots, `${name}.png`) }) }
