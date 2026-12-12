@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { GPU_ARGS, launch, newPage, seed, setAppearance, settled, sleep, startVite, toLibrary } from './constructivist/lib.mjs'
-import { samplePdf } from '../../tests/fixtures/pdf.mjs'
+import { GROUPS as BASE_GROUPS, LONG, PROGRESS, COVERS, STARRED, TAGS, LEARNING, MARKS, libraryDocuments } from './constructivist/owner-library-data.mjs'
 
 const [out = 'artifacts/library-states', port = '1660', styles = 'glass,crystal,warm,sketch,constructivist', size = '2576x1378'] = process.argv.slice(2)
 const [width, height] = size.split('x').map(Number)
@@ -16,24 +16,11 @@ mkdirSync(dir, { recursive: true })
 // 名字是编的。最后一组的名字故意很长（分组名最多 40 个字）。
 const LONG_GROUP = '秋季学期理论物理与数学方法读书会第三组共享的往年习题讲义与参考资料汇编整理版本'.slice(0, 40)
 const GROUPS = {
-  原子物理: ['第一章 原子的位形：卢瑟福模型.pdf', '第二章 原子的量子态：玻尔模型.pdf', '第四章 原子的精细结构.pdf', '第五章 多电子原子：泡利原理.pdf'],
-  数据结构: ['线性表与链表.pdf', '栈、队列与递归.pdf', '树与二叉树.pdf', '图的遍历与最短路.pdf', '查找与排序笔记.md'],
-  '群论/李代数': ['群与同态.pdf', '西罗定理.pdf', '李代数入门笔记.md'],
-  课题: ['文献综述：太赫兹物理.md', '数据集、模型与划分.md', '开题报告草稿.md'],
+  ...BASE_GROUPS,
   [LONG_GROUP]: ['实验记录：迈克尔逊干涉.md', '周报 12 月第 1 周.md'],
 }
-const LONG = 'Introduction to Lie Algebras and Representation Theory 读书笔记与习题解答（含附录 A–F 的全部推导，2026 年秋季学期整理，第三次修订）.pdf'
 const LOOSE = [LONG, '大学物理实验.pdf', '经典力学习题选.pdf', '数学物理方法.pdf', '待读清单.md']
-const PROGRESS = { '第二章 原子的量子态：玻尔模型.pdf': .75, '第四章 原子的精细结构.pdf': .01, '线性表与链表.pdf': 1, '数据集、模型与划分.md': .13, '群与同态.pdf': .4, '经典力学习题选.pdf': .64 }
-const COVERS = { '数学物理方法.pdf': 'page', '大学物理实验.pdf': 'page', '待读清单.md': 'image', '群与同态.pdf': 'page', '西罗定理.pdf': 'image', '开题报告草稿.md': 'page', '第一章 原子的位形：卢瑟福模型.pdf': 'page', '第二章 原子的量子态：玻尔模型.pdf': 'page', '树与二叉树.pdf': 'image' }
-const STARRED = ['经典力学习题选.pdf', '群与同态.pdf', '周报 12 月第 1 周.md', '第四章 原子的精细结构.pdf']
-const TAGS = { '数学物理方法.pdf': ['期末', '必读'], '西罗定理.pdf': ['群论', '习题', '证明', '待复习'], '文献综述：太赫兹物理.md': ['课题'], [LONG]: ['李代数', '笔记'] }
-const LEARNING = { '群与同态.pdf': [3, 8], '经典力学习题选.pdf': [5, 12] }
-const MARKS = { '群与同态.pdf': ['同态基本定理', '正规子群', '习题 2.14', '商群的例子', '第二同构定理'], '第二章 原子的量子态：玻尔模型.pdf': ['玻尔假设', '里德伯公式', '弗兰克-赫兹实验'], '线性表与链表.pdf': ['双向链表', '', '约瑟夫环'], '李代数入门笔记.md': ['根系', '嘉当子代数', 'sl(2) 的表示', ''], '数学物理方法.pdf': ['留数定理', '格林函数', '', '勒让德多项式', '贝塞尔函数'], '文献综述：太赫兹物理.md': ['待补的引用'] }
-const names = [...Object.values(GROUPS).flat(), ...LOOSE]
-const extra = names.map((name, index) => name.endsWith('.pdf')
-  ? { name, type: 'application/pdf', data: samplePdf(2 + index % 5) }
-  : { name, type: 'text/markdown', data: `# ${name.replace(/\.md$/, '')}\n\n${'这是一段示例正文。'.repeat(12)}\n` })
+const extra = libraryDocuments(GROUPS, LOOSE)
 
 const TONE = { light: '浅色', dark: '深色' }
 const result = { size, styles: {} }
