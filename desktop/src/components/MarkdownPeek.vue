@@ -2,18 +2,17 @@
 // Markdown 书内链接的预览：外框和 PDF 的一样（PeekFrame），里面是被引的那一块和它后面几块的副本，目标在最上面，可以往下滚。
 // 字比正文小一点，按卡片的宽度重新折行；底色、字色跟着应用的主题和风格走（和正文的纸一样）。
 // 副本里去掉所有 id（免得和正文里的标题撞上，影响跳转）、助手的释义、手写标记；链接在这里只是字，点哪儿都是跳过去。
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import PeekFrame from './PeekFrame.vue'
-import type { PeekDock } from '../reader/peek-follow'
+import type { PeekDock, PeekEvents } from '../reader/peek-follow'
 
 /** source：被引的那一块（正文里的元素）；没有（查看源码时）就先空着，hidden 藏起来。
  *  scroll：切走再切回来、或正文重画后重新挂上时，带着原来滚到的位置；给了它就回到那里，也不再播弹出动画。
  *  dock / anchor / layer / em：钉住后跟着正文走用的（锚是链接所在的那一块，em 是正文一个字现在的大小），原样交给 PeekFrame。 */
 const props = defineProps<{ source?: HTMLElement; label: string; fontSize: number; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; scroll?: number; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number }>()
-const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
+const emit = defineEmits<PeekEvents>()
 const restored = props.scroll !== undefined
 const frame = ref<InstanceType<typeof PeekFrame>>()
-const scroller = computed(() => frame.value?.scroller)
 
 // 目标所在的那一个顶层块之后再带上几块，字数够了就停：往下滚能接着看，又不至于把整篇抄一遍。
 const MORE = 10, CHARS = 4000
@@ -44,17 +43,14 @@ function excerpt(target: HTMLElement) {
 }
 
 onMounted(() => {
-  const box = scroller.value
-  if (!box || !props.source?.isConnected) return
+  if (!frame.value || !props.source?.isConnected) return
   const paper = document.createElement('div')
   paper.className = 'markdown-paper md-peek-paper'
   paper.style.fontSize = `${props.fontSize}px`
   paper.append(excerpt(props.source))
   // 目标贴着上沿：一路往里的第一个元素都不留上边距。
   for (let first = paper.firstElementChild as HTMLElement | null; first; first = first.firstElementChild as HTMLElement | null) first.style.marginTop = '0'
-  box.append(paper)
-  box.scrollTop = props.scroll ?? 0
-  emit('scroll', box.scrollTop)
+  frame.value.setContent([paper], props.scroll ?? 0)
 })
 </script>
 

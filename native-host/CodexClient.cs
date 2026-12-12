@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 
@@ -214,7 +213,7 @@ namespace PdfCopilot {
                     string text = Json.Text(parameters, "delta");
                     if (chat.FirstMs < 0) chat.FirstMs = chat.Clock.ElapsedMilliseconds;
                     if (chat.AnswerMs < 0 && method == "item/agentMessage/delta") chat.AnswerMs = chat.Clock.ElapsedMilliseconds;
-                    for (int at = 0; at < text.Length; at += 32768) frames.Write(Json.Obj("id", chat.Id, "event", method == "item/agentMessage/delta" ? "delta" : "reasoning", "text", text.Substring(at, Math.Min(32768, text.Length - at))));
+                    frames.WriteTextChunks(chat.Id, method == "item/agentMessage/delta" ? "delta" : "reasoning", text);
                 } else if (method == "item/started") {
                     string kind = Json.Text(Json.Map(Json.Get(parameters, "item")), "type");
                     var item = Json.Map(Json.Get(parameters, "item"));

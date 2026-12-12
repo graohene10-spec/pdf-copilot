@@ -12,7 +12,8 @@ import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reade
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
 import ReaderSearch from './ReaderSearch.vue'
-import { normalizeSearchText, scanPdfMatches } from '../reader/search.mjs'
+import { createPdfPort, usePdfPeek } from '../reader/pdf-port'
+import { usePdfSearch } from '../reader/pdf-search'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
 import { floatLeavingPanel, restoreLeavingPanel } from '../ui/panel-transition'
@@ -21,17 +22,16 @@ import { useHorizontalScroll } from '../reader/hscroll'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
+import { centerInPanel } from '../reader/panel-geometry'
 import PresentRail from './PresentRail.vue'
-import { LAND, LINKS, tidy, type OutlineEntry, type Peek, type SearchMatch, type Spot } from '../reader/pdf-navigation'
+import { createRailSource } from '../reader/rail-source'
+import { LAND, tidy, type OutlineEntry, type Peek, type Spot } from '../reader/pdf-navigation'
 import GeoLoader from './GeoLoader.vue'
-import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
-import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
-import { finishedState, indexingState, progressState, refIdle, refStatusText, restoredState, type RefState } from '../reader/reference-status'
+import { usePdfReferences } from '../reader/pdf-references'
+import { refStatusText } from '../reader/reference-status'
 import type { DetectedHeading } from '../reader/outline-detect'
 import ReferenceButton from './ReferenceButton.vue'
-import { createRefScan, type RefScan } from '../reader/ai-refscan-run'
 import RefScanDialog from './RefScanDialog.vue'
-import { library } from '../sdk'
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
 import { attachLeaves } from '../reader/print-leaves'
 
@@ -73,8 +73,6 @@ const pageInput = ref(props.initialPage)
 const total = ref(0)
 const scale = ref(1)
 const loading = ref(true)
-// 书内链接的识别状态（工具条上的按钮）：只在读者点「识别」时读整本书，结果存在本地，之后打开直接用。
-const refState = ref<RefState>(refIdle)
 const error = ref('')
 const capture = ref(false)
 // 放映中：进放映前的缩放（退出时还原）、一屏的高度、连按翻页时已经瞄准的那一页。
@@ -124,6 +122,7 @@ const currentOutline = computed(() => {
   return found
 })
 let viewer: any
+const railSource = createRailSource(() => viewer)
 let pdf: any
 let task: any
 let epoch = 0
@@ -149,133 +148,34 @@ let active = true
 let activation = 0
 let cachedView: { page: number; fraction: number; scale: number | null; outlineOpen: boolean; search?: { query: string; current: number } } | undefined
 const searchControl = ref<InstanceType<typeof ReaderSearch>>()
-const searchQuery = ref(props.initialView?.search?.query || '')
-const searchMatches = shallowRef<SearchMatch[]>([])
-const searchCurrent = ref(-1)
-const searchBusy = ref(false)
-const searchStatus = ref('')
-const searchCount = computed(() => searchCurrent.value < 0 ? 0 : searchCurrent.value + 1)
-let searchController: AbortController | undefined
-let searchTimer: ReturnType<typeof setTimeout> | undefined
-let searchedPages = 0
-let searchComplete = false
-let searchNavigation = 0
-// 这一轮搜索已经留过「跳转前」：在结果之间来回跳不再一个个留，清空搜索后重新算。
-let searchLeft = false
-let searchDesiredIndex = props.initialView?.search?.current ?? 0
-let restoringSearch = !!props.initialView?.search?.query
+const search = usePdfSearch({
+  get initial() { return props.initialView?.search },
+  get pdf() { return pdf },
+  get viewer() { return viewer },
+  get container() { return container.value },
+  get loading() { return loading.value },
+  get active() { return active },
+  get epoch() { return epoch },
+  get activation() { return activation },
+  leaveFor, scrollToMatch,
+})
+const { searchQuery, searchMatches, searchBusy, searchStatus, searchCount, nextSearch, previousSearch } = search
 
-function removeSearchHighlights() { container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => node.remove()) }
-function highlightSearch(view: any) {
-  view.slot.querySelector('.pdf-search-highlights')?.remove()
-  if (!active || !view.ready || view.disposed || !searchQuery.value || !view.layer?.textDivs) return
-  const matches = searchMatches.value.map((match, index) => ({ match, index })).filter(({ match }) => match.page === view.number)
-  if (!matches.length) return
-  const overlay = document.createElement('div')
-  overlay.className = 'pdf-search-highlights'
-  overlay.setAttribute('aria-hidden', 'true')
-  const bounds = view.slot.getBoundingClientRect()
-  let markers = 0
-  for (const { match, index } of matches) {
-    // Dense single-letter searches must not turn one cached page into an
-    // unbounded DOM layer. The selected result is always drawn in full.
-    if (markers >= 1200 && index !== searchCurrent.value) continue
-    for (const segment of match.segments) {
-      const span = view.layer.textDivs[segment.item] as HTMLElement | undefined
-      const text = span?.firstChild
-      if (!text || text.nodeType !== Node.TEXT_NODE || !text.textContent) continue
-      const range = document.createRange()
-      const end = Math.min(segment.end, text.textContent.length), start = Math.min(segment.start, end)
-      if (start === end) continue
-      range.setStart(text, start); range.setEnd(text, end)
-      for (const rectangle of range.getClientRects()) {
-        if (rectangle.width < .1 || rectangle.height < .1) continue
-        const marker = document.createElement('span')
-        marker.className = `document-search-hit${index === searchCurrent.value ? ' document-search-current' : ''}`
-        marker.dataset.match = String(index)
-        Object.assign(marker.style, { left: `${rectangle.left - bounds.left}px`, top: `${rectangle.top - bounds.top}px`, width: `${rectangle.width}px`, height: `${rectangle.height}px` })
-        overlay.append(marker)
-        markers++
-      }
-    }
-  }
-  view.slot.append(overlay)
-}
-function highlightRenderedSearch() { for (const view of viewer?.views?.values() || []) highlightSearch(view) }
-function stopSearch() { clearTimeout(searchTimer); searchTimer = undefined; searchController?.abort(); searchController = undefined; ++searchNavigation }
 function clearSearch() {
   const hadSearch = !!searchQuery.value || document.activeElement === searchControl.value?.$el?.querySelector('input')
-  stopSearch(); searchLeft = false; searchQuery.value = ''; searchMatches.value = []; searchCurrent.value = -1; searchBusy.value = false; searchStatus.value = ''; searchedPages = 0; searchComplete = false; searchDesiredIndex = 0
-  removeSearchHighlights()
+  search.clearSearch()
   return hadSearch
 }
 function focusSearch() { searchControl.value?.focus() }
-async function revealSearch(index: number) {
-  if (!active || !searchMatches.value.length || !viewer?.pdf) return
-  const normalized = (index + searchMatches.value.length) % searchMatches.value.length
-  const match = searchMatches.value[normalized], navigation = ++searchNavigation
-  searchCurrent.value = normalized
-  highlightRenderedSearch()
-  const current = epoch, visible = activation
-  // 第一个结果就在眼前时没留，这一轮的「跳转前」还留给后面的远跳。
-  if (!searchLeft) searchLeft = leaveFor(match.page)
-  const view = await viewer.goToPage(match.page)
-  if (!view || !active || current !== epoch || visible !== activation || navigation !== searchNavigation || searchMatches.value[normalized] !== match) return
-  highlightSearch(view)
-  const marker = view.slot.querySelector('.document-search-current') as HTMLElement | null
-  if (marker && container.value) {
-    const hit = marker.getBoundingClientRect(), surface = container.value.getBoundingClientRect()
-    container.value.scrollTop += hit.top - surface.top - container.value.clientHeight * .35
-    const left = hit.left - surface.left, right = hit.right - surface.right
-    if (left < 0) container.value.scrollLeft += left - 20
-    else if (right > 0) container.value.scrollLeft += right + 20
-    viewer.explicitPosition = { page: match.page, top: container.value.scrollTop }
-  }
+function scrollToMatch(page: number, marker: HTMLElement) {
+  if (!container.value) return
+  const hit = marker.getBoundingClientRect(), surface = container.value.getBoundingClientRect()
+  container.value.scrollTop += hit.top - surface.top - container.value.clientHeight * .35
+  const left = hit.left - surface.left, right = hit.right - surface.right
+  if (left < 0) container.value.scrollLeft += left - 20
+  else if (right > 0) container.value.scrollLeft += right + 20
+  viewer.explicitPosition = { page, top: container.value.scrollTop }
 }
-function nextSearch() { return revealSearch(searchCurrent.value + 1) }
-function previousSearch() { return revealSearch(searchCurrent.value - 1) }
-async function runSearch() {
-  if (!active || !pdf || loading.value || !normalizeSearchText(searchQuery.value) || searchComplete) return
-  searchController?.abort()
-  const controller = searchController = new AbortController(), document = pdf, current = epoch
-  searchBusy.value = true; searchStatus.value = '正在搜索文档…'
-  try {
-    const result = await scanPdfMatches(document, searchQuery.value, {
-      signal: controller.signal, startPage: searchedPages + 1, limit: Math.max(0, 10000 - searchMatches.value.length),
-      onPage(number: number, matches: Omit<SearchMatch, 'page'>[]) {
-        if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
-        searchedPages = number
-        if (!matches.length) return
-        searchMatches.value = [...searchMatches.value, ...matches.map(match => ({ ...match, page: number }))]
-        const view = viewer?.views?.get(number)
-        if (view) highlightSearch(view)
-        if (searchCurrent.value < 0 && searchMatches.value.length > searchDesiredIndex) {
-          if (restoringSearch) { searchCurrent.value = searchDesiredIndex; highlightRenderedSearch() }
-          else void revealSearch(searchDesiredIndex)
-        }
-      },
-      releasePage(number: number, page: any) { if (document === pdf && !viewer?.views?.has(number)) page.cleanup() },
-    })
-    if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
-    searchComplete = true; searchBusy.value = false
-    searchStatus.value = result.limited ? '仅显示前 10000 处匹配' : searchMatches.value.length ? '' : '没有找到匹配的文字（扫描版 PDF 无法搜索）'
-    if (searchCurrent.value < 0 && searchMatches.value.length) {
-      const index = Math.min(searchDesiredIndex, searchMatches.value.length - 1)
-      if (restoringSearch) { searchCurrent.value = index; highlightRenderedSearch() }
-      else void revealSearch(index)
-    }
-    restoringSearch = false
-  } catch (reason: any) {
-    if (controller.signal.aborted || current !== epoch || document !== pdf) return
-    searchBusy.value = false; searchStatus.value = reason?.message || '无法搜索文档文字。'
-  } finally { if (searchController === controller) searchController = undefined }
-}
-function changeSearch() {
-  stopSearch(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; searchDesiredIndex = 0; restoringSearch = false; searchStatus.value = ''; removeSearchHighlights()
-  searchBusy.value = !!normalizeSearchText(searchQuery.value)
-  if (active && searchBusy.value) searchTimer = setTimeout(() => { searchTimer = undefined; void runSearch() }, 160)
-}
-watch(searchQuery, changeSearch)
 
 function readingWidth() {
   if (!container.value) return 0
@@ -607,69 +507,17 @@ function markLine(view: any, fraction: number, spot: Spot) {
   transientMarkers.add(clear)
 }
 // ---- 书内超链接：认出来的编号引用画下划线；指着原书链接或引用 0.3 秒弹出预览，可以钉住成小窗 ----
-let references: Map<number, RefLink[]> | null = null
-// 规则认出的链接；铺的是它和 AI 扫过的页合起来的结果（见 ai-refscan.ts 的 mergeLinks），linkCount 是铺出来的处数。
-let ruleLinks: Map<number, RefLink[]> | null = null
-const linkCount = ref(0)
-// AI 识别引用（菜单里「用 AI 识别…」打开它的确认框）；用得上时把进度交给按钮。
-const refScan = shallowRef<RefScan>()
-const aiScanState = computed(() => refScan.value?.state.ready && !refScan.value.state.empty ? refScan.value.state : null)
-function showReferences(links: Map<number, RefLink[]>) {
-  ruleLinks = links
-  refreshReferences()
-}
-function refreshReferences() {
-  const links = refScan.value ? refScan.value.links(ruleLinks) : ruleLinks
-  if (!links) return
-  references = links; linkCount.value = [...links.values()].reduce((sum, list) => sum + list.length, 0)
-  for (const view of viewer?.views?.values() || []) if (view.ready && !view.disposed) underlineSoon(view, links)
-}
-// 本书的身份（打开时算一次）和目录页码就绪：识别要用。
-let identityReady: Promise<string | null> = Promise.resolve(null), outlineReady: Promise<void> = Promise.resolve()
-let refRun = 0, refBefore = refIdle
-async function restoreReferences(current: number, key: string) {
-  const [identity, raw] = await Promise.all([
-    referenceIdentity(pdf, props.data), library.getSetting(key).then(unpackReferences).catch(() => null),
-  ])
-  if (current === epoch && refState.value.phase === 'none') {
-    const stored = deserializeReferences(raw, identity, pdfjs.version, pdf.numPages)
-    if (stored) {
-      showReferences(stored.links); refState.value = restoredState(stored)
-      // 以前存下的扫描版记录没有目录这一项：直接按扫描版说，和工具条的「没有文字层」一致。
-      if (stored.outline || stored.textless) void showDetected({ items: stored.outline ?? [], textless: stored.textless })
-    }
-  }
-  if (current === epoch) {
-    refScan.value = createRefScan({ pdf, documentId: props.documentId!, identity, pdfjs: pdfjs.version, changed: () => { if (current === epoch) refreshReferences() }, error: message => emit('error', message) })
-    void refScan.value.restore()
-  }
-  return identity
-}
-/** 识别（或重新识别）：读完整本书才换上新结果并存起来；中途停止或换了文档就丢掉，回到之前的状态，旧链接一直留着。 */
-async function startReferences() {
-  if (!pdf || refState.value.phase === 'indexing') return
-  const current = epoch, run = ++refRun, document = pdf, key = props.documentId && referenceCacheKey(props.documentId)
-  refBefore = refState.value
-  refState.value = indexingState(refBefore)
-  const identity = await identityReady
-  await outlineReady
-  const stale = () => run !== refRun || current !== epoch
-  if (stale()) return
-  const outlineSpots = outline.value.map(item => ({ title: item.title, page: item.page ?? null, depth: item.depth }))
-  const result = await buildReferenceIndex(document, outlineSpots, stale, pages => { if (!stale()) refState.value = progressState(refState.value, pages, document.numPages) }).catch(() => null)
-  if (stale()) return
-  if (!result) { refState.value = refBefore; return }
-  showReferences(result.links)
-  refState.value = finishedState(result.links, result.textless)
-  if (result.outline) void showDetected({ items: result.outline, textless: result.textless })
-  if (key && identity) {
-    try {
-      const value = await packReferences(serializeReferences(result.links, identity, pdfjs.version, result.textless, result.outline))
-      if (value && current === epoch) await library.setSetting(key, value)
-    } catch { /* 本次阅读继续使用刚建好的索引。 */ }
-  }
-}
-function stopReferences() { ++refRun; refState.value = refBefore }
+const references = usePdfReferences({
+  get pdf() { return pdf },
+  pdfjsVersion: pdfjs.version,
+  get documentId() { return props.documentId },
+  get data() { return props.data },
+  get epoch() { return epoch },
+  get views() { return viewer?.views?.values() || [] },
+  get outline() { return outline.value },
+  showDetected, error: message => emit('error', message),
+})
+const { refState, linkCount, refScan, aiScanState, startReferences, stopReferences } = references
 /** 换上认出来的目录。目录栏开着、还没滚过：像打开目录时那样把当前章节摆到正中。 */
 async function showDetected(value: { items: DetectedHeading[]; textless: boolean }) {
   detected.value = value; pinned.value = undefined
@@ -681,79 +529,17 @@ async function showDetected(value: { items: DetectedHeading[]; textless: boolean
   centerPending = true
   await nextTick(); centerOutline()
 }
-/** 下划线等空下来再铺：页面刚提交的那一帧里量文字位置会逼浏览器把整页重排一遍，晚一点出现不要紧。
- *  到时这一页又重画了（换了链接层）或索引重建了，就不铺这一回。 */
-function underlineSoon(view: any, index: Map<number, RefLink[]>) {
-  const layer = view.links
-  requestIdleCallback(() => { if (!view.disposed && view.links === layer && references === index) drawReferenceLinks(view, index.get(view.number)) }, { timeout: 300 })
-}
-const peeks = ref<Peek[]>([])
+const peek = usePdfPeek({
+  get active() { return active },
+  get presenting() { return presenting.value },
+  spotOf, spotFraction, land,
+})
+const { peeks, peekScroll, peekLayer, dismissPeek, peekGo, peekPin, peekClose, peekEnter, peekLeave } = peek
 // 阅读器切走（缓存起来）时把小窗一起卸掉（画好的页随之释放），切回来重新挂上。
 const awake = ref(true)
-// 每个小窗里滚到的位置（按小窗 id）：重新挂上时原样回去。不做成响应式，滚动时不让整个阅读器跟着重排模板。
-const peekScroll = new Map<number, number>()
-watch(peeks, list => { for (const id of peekScroll.keys()) if (!list.some(item => item.id === id)) peekScroll.delete(id) })
-// 小窗挂在工作区（.app-main）这一层，靠 --z-peek 压在书页、面板上面，工作区里的下拉、弹出层（--z-popover）下面；
-// 外壳里的对话框、提示条和 body 上的浮层整个在工作区上面。挂到外壳或 body 上，工作区里的菜单就被关在它下面了。
-// 落点是 .app-main 里专门的 .peek-layer（不生成盒子），不直接挂进 .app-main：见 App.vue 里那一层的注释。
-const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
 // 钉住、跟着书页走的小窗改送进书页的滚动层（和快速解释的卡片一样），和书页一起滚、被工具栏和别的栏目正常遮住。
 // 放映时藏着的不留在里面：藏着也会把滚动范围撑大。
 const peekHost = (item: Peek) => item.pinned && item.dock.follow === 'page' && item.anchor && !presenting.value ? container.value : undefined
-let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
-function linkOver(event: PointerEvent) {
-  // 放映时不弹预览。
-  if (presenting.value) return
-  const link = (event.target as HTMLElement).closest?.<HTMLElement>(LINKS)
-  if (!link) return
-  clearTimeout(hideTimer)
-  if (link === hoverLink) return
-  hoverLink = link
-  clearTimeout(hoverTimer)
-  hoverTimer = setTimeout(() => void openPeek(link), 300)
-}
-function linkOut(event: PointerEvent) {
-  const link = (event.target as HTMLElement).closest?.(LINKS)
-  if (!link || link.contains(event.relatedTarget as Node)) return
-  clearTimeout(hoverTimer); hoverLink = null
-  hidePeekSoon()
-}
-function hidePeekSoon() { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!inPeek) dropHoverPeek() }, 220) }
-function dropHoverPeek() { if (peeks.value.some(item => !item.pinned)) peeks.value = peeks.value.filter(item => item.pinned) }
-// Esc 归这张没钉住的预览时（点进了预览里面），App 来收起它（钉住的不动），收了返回 true。hoverLink 留着：鼠标还停在原链接上时不会马上又弹出来。
-function dismissPeek() { if (!peeks.value.some(item => !item.pinned)) return false; clearTimeout(hoverTimer); clearTimeout(hideTimer); inPeek = false; dropHoverPeek(); return true }
-async function openPeek(link: HTMLElement) {
-  const target = (link as any).refTarget as RefDefinition | undefined
-  const spot: Spot | null = target || await spotOf((link as any).pdfDest).catch(() => null)
-  if (!spot || hoverLink !== link || !active || presenting.value || !link.isConnected) return
-  const fraction = spot.y === undefined ? undefined : await spotFraction(spot)
-  if (hoverLink !== link || !active || presenting.value || !link.isConnected) return
-  // 维基百科那样的小卡片，挂在链接上：左沿对着链接的左端，窗口太窄就收窄，不出窗口；下面放得下就放在链接下面，不然放上面。
-  // head：标题栏 30 加上下两条边线。
-  const at = link.getBoundingClientRect(), head = 32
-  const width = Math.min(420, window.innerWidth - 16), height = 240
-  const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
-  const below = at.bottom + 6, above = at.top - 6 - height - head
-  const top = below + height + head <= window.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, window.innerHeight - height - head - 8)) : above
-  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, page: spot.page, fraction, label: spot.label, spot, left, top, width, height, pinned: false, anchor: link.closest<HTMLElement>('.page-slot') || undefined, dock: { follow: 'page' } }]
-}
-function referenceClick(event: MouseEvent) {
-  const link = (event.target as HTMLElement).closest?.<HTMLElement>('.ref-link') as (HTMLElement & { refTarget?: RefDefinition }) | null
-  if (!link?.refTarget) return
-  event.preventDefault()
-  clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek()
-  void land(link.refTarget)
-}
-function peekGo(item: Peek) {
-  if (!item.pinned) { inPeek = false; dropHoverPeek() }
-  void land(item.spot)
-}
-function peekPin(item: Peek) { item.pinned = true; inPeek = false }
-function peekClose(item: Peek) { peeks.value = peeks.value.filter(other => other !== item) }
-function peekEnter() { inPeek = true; clearTimeout(hideTimer) }
-function peekLeave(item: Peek) { inPeek = false; if (!item.pinned) hidePeekSoon() }
-// 正文滚走了，悬停的预览就对不上链接了：收起来（钉住的不动）。
-function scrolledAway() { if (!inPeek) { clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek() } }
 // 页码框：空的、不是数字的不跳；跳完把框里的数改回真正到的那一页（输 999 不会一直留着 999）。
 async function typedPage() {
   const wanted = Number(pageInput.value)
@@ -793,7 +579,6 @@ const atMinZoom = computed(() => scale.value <= .25 + 1e-6), atMaxZoom = compute
 function zoomIn() { if (!atMaxZoom.value) return zoom(scale.value + Math.max(.05, Math.min(.5, props.zoomStep))) }
 function zoomOut() { if (!atMinZoom.value) return zoom(scale.value - Math.max(.05, Math.min(.5, props.zoomStep))) }
 function fitWidth() { return zoom(null) }
-function actualSize() { return zoom(1) }
 function nextPage() { return presenting.value ? turnPage(1) : goToPage(page.value + 1) }
 function previousPage() { return presenting.value ? turnPage(-1) : goToPage(page.value - 1) }
 const outlineButton = ref<HTMLButtonElement>()
@@ -827,11 +612,6 @@ function outlineKeydown(event: KeyboardEvent) {
   event.preventDefault(); event.stopPropagation()
   // 按住 Esc 只算一下：自动重复的那几下到不了这里（ui/escape.ts），收起以后栏不会又被打开。
   void toggleOutline()
-}
-/** 把目录里的一项滚到面板正中（一下到位）。面板弹出时带着缩放，量出来的距离按比例还原成滚动像素。 */
-function centerInPanel(panel: HTMLElement, item: HTMLElement) {
-  const box = panel.getBoundingClientRect(), at = item.getBoundingClientRect(), ratio = box.height / panel.offsetHeight || 1
-  panel.scrollTop += (at.top + at.height / 2 - box.top - box.height / 2) / ratio
 }
 // 横向滚动条也能用键盘：方向键挪一点，Home / End 到两头。
 function hscrollKey(event: KeyboardEvent) {
@@ -978,15 +758,12 @@ function selectedText() {
   if (text) emit('selection', { text, page: selectedPage })
 }
 async function load() {
-  stopSearch(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; removeSearchHighlights()
+  search.reset()
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
   loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []; outlineResolved = false; centerPending = outlineOpen.value
   detected.value = undefined; outlineKnown.value = false; pinned.value = reading.value = undefined
-  references = null; refState.value = refIdle; ++refRun; peeks.value = []; searchLeft = false
-  refScan.value?.dispose(); refScan.value = undefined; ruleLinks = null; linkCount.value = 0
-  let outlineDone = () => {}
-  outlineReady = new Promise(resolve => { outlineDone = resolve })
+  const outlineDone = references.reset(() => { peeks.value = [] })
   releaseViewport()
   releaseCommitWaiters()
   viewer?.reset()
@@ -1002,8 +779,7 @@ async function load() {
     const document = await task.promise
     if (epoch !== current) return
     pdf = document; total.value = pdf.numPages
-    const cacheKey = props.documentId && referenceCacheKey(props.documentId)
-    identityReady = cacheKey ? restoreReferences(current, cacheKey).catch(() => null) : Promise.resolve(null)
+    references.restore(current)
     await viewer.setDocument(pdf)
     if (epoch !== current) return
     fitMode = props.initialView ? props.initialView.scale === null : props.initialZoom === 'fit'; fitting.value = fitMode
@@ -1028,14 +804,14 @@ async function load() {
       emit('progress', { page: page.value, pageCount: total.value, progress: page.value / total.value })
       emit('ready', { pdf, page: page.value })
       if (container.value && props.documentId) restoreCards(container.value, props.documentId)
-      if (searchQuery.value) void runSearch()
+      if (searchQuery.value) void search.runSearch()
     }
     const entries = await pdf.getOutline()
     const flat: any[] = []
     function flatten(items: any[], depth = 0) { for (const item of items || []) { if (flat.length >= 1000 || depth > 20) break; flat.push({ title: tidy(item.title), dest: item.dest, depth }); flatten(item.items, depth + 1) } }
     flatten(entries); if (epoch === current) outline.value = flat
     // 本地存的识别结果（含认出来的目录）先读回来，目录栏再决定放不放「识别目录」。
-    await identityReady
+    await references.identityReady
     if (epoch === current) outlineKnown.value = true
     // Resolve page numbers in the background so the outline can show them and follow the reading position.
     const pause = pacer()
@@ -1063,11 +839,11 @@ onMounted(async () => {
   await nextTick()
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; search.pruneHighlights(); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
     async onPageReady(view: any) {
       if (!active) return
-      highlightSearch(view)
-      if (references) underlineSoon(view, references)
+      search.highlightSearch(view)
+      references.onPageReady(view)
       if ((panelResizeHeld || outlineResizeHeld) && view.number === viewer.currentPage) preparePanelLayout()
       if (pendingPanelFit && view.number === viewer.currentPage) scheduleLayout()
       if (indexedText.has(view.number) || indexedCharacters >= 2000000) return
@@ -1107,10 +883,10 @@ onMounted(async () => {
   viewer.setSpread(props.pageLayout === 'spread', props.coverAlone)
   observer = new ResizeObserver(() => { if (active) { holdPresentSnap(); positionFrozenViewport(); scheduleLayout() } })
   container.value?.addEventListener('scrollend', () => { presentAim = 0 })
-  container.value?.addEventListener('pointerover', linkOver)
-  container.value?.addEventListener('pointerout', linkOut)
-  container.value?.addEventListener('click', referenceClick)
-  container.value?.addEventListener('scroll', scrolledAway, { passive: true })
+  container.value?.addEventListener('pointerover', peek.linkOver)
+  container.value?.addEventListener('pointerout', peek.linkOut)
+  container.value?.addEventListener('click', peek.referenceClick)
+  container.value?.addEventListener('scroll', peek.scrolledAway, { passive: true })
   container.value?.addEventListener('scroll', trackReading, { passive: true })
   // 切到深色主题时给已经画好的页面补上彩色图片层（浅色主题里不做任何像素判断）。
   themeWatch = new MutationObserver(() => { if (active) viewer?.refreshPhotos?.() })
@@ -1150,7 +926,7 @@ watch(pageMenu, async open => {
     if (pageMenu.value) pageMenuPanel.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true })
   } else { document.removeEventListener('pointerdown', closePageMenu, true); document.removeEventListener('keydown', pageMenuKey, true) }
 })
-onBeforeUnmount(() => { clearTimeout(hoverTimer); clearTimeout(hideTimer); document.removeEventListener('pointerdown', closePageMenu, true); document.removeEventListener('keydown', pageMenuKey, true) })
+onBeforeUnmount(() => { peek.dispose(); document.removeEventListener('pointerdown', closePageMenu, true); document.removeEventListener('keydown', pageMenuKey, true) })
 // 切换时页面先按旧比例排成新版式，要等新比例画好才铺满：这段时间先把页面藏起来，排好后淡入，不让它飞到一边。
 watch(() => props.rightCapture, value => viewer?.secondaryCapture(value))
 watch(() => [props.pageLayout, props.coverAlone] as const, async ([layout, cover]) => {
@@ -1165,12 +941,12 @@ watch(() => [props.pageLayout, props.coverAlone] as const, async ([layout, cover
 watch(() => props.initialZoom, value => { if (active && !loading.value && viewer?.pdf) void zoom(value === 'fit' ? null : value) })
 watch(() => props.fitRequest, requestPanelFit)
 watch(() => props.sidebarFitEnabled, enabled => { if (!enabled) pendingPanelFit = false; else requestPanelFit() })
-onBeforeUnmount(() => { if (container.value) releaseCards(container.value); stopFollow(); themeWatch?.disconnect(); stopSearch(); removeSearchHighlights(); active = false; ++activation; ++epoch; clearTimeout(layoutTimer); observer?.disconnect(); releaseViewport(); viewer?.reset(); releaseCommitWaiters(); for (const clear of transientMarkers) clear(); task?.destroy() })
+onBeforeUnmount(() => { if (container.value) releaseCards(container.value); stopFollow(); themeWatch?.disconnect(); search.suspend(); active = false; ++activation; ++epoch; clearTimeout(layoutTimer); observer?.disconnect(); releaseViewport(); viewer?.reset(); releaseCommitWaiters(); for (const clear of transientMarkers) clear(); task?.destroy() })
 function getViewState() {
   if (!active) return cachedView
   if (loading.value || !viewer?.pdf || !container.value) return undefined
   const number = viewer.currentPage
-  return { page: number, fraction: presenting.value ? 0 : (container.value.scrollTop - viewer.stack.offsetTop - viewer.offsets[number - 1]) / viewer.heights[number - 1], scale: presenting.value ? (beforePresent && !beforePresent.fit ? beforePresent.scale : null) : fitMode ? null : viewer.displayScale, outlineOpen: outlineOpen.value, search: { query: searchQuery.value, current: Math.max(0, searchCurrent.value) } }
+  return { page: number, fraction: presenting.value ? 0 : (container.value.scrollTop - viewer.stack.offsetTop - viewer.offsets[number - 1]) / viewer.heights[number - 1], scale: presenting.value ? (beforePresent && !beforePresent.fit ? beforePresent.scale : null) : fitMode ? null : viewer.displayScale, outlineOpen: outlineOpen.value, search: search.snapshot() }
 }
 
 // ---- 书签：位置是页码 + 页内比例；在右侧细条上的位置是它在整本书滚动范围里的比例。
@@ -1243,7 +1019,7 @@ async function startPresenting() {
   if (Number(pageInput.value) !== page.value) void typedPage()
   pageMenu.value = false
   // 悬停的预览收掉；钉住的只是藏起来（PagePeek 的 hidden），退出放映时原样回来。
-  clearTimeout(hoverTimer); clearTimeout(hideTimer); hoverLink = null; inPeek = false; dropHoverPeek()
+  peek.forgetHover()
   const number = viewer.currentPage, stack: HTMLElement = viewer.stack
   beforePresent = { fit: fitMode, scale: viewer.displayScale }
   const view = container.value, index = number - 1
@@ -1363,7 +1139,7 @@ function presentWheel(event: WheelEvent) {
   wheelSum = 0; wheelLocked = true; wheelTurned = now
 }
 onBeforeUnmount(() => presentListeners(false))
-onBeforeUnmount(() => refScan.value?.dispose())
+onBeforeUnmount(references.dispose)
 function suspend() {
   if (!active) return
   // 放映中切走：全屏和收起的顶栏先还回去，阅读器自己的排版等切回来再恢复。
@@ -1372,12 +1148,12 @@ function suspend() {
   cachedView = getViewState()
   // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
   outlineScroll = outlinePanel.value?.scrollTop || 0
-  stopSearch(); removeSearchHighlights()
+  search.suspend()
   active = false; ++activation; ++renderRevision
   clearTimeout(layoutTimer); observer?.disconnect()
   for (const clear of transientMarkers) clear()
   capture.value = false
-  awake.value = false; clearTimeout(hoverTimer); hoverLink = null; inPeek = false; dropHoverPeek()
+  awake.value = false; peek.suspendHover()
   viewer?.suspend()
   panelResizeHeld = outlineResizeHeld = false
   pendingPanelFit = false; prepareScheduled = false; suppressPanelFit = false; wantedScale = null
@@ -1435,12 +1211,12 @@ async function resume() {
   await refreshLayout()
   if (!active || visible !== activation) return
   viewer.updateWindow(viewer.currentPage)
-  highlightRenderedSearch()
-  if (searchQuery.value && !searchComplete) void runSearch()
+  search.resume()
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, dismissPeek, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats() })
+const { jump, watchCapture } = createPdfPort({ goToPage, getCaptureElements })
+defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, dismissPeek, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats(), jump, watchCapture })
 </script>
 
 <template>
@@ -1472,7 +1248,7 @@ defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item =
     </div>
     <div class="reader-engine-body">
       <Transition name="pane" @before-enter="outlineResizeStart($event, true)" @before-leave="outlineResizeStart($event, false)" @after-enter="outlineResizeEnd" @after-leave="outlineResizeEnd" @enter-cancelled="outlineResizeEnd" @leave-cancelled="outlineResizeEnd">
-        <PresentRail v-if="outlineOpen && presenting" :viewer="viewer" :page="page" @go="number => goToPage(number, undefined, true)" @keydown="outlineKeydown" />
+        <PresentRail v-if="outlineOpen && presenting" :source="railSource" :page="page" @go="number => goToPage(number, undefined, true)" @keydown="outlineKeydown" />
         <aside v-else-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in shownOutline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="openOutlineEntry(item, index)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button>
           <template v-if="!shownOutline.length">
             <p class="subtle">{{ outlineEmpty }}</p>

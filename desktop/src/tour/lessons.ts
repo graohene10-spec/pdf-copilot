@@ -1,4 +1,4 @@
-import type { Director, Point } from './director'
+import { click, type Point, type Stage } from './director'
 import { outline, type PlanScene } from './lesson-outline'
 import { learn, freshLearn, type LearnScene } from './lesson-learn'
 import { links, type LinksScene } from './lesson-links'
@@ -8,7 +8,7 @@ import { CHAPTER_PLAN, loadProgress, saveProgress, type ChapterPlan, type TourPr
 /* 示意界面的状态：脚本只改这里，画面跟着变。 */
 export type Look = 'glass' | 'crystal' | 'warm' | 'sketch' | 'constructivist'
 export type SlotId = 'assistant' | 'translation' | 'explain'
-export type SlotPick = { provider: string; model: string }
+type SlotPick = { provider: string; model: string }
 export type Scene = {
   /** board 是学习进度页（大纲与进度一课）。 */
   view: 'reader' | 'library' | 'board'
@@ -216,7 +216,7 @@ export const SUM = {
   added: '例：A = diag(2, 3) 时，方程是 (2 − λ)(3 − λ) = 0，特征值是 2 和 3。',
 }
 /* 搜对话：字按顺序出现就算，可以不全。管理页里搜「特征向」，对话记录里搜「对角」。 */
-export type Hit = { title: [string, string, string]; meta: string; snip?: [string, string, string] }
+type Hit = { title: [string, string, string]; meta: string; snip?: [string, string, string] }
 export const FIND: { manage: string; manageHits: Hit[]; opened: { title: string; ask: string; reply: string }; history: string; historyHits: Hit[] } = {
   manage: '特征向',
   // 管理页里点第二条结果打开的那段对话：命中的那一问。
@@ -247,9 +247,8 @@ export const DS_MODELS = [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }, { id
 export const replyLength = TEXT.reply.join('').length
 
 export type Caption = { text: string; keys?: string[]; mouse?: boolean | 'left' | 'right'; top?: boolean }
-type Stage = Director['api']
 export type Play = (stage: Stage, scene: Scene, say: (caption: Caption | string) => void) => Promise<void>
-export type Lesson = { id: string; title: string; note: string; steps: number; play: Play }
+type Lesson = { id: string; title: string; note: string; steps: number; play: Play }
 
 const ENTRY = { x: 760, y: 790 }
 
@@ -267,11 +266,6 @@ async function select(stage: Stage, scene: Scene, zoom: number, ms = 1000) {
 function below(stage: Stage, scene: Scene, width: number) {
   const corner = stage.locate('.tw-page', [0, 0]), tip = stage.locate('.tw-b')
   scene.cardAt = { x: Math.max(48, Math.min(tip.x - corner.x - width / 2, 552 - width)), y: tip.y - corner.y + 22 }
-}
-
-async function click(stage: Stage, target: string, at?: [number, number]) {
-  await stage.move(target, { at })
-  await stage.click()
 }
 
 const setup: Play = async (stage, scene, say) => {
@@ -1194,8 +1188,7 @@ export const CHAPTERS: Chapter[] = CHAPTER_PLAN.map(plan => {
 })
 
 /* 看过哪些、还要不要自动弹出，记在本机（tour.v2；第一次读时从 tour.v1 迁一次）。 */
-export type TourMemory = TourProgress
-export function loadTour(): TourMemory {
+export function loadTour(): TourProgress {
   try { return loadProgress(localStorage) } catch { return { seen: {}, hidden: false } }
 }
-export function saveTour(memory: TourMemory) { try { saveProgress(localStorage, memory) } catch { /* 存不下就算了 */ } }
+export function saveTour(memory: TourProgress) { try { saveProgress(localStorage, memory) } catch { /* 存不下就算了 */ } }

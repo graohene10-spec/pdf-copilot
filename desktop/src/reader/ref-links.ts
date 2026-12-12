@@ -1,7 +1,7 @@
 // 书内超链接：定理、引理、式子这类带编号的引用。读者点「识别」时把整本书的文字读一遍建索引（references.ts），
 // 页面画好后在引用处铺一层透明按钮，带一条淡淡的下划线。原书自带的链接在同一处时让给原书。
 import { pacer } from './pace.mjs'
-import { createReferenceIndex, layout, type RefLink, type RefDefinition } from './references'
+import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition } from './references'
 import { createOutlineDetector } from './outline-detect'
 
 export type { RefLink, RefDefinition }
@@ -13,18 +13,28 @@ export type { RefLink, RefDefinition }
 export async function buildReferenceIndex(pdf: any, outline: { title: string; page: number | null; depth: number }[], stale: () => boolean, progress: (pages: number) => void) {
   const index = createReferenceIndex({ outline }), detector = outline.length ? null : createOutlineDetector(), pause = pacer(12)
   let textless = true
-  for (let number = 1; number <= pdf.numPages; number++) {
-    const page = await pdf.getPage(number)
-    const content = await page.getTextContent()
-    if (stale()) return null
-    if (textless) textless = !content.items.some((item: any) => item.str?.trim())
-    const text = { page: number, items: content.items, styles: content.styles, view: page.view }
+  async function addPage(text: PageText) {
+    if (textless) textless = !text.items.some(item => item.str?.trim())
     const arranged = layout(text)
     index.addPage(text, arranged)
     detector?.addPage(text, arranged)
-    progress(number)
+    progress(text.page)
     await pause()
   }
+
+  // PDF.js 读取本页文字时，主线程排上一页，同时预取下一页对象。
+  let page = await pdf.getPage(1), previous: PageText | undefined
+  for (let number = 1; number <= pdf.numPages; number++) {
+    const [content, next] = await Promise.all([
+      page.getTextContent(),
+      number < pdf.numPages ? pdf.getPage(number + 1) : undefined,
+      previous && addPage(previous),
+    ])
+    if (stale()) return null
+    previous = { page: number, items: content.items, styles: content.styles, view: page.view }
+    page = next
+  }
+  if (previous) await addPage(previous)
   return { links: index.finish().links, textless, outline: detector?.finish() }
 }
 

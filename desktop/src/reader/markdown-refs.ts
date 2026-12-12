@@ -5,11 +5,11 @@
 import { createReferenceIndex, type PdfTextItem } from './references.ts'
 
 /** 一段文字（页面里的一个文字节点；行内公式、行内代码是一个占位字 MARK）。 */
-export type MdRun = { text: string; bold: boolean }
+type MdRun = { text: string; bold: boolean }
 /** 按文档顺序的叶子块：段落、列表项自己的字、标题、表格单元格……heading 是标题的层级；tag 是独立公式右边的式号，如 (2.4)。 */
 export type MdBlock = { heading?: number; runs: MdRun[]; tag?: string }
 /** 一条引用落在第 block 块第 run 段的 [start, end)；一条引用跨几段时有几条，link 相同。target 是被引的那一块。 */
-export type MdRefLink = { link: number; block: number; run: number; start: number; end: number; label: string; target: { block: number; label: string } }
+type MdRefLink = { link: number; block: number; run: number; start: number; end: number; label: string; target: { block: number; label: string } }
 
 /** 行内公式、行内代码在识别时当成这一个字：里面的字不认，前后的字也不会连到一起。 */
 export const MARK = '￼'

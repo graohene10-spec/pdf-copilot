@@ -1,4 +1,4 @@
-import type { Director, Point } from './director'
+import { click, type Point, type Stage } from './director'
 import type { Play } from './lessons'
 
 /*
@@ -6,10 +6,9 @@ import type { Play } from './lessons'
  * 卡片可以钉成能拖的小窗；点链接跳过去，原处留一枚「跳转前」书签，Alt + ← 回来；菜单里还有「用 AI 识别…」。
  * 画面在 TourLinks.vue（按钮、预览卡片、跳过去的那一页、确认框），正文里的下划线在 TourWorld.vue。
  */
-type Stage = Director['api']
 export type RefId = 'thm' | 'eq'
 /** 一张预览卡片：哪一处引用、左上角在哪、钉住没有、里面往下滚了多少。 */
-export type Peek = { ref: RefId; at: Point; pinned: boolean; scroll: number }
+type Peek = { ref: RefId; at: Point; pinned: boolean; scroll: number }
 export type LinksScene = {
   /** 按钮：未识别 / 识别中（百分比）/ 已识别。菜单开着没有。 */
   phase: 'none' | 'indexing' | 'done'
@@ -24,7 +23,7 @@ export type LinksScene = {
   /** 「用 AI 识别书内引用？」确认框。 */
   confirm: boolean
 }
-export const freshLinks = (): LinksScene => ({ phase: 'none', percent: 0, menu: false, hover: '', peeks: [], away: false, back: false, confirm: false })
+const freshLinks = (): LinksScene => ({ phase: 'none', percent: 0, menu: false, hover: '', peeks: [], away: false, back: false, confirm: false })
 
 /* 正文里的两处引用和它们指向的地方。识别出来一共几处、AI 还要扫几页、预计多少 token，都是画出来的数。 */
 export const REFS: Record<RefId, { label: string; page: number }> = {
@@ -34,10 +33,6 @@ export const REFS: Record<RefId, { label: string; page: number }> = {
 export const FOUND = 126
 export const SCAN = { pages: 309, model: 'DeepSeek Flash', concurrency: 4, tokens: '52 万' }
 
-async function click(stage: Stage, target: string, at?: [number, number]) {
-  await stage.move(target, { at })
-  await stage.click()
-}
 /* 预览卡片挂在引用下面，左沿对齐。 */
 function below(stage: Stage, ref: RefId): Point {
   const box = stage.box(`.tw-ref-${ref}`)

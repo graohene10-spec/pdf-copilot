@@ -5,13 +5,13 @@
 // 不受跨域限制）；实在取不到的，换成同样大小的灰底占位。
 import { cropImageAsync } from './crop'
 
-export interface Box { left: number; top: number; width: number; height: number }
+interface Box { left: number; top: number; width: number; height: number }
 
 const intersects = (a: Box, b: Box) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
 const boxOf = (rect: DOMRect): Box => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })
 
 /** Top-level blocks of the rendered document (or the source view's <pre>) that the region touches. */
-export function regionBlocks(article: HTMLElement, region: Box) {
+function regionBlocks(article: HTMLElement, region: Box) {
   const blocks = [...article.querySelectorAll<HTMLElement>(':scope > div > *, :scope > pre')]
   return blocks.filter(block => !block.classList.contains('selection-box') && intersects(boxOf(block.getBoundingClientRect()), region))
 }

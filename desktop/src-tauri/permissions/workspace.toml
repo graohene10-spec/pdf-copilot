@@ -1,7 +1,12 @@
 [[permission]]
 identifier = "reading-workspace"
 description = "Read imported documents, manage library metadata, and use configured AI providers."
-commands.allow = ["list_documents", "import_documents", "save_summary", "reveal_document", "read_document", "update_document", "remove_document", "read_asset", "index_document", "get_setting", "set_setting", "get_credential", "set_credential", "native_connect", "native_send", "native_disconnect", "http_start", "http_cancel"]
+commands.allow = ["list_documents", "import_documents", "save_summary", "reveal_document", "read_document", "update_document", "rename_document", "remove_document", "read_asset", "index_document", "get_setting", "set_setting", "get_credential", "set_credential", "native_connect", "native_send", "native_disconnect", "http_start", "http_cancel"]
+
+[[permission]]
+identifier = "render-recovery"
+description = "Read renderer recovery records and status, and enable or disable Graphite."
+commands.allow = ["render_recovered", "render_status", "render_set_graphite"]
 
 [[permission]]
 identifier = "app-updates"

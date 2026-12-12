@@ -17,6 +17,8 @@ import { summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptio
 import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
 import LearningPlan from './LearningPlan.vue'
+import type { Jump } from '../reader/contract'
+import { documentLabel, sourceLabel } from '../reader/format'
 import type { SelectionPayload } from '../document/workspace'
 import QuizCard from './QuizCard.vue'
 import { parseLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
@@ -53,7 +55,7 @@ const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。
   side?: boolean; mainTitle?: string
   /** 外层窗口刚放进附属对话输入框的摘录，用来闪一下。 */
   arrived?: string }>()
-const emit = defineEmits<{ jump: [value: { page: number; rect?: any; line?: number }]; close: []; settings: []; error: [value: string]; clearSelection: []; conversation: [id: string]; manage: []; grab: [event: PointerEvent]; switchDocument: [id: string]; openConversation: [value: { documentId: string; conversationId: string }]
+const emit = defineEmits<{ jump: [value: Jump]; close: []; settings: []; error: [value: string]; clearSelection: []; conversation: [id: string]; manage: []; grab: [event: PointerEvent]; switchDocument: [id: string]; openConversation: [value: { documentId: string; conversationId: string }]
   /** 侧边对话打开 / 收起：整个助手窗口要加宽（或收回）的像素数，0 表示收起。 */
   side: [width: number]
   /** 大纲在屏幕左边滑进 / 滑出的开始与落定：阅读区每帧都在让位，外面照侧栏开合那样先停住 PDF、定住正文。 */
@@ -433,7 +435,7 @@ const compactAt = computed(() => Math.min(preferences.value.assistant.compactK *
 const contextRatio = computed(() => fullness(state.value.messages, compactAt.value))
 
 // ---- Answer rendering ----------------------------------------------------
-function jump(source: any) { emit('jump', { page: source.page, rect: source.rect, ...(source.line ? { line: source.line } : {}) }) }
+function jump(source: Jump) { emit('jump', { page: source.page, rect: source.rect, ...(source.line ? { line: source.line } : {}) }) }
 const { vAnswer, answerClick, copiedId, copyMessage } = useAnswerRendering({
   state, messages, effectiveAppearance, busy, jump, send,
   toggleDraft: conversationId => emit('draft', { conversationId }),
@@ -927,7 +929,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
                   <span v-for="item in message.excerpts || []" :key="item.id" class="sent-quote sent-excerpt" :data-tip="`${excerptLabel(item.from)}：${item.text.slice(0, 300)}`"><AppIcon :name="item.from === 'self' ? 'pin' : 'branch'" :size="10" />{{ item.text.slice(0, 40) }}{{ item.text.length > 40 ? '…' : '' }}</span>
                   <img v-for="(image, index) in (message.images || []).slice(0, 5)" :key="index" :src="image" alt="随问题发送的图片" data-tip="双击放大" @dblclick="viewSent(image, $event)" />
                   <span v-if="message.ask?.text" class="sent-quote" :title="message.ask.text">“{{ message.ask.text.slice(0, 60) }}{{ message.ask.text.length > 60 ? '…' : '' }}”</span>
-                  <span v-if="message.ask?.includeDocument" class="sent-doc"><AppIcon name="book" :size="11" />{{ document.kind === 'pdf' ? `文档 · 第 ${message.ask.page || 1} 页` : '文档' }}</span>
+                  <span v-if="message.ask?.includeDocument" class="sent-doc"><AppIcon name="book" :size="11" />{{ documentLabel(document.kind, message.ask) }}</span>
                 </div>
               </div>
             </template>
@@ -944,7 +946,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
             <div v-if="live(message) && !expanded.has(message.id) && message.reasoning?.trim()" class="thinking-direction" aria-live="off"><p>{{ message.reasoning.trim().slice(-1200) }}</p></div>
             <div v-if="message.reasoning && expanded.has(message.id)" class="reasoning-body">{{ message.reasoning }}</div>
             <!-- 参考原文收在 Thinking 里：点开思考过程时一起列出，平时不占地方。 -->
-            <div v-if="message.sources.length && expanded.has(message.id)" class="source-list"><p class="source-heading">参考原文 · {{ message.sources.length }} 段</p><button v-for="source in message.sources" :key="source.sourceId" @click="jump(source)"><span>{{ source.line ? `第 ${source.line} 行` : `第 ${source.page} 页` }}</span><small>{{ source.text }}</small></button></div>
+            <div v-if="message.sources.length && expanded.has(message.id)" class="source-list"><p class="source-heading">参考原文 · {{ message.sources.length }} 段</p><button v-for="source in message.sources" :key="source.sourceId" @click="jump(source)"><span>{{ sourceLabel(source) }}</span><small>{{ source.text }}</small></button></div>
             <div v-if="message.content" v-answer="message" class="answer-body" />
             <!-- 大纲出来、等读者点头时：就在这条回答下面列出来，带上开始键。大纲栏收着也看得到、点得到。 -->
             <div v-if="state.learning?.phase === 'plan' && state.learning.plan && isLastAnswer(message) && message.finishedAt && !message.failed" class="plan-inline">

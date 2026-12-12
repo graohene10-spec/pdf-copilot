@@ -3,7 +3,7 @@
 import { MARK, markdownReferences, type MdBlock } from './markdown-refs.ts'
 
 /** 包着引用的元素上挂的目标：被引的是第几块（按 collectBlocks 的顺序）和它的标签。 */
-export type MdRefTarget = { block: number; label: string }
+type MdRefTarget = { block: number; label: string }
 export type MdRefElement = HTMLElement & { refTarget?: MdRefTarget }
 export const REF_CLASS = 'md-ref-link'
 
@@ -15,7 +15,7 @@ const SKIP = 'pre, script, style, .iui, .explain-host, .ink-layer, .citation-hig
 const MARKED = 'code, .katex, .katex-display'
 
 /** 正文里的叶子块（按文档顺序）、每块对应的元素、每块每一段对应的文字节点（占位字是 null）。 */
-export type Collected = { blocks: MdBlock[]; elements: HTMLElement[]; nodes: (Text | null)[][] }
+type Collected = { blocks: MdBlock[]; elements: HTMLElement[]; nodes: (Text | null)[][] }
 
 export function collectBlocks(article: HTMLElement): Collected {
   const blocks: MdBlock[] = [], elements: HTMLElement[] = [], nodes: (Text | null)[][] = []
@@ -75,7 +75,7 @@ export function clearReferenceLinks(article: HTMLElement) {
 
 /** 识别一遍、把认出来的引用包起来，返回包了几处。作者自己写的链接里的不包（让给它，和 PDF 让给原书的链接一样），
  *  落在公式、代码上的也不包。一处引用跨几段字时每段包一个，只有第一段能用键盘聚焦。 */
-export function layReferenceLinks(article: HTMLElement, collected: Collected) {
+export function layReferenceLinks(collected: Collected) {
   const { links } = markdownReferences(collected.blocks)
   const groups = new Map<number, typeof links>()
   for (const link of links) { if (!groups.has(link.link)) groups.set(link.link, []); groups.get(link.link)!.push(link) }

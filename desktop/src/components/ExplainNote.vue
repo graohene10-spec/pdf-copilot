@@ -4,17 +4,17 @@ import { computed, onMounted, ref, watch } from 'vue'
 import ExplainBody from './ExplainBody.vue'
 import ThoughtChip from './ThoughtChip.vue'
 import AppIcon from './AppIcon.vue'
-// 标题、细线、按钮的样子写在 PDF 的解释卡片里，这里共用。
-import './ExplainCard.vue'
+import '../styles/explain-shared.css'
 import ExplainTitle from './ExplainTitle.vue'
-import { askExplain, dropNote, keepNote, rerunExplain, type Explain, type ExplainMode } from '../ai/explain'
+import { requestExplainMenu } from '../ui/explain-events'
+import type { Explain, ExplainMode, NoteActions } from '../ai/explain'
 
-const props = defineProps<{ item: Explain; kept: boolean; doc: string; line: number; size?: { width?: number; height?: number } }>()
+const props = defineProps<{ item: Explain; kept: boolean; doc: string; line: number; size?: { width?: number; height?: number }; actions: NoteActions }>()
 const emit = defineEmits<{ close: [] }>()
 // 解释写完就自动记下来，关掉文档再打开还在；不想留的点一下「已记入」取消，或者直接「关闭」。
 const saved = ref(true)
 const leaving = ref(false)
-function keep() { if (props.item.status !== 'done') return; saved.value = !saved.value; if (saved.value) keepNote(props.doc, props.line, props.item, size.value); else dropNote(props.doc, props.item.id) }
+function keep() { if (props.item.status !== 'done') return; saved.value = !saved.value; if (saved.value) props.actions.keep(props.doc, props.line, props.item, size.value); else props.actions.drop(props.doc, props.item.id) }
 // 大小：和 PDF 的卡片一样拖右下角调整（宽度最多到正文那么宽，高一点就只有正文滚动），记入文档时一起存下。
 const size = ref<{ width?: number; height?: number }>({ ...(props.size || {}) })
 const noteStyle = computed(() => ({ width: size.value.width ? `${size.value.width}px` : undefined, height: size.value.height ? `${size.value.height}px` : undefined }))
@@ -28,17 +28,17 @@ function startResize(event: PointerEvent) {
     width = Math.min(widest, Math.max(240, width + next.clientX - x)); height = Math.max(120, height + next.clientY - y); x = next.clientX; y = next.clientY
     size.value = { width: Math.round(width), height: Math.round(height) }
   }
-  const end = () => { handle.removeEventListener('pointermove', move); if (saved.value && props.item.status === 'done') keepNote(props.doc, props.line, props.item, size.value) }
+  const end = () => { handle.removeEventListener('pointermove', move); if (saved.value && props.item.status === 'done') props.actions.keep(props.doc, props.line, props.item, size.value) }
   handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', end, { once: true }); handle.addEventListener('pointercancel', end, { once: true })
 }
-function resetSize() { size.value = {}; if (saved.value && props.item.status === 'done') keepNote(props.doc, props.line, props.item, {}) }
-function menu(event: MouseEvent) { window.dispatchEvent(new CustomEvent('kaizhi:explain-menu', { detail: { kind: 'note', id: props.item.id, x: event.clientX, y: event.clientY } })) }
-function again(mode: Exclude<ExplainMode, 'ask'>) { rerunExplain(props.item, mode) }
+function resetSize() { size.value = {}; if (saved.value && props.item.status === 'done') props.actions.keep(props.doc, props.line, props.item, {}) }
+function menu(event: MouseEvent) { requestExplainMenu({ kind: 'note', id: props.item.id, x: event.clientX, y: event.clientY }) }
+function again(mode: Exclude<ExplainMode, 'ask'>) { props.actions.rerun(props.item, mode) }
 // 双击标题那一行（按钮除外）：自己问一句。
 const title = ref<{ begin: () => void }>()
 function startAsk(event: MouseEvent) { if (!(event.target as HTMLElement).closest('button, input')) title.value?.begin() }
 // 留下的释义换了讲法，存的也跟着换。
-watch(() => props.item.status, status => { if (status === 'done' && saved.value) keepNote(props.doc, props.line, props.item, size.value) }, { immediate: !props.kept })
+watch(() => props.item.status, status => { if (status === 'done' && saved.value) props.actions.keep(props.doc, props.line, props.item, size.value) }, { immediate: !props.kept })
 // 出现和关闭都带着高度一起变：下面的正文被慢慢推开、慢慢合拢，不会一下子跳。
 const root = ref<HTMLElement>()
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -46,7 +46,7 @@ const folded = { height: '0px', marginTop: '0px', marginBottom: '0px', paddingTo
 function open() { const style = getComputedStyle(root.value!); return { height: `${root.value!.offsetHeight}px`, marginTop: style.marginTop, marginBottom: style.marginBottom, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom, opacity: 1 } }
 onMounted(() => { if (root.value && !props.kept && !still()) { root.value.style.overflow = 'hidden'; root.value.animate([folded, open()], { duration: 280, easing: 'cubic-bezier(.22,.9,.28,1)' }).finished.then(() => { if (root.value) root.value.style.overflow = '' }, () => {}) } })
 function discard() {
-  dropNote(props.doc, props.item.id)
+  props.actions.drop(props.doc, props.item.id)
   if (!root.value || still()) { emit('close'); return }
   leaving.value = true
   root.value.style.overflow = 'hidden'
@@ -60,7 +60,7 @@ function discard() {
   <aside ref="root" class="explain-note" :class="{ leaving, saved, sized: Boolean(size.width || size.height) }" :style="noteStyle" contenteditable="false" @contextmenu.stop.prevent="menu">
     <div class="ec-head" @dblclick.stop="startAsk">
       <AppIcon class="ec-spark" name="sparkle" :size="13" />
-      <ExplainTitle ref="title" :item="item" :limit="60" @ask="askExplain(item, $event)" />
+      <ExplainTitle ref="title" :item="item" :limit="60" @ask="actions.ask(item, $event)" />
       <button type="button" class="ec-tool en-keep" :class="{ on: saved }" :disabled="item.status !== 'done'" :aria-pressed="saved" :aria-label="saved ? '已记入文档' : '记入文档'" :data-tip="saved ? '已记入文档（单击取消）' : '记入文档'" @click="keep"><AppIcon name="bookmark" :size="13" /></button>
       <button type="button" class="ec-tool" aria-label="关闭" data-tip="关闭" @click="discard"><AppIcon name="close" :size="12" /></button>
     </div>
