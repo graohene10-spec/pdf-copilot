@@ -13,7 +13,7 @@ import CaptureQuickPrompt from './components/CaptureQuickPrompt.vue'
 import { bookProgress, sessions, sessionsReady } from './ai/learning-map'
 import { allConversations, chatPhase, chatState, sendChat, closeChat, closeAllChats, configureRequests, stopChat, notices, dismissNotice, selectConversation, keepImage, pendingImages, setPendingImages, type Notice } from './ai/workspace'
 import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
-import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
+import { sourceId, isCopy, readerPaneStyle, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
 import type { Jump, ReaderInstance, Start } from './reader/contract'
@@ -2453,7 +2453,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         <section class="reading-main">
           <div v-if="opening && !multiPanel" class="reader-overlay"><GeoLoader /><p>正在打开 {{ stageDoc!.name }}…</p></div>
           <TransitionGroup tag="div" name="pane" class="reader-panes" :class="{ split: splitView, multi: multiPanel, dragging: draggingPanel }" @before-enter="panelResizeStart($event, true)" @before-leave="panelResizeStart($event, false)" @after-enter="panelResizeEnd($event)" @after-leave="panelResizeEnd($event)" @enter-cancelled="panelResizeEnd($event, true)" @leave-cancelled="panelResizeEnd($event, true)">
-            <section v-for="entry in readerCache" v-show="paneVisible(entry.id)" :key="entry.id" class="reader-pane" :class="{ focused: splitView && stageDoc!.id === entry.id, entering: enteringPane === entry.id, lifted: draggingPanel === `doc:${entry.id}` }" :style="{ order: panelOrder(`doc:${entry.id}`) }" :data-pane-id="entry.id" :data-panel-key="`doc:${entry.id}`" :aria-label="splitView ? `并排阅读：${entry.doc.name}` : undefined" @pointerdown.capture="pointerFocusPane($event, entry.id)" @pointerdown="paneToolbarGrab($event, entry.id)" @focusin="focusPane(entry.id)">
+            <section v-for="entry in readerCache" :key="entry.id" class="reader-pane" :class="{ focused: splitView && stageDoc!.id === entry.id, entering: enteringPane === entry.id, lifted: draggingPanel === `doc:${entry.id}` }" :style="readerPaneStyle(panels, entry.id)" :data-pane-id="entry.id" :data-panel-key="`doc:${entry.id}`" :aria-label="splitView ? `并排阅读：${entry.doc.name}` : undefined" @pointerdown.capture="pointerFocusPane($event, entry.id)" @pointerdown="paneToolbarGrab($event, entry.id)" @focusin="focusPane(entry.id)">
               <KeepAlive>
                 <component v-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" v-bind="entry.bindings()" />
               </KeepAlive>
