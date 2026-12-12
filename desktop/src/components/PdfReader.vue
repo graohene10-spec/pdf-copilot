@@ -2,7 +2,7 @@
 import { installTextSelection } from '../reader/text-selection'
 import { restoreCards, releaseCards } from '../ai/explain'
 installTextSelection()
-import { ref, shallowRef, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
+import { ref, shallowRef, triggerRef, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
@@ -238,6 +238,11 @@ async function runSearch() {
   if (!active || !pdf || loading.value || !normalizeSearchText(searchQuery.value) || searchComplete) return
   searchController?.abort()
   const controller = searchController = new AbortController(), document = pdf, current = epoch
+  let countFrame: number | undefined
+  function refreshCount() {
+    countFrame = undefined
+    triggerRef(searchMatches)
+  }
   searchBusy.value = true; searchStatus.value = '正在搜索文档…'
   try {
     const result = await scanPdfMatches(document, searchQuery.value, {
@@ -246,7 +251,11 @@ async function runSearch() {
         if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
         searchedPages = number
         if (!matches.length) return
-        searchMatches.value = [...searchMatches.value, ...matches.map(match => ({ ...match, page: number }))]
+        const results = searchMatches.value
+        for (const match of matches) results.push({ ...match, page: number })
+        // Navigation and highlights use every match immediately. Only batch the toolbar count.
+        if (results.length === matches.length) refreshCount()
+        else countFrame ??= requestAnimationFrame(refreshCount)
         const view = viewer?.views?.get(number)
         if (view) highlightSearch(view)
         if (searchCurrent.value < 0 && searchMatches.value.length > searchDesiredIndex) {
@@ -268,7 +277,13 @@ async function runSearch() {
   } catch (reason: any) {
     if (controller.signal.aborted || current !== epoch || document !== pdf) return
     searchBusy.value = false; searchStatus.value = reason?.message || '无法搜索文档文字。'
-  } finally { if (searchController === controller) searchController = undefined }
+  } finally {
+    if (countFrame !== undefined) {
+      cancelAnimationFrame(countFrame)
+      if (searchController === controller) refreshCount()
+    }
+    if (searchController === controller) searchController = undefined
+  }
 }
 function changeSearch() {
   stopSearch(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; searchDesiredIndex = 0; restoringSearch = false; searchStatus.value = ''; removeSearchHighlights()
