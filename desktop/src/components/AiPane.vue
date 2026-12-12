@@ -2,22 +2,21 @@
 import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { activityNote, seconds, count } from '../ai/message-format'
-import { noteLabel, excerptLabel, type QuotePop } from '../ai/message-preview'
+import { noteLabel, excerptLabel } from '../ai/message-preview'
 import { answerLabel, type Filled } from '../ai/quiz-answer'
 import { MEMORY_MODES, EFFORT_LABELS } from '../ai/pane-options'
 import { COMMANDS, type Btw } from '../ai/commands'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent } from 'vue'
 import 'katex/dist/katex.min.css'
-import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
-import { registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
-import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, type Message, type ChatState } from '../ai/workspace'
+import { useModelPicker } from '../ai/use-model-picker'
+import { isNative } from '../ai/native-models'
+import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, type Message, type ChatState } from '../ai/workspace'
 import { renderMarkdown } from '../ai/render'
 import { memoryMode } from '../ai/memory'
 import { summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
 import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
 import LearningPlan from './LearningPlan.vue'
-import { rangeText } from '../reader/selection-text'
 import type { Jump } from '../reader/contract'
 import { documentLabel, sourceLabel } from '../reader/format'
 import type { SelectionPayload } from '../document/workspace'
@@ -26,10 +25,10 @@ import { parseLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/
 import { normalizeLearning } from '../ai/learning-normalize'
 import { radioKeys } from '../ui/radio-keys'
 import { hintLearned } from '../ui/hints'
+import { useAnswerExcerpts } from '../ai/use-answer-excerpts'
 import { useAnswerRendering } from '../ai/use-answer-rendering'
 import { vMarquee } from '../ui/marquee'
-import { loadAiSettings, saveModelChoice, supportsFast } from '../ai/settings.mjs'
-import { warmNative } from '../ai/native.mjs'
+import { loadAiSettings } from '../ai/settings.mjs'
 import { ANTIGRAVITY_DISABLED, DEFAULT_APPEAL } from '../ai/antigravity-notice.mjs'
 import { confirmAntigravity, declinedAntigravity, needsAntigravityConsent } from '../ai/antigravity-consent'
 import { openAppealPage } from '../sdk/updater'
@@ -323,85 +322,13 @@ function endSideDrag() {
   sideDrag = undefined; document.documentElement.classList.remove('resizing-panels')
   try { localStorage.setItem(SIDE_KEY, String(sideWidth.value)) } catch { /* 存不下就只在这次有效 */ }
 }
-const quotePop = ref<QuotePop | null>(null)
-function readQuote(): QuotePop | null {
-  const selection = window.getSelection()
-  if (props.side || !selection || selection.isCollapsed || !selection.rangeCount || !pane.value) return null
-  const range = selection.getRangeAt(0)
-  const anchor = (range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)
-  const answer = anchor?.closest('.answer-body')
-  if (!answer || !pane.value.contains(answer) || answer.closest('.summary-card, .btw-card')) return null
-  const text = rangeText(range)
-  if (!text) return null
-  // 浮条挂在窗口最上层（不被助手窗口的边框裁掉），坐标按整个窗口算。
-  const rect = range.getBoundingClientRect()
-  return { from: answer.closest('.ai-pane.embedded') ? 'side' : 'main', text: text.slice(0, 8000), rect, left: rect.left + rect.width / 2, top: Math.max(48, rect.top - 8) }
-}
-let quoteFrame = 0
-function selectionChanged() { cancelAnimationFrame(quoteFrame); quoteFrame = requestAnimationFrame(() => { quotePop.value = readQuote() }) }
-// 量出浮条的实际宽度（手写体更宽）：太靠近窗口左右边缘就往里挪，始终一行、不被截断。
-const quoteEl = ref<HTMLElement>()
-watch(quotePop, () => void nextTick(() => {
-  const pop = quotePop.value, element = quoteEl.value, box = document.documentElement.clientWidth
-  if (!pop || !element || !box) return
-  const half = element.offsetWidth / 2
-  const left = Math.max(8 + half, Math.min(box - 8 - half, pop.left))
-  if (Math.abs(left - pop.left) > .5) quotePop.value = { ...pop, left }
-}))
-// 摘录飞过去：一张小纸条从选区飞进目标对话的输入框，落下后输入框上方多一枚摘录。
-function fly(text: string, from: DOMRect, target: HTMLElement | null | undefined) {
-  if (!pane.value || !target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve()
-  const box = pane.value.getBoundingClientRect(), goal = target.getBoundingClientRect()
-  const slip = document.createElement('div')
-  slip.className = 'note-flyer'
-  slip.textContent = text.length > 60 ? `${text.slice(0, 60)}…` : text
-  pane.value.append(slip)
-  const startX = from.left - box.left, startY = from.top - box.top
-  const endX = goal.left - box.left + 18, endY = goal.top - box.top + 8
-  const animation = slip.animate([
-    { transform: `translate(${startX}px, ${startY}px) scale(1)`, opacity: .95 },
-    { transform: `translate(${(startX + endX) / 2}px, ${Math.min(startY, endY) - 40}px) scale(.9) rotate(${endX > startX ? 3 : -3}deg)`, opacity: 1, offset: .45 },
-    { transform: `translate(${endX}px, ${endY}px) scale(.82)`, opacity: .2 },
-  ], { duration: 560, easing: 'cubic-bezier(.3,.7,.2,1)' })
-  return animation.finished.catch(() => {}).finally(() => slip.remove())
-}
-const arrivedNote = ref('')
-async function quoteAction(action: 'add' | 'side' | 'main') {
-  const pop = quotePop.value ?? readQuote()
-  if (!pop) return false
-  const target = action === 'add' ? pop.from : action
-  window.getSelection()?.removeAllRanges(); quotePop.value = null
-  if (target === 'side') openSide()
-  await nextTick()
-  const targetId = target === 'side' ? sideConversation(props.document.id, state.value.id, true)!.id : state.value.id
-  const field = target === 'side' ? pane.value?.querySelector<HTMLElement>('.ai-pane.embedded .composer-field') : composerField.value
-  await fly(pop.text, pop.rect, field || pane.value?.querySelector<HTMLElement>('.ai-side'))
-  const excerpt = addExcerpt(props.document.id, targetId, pop.text, action === 'add' ? 'self' : pop.from)
-  if (excerpt) { arrivedNote.value = excerpt.id; setTimeout(() => { if (arrivedNote.value === excerpt.id) arrivedNote.value = '' }, 1200) }
-  if (target === 'main') focusPrompt()
-  else void nextTick(() => pane.value?.querySelector<HTMLTextAreaElement>('.ai-pane.embedded .prompt-box textarea')?.focus())
-  return true
-}
-// Ctrl+↓ / Ctrl+→ / Ctrl+←：只在选中了这个窗口里回答的文字时接管，平时仍是书签跳转等原来的快捷键。
-function quoteKeys(event: KeyboardEvent) {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.defaultPrevented) return
-  const action = event.key === 'ArrowDown' ? 'add' : event.key === 'ArrowRight' ? 'side' : event.key === 'ArrowLeft' ? 'main' : null
-  if (!action) return
-  const pop = readQuote()
-  if (!pop || (action === 'side' && pop.from !== 'main') || (action === 'main' && pop.from !== 'side')) return
-  event.preventDefault(); event.stopPropagation()
-  quotePop.value = pop
-  void quoteAction(action)
-}
-// 摘录只占一行：图标表示来处，悬停看全文。
-const excerpts = computed(() => state.value.excerpts || [])
-// arrivedNote 在外层窗口里设置；附属对话里的摘录由外层带着 id 落进来，这里也要认得。
-const arrivedExcerpt = computed(() => props.arrived || arrivedNote.value)
-onMounted(() => { if (props.side) return; document.addEventListener('selectionchange', selectionChanged); window.addEventListener('keydown', quoteKeys, true) })
-onBeforeUnmount(() => { cancelAnimationFrame(quoteFrame); document.removeEventListener('selectionchange', selectionChanged); window.removeEventListener('keydown', quoteKeys, true) })
+const pane = ref<HTMLElement>()
+const composerField = ref<HTMLElement>()
+const { quotePop, quoteEl, quoteAction, excerpts, arrivedNote, arrivedExcerpt } = useAnswerExcerpts({
+  props, state, pane, composerField, openSide, focusPrompt,
+})
 
 // ---- Regenerate, branch and edit ----------------------------------------
-const pane = ref<HTMLElement>()
 let unwatch: (() => void) | undefined
 // 正在屏幕上的对话答完不需要提示；藏起来（去了文档库、窗口最小化）时才提示。
 watch(() => state.value.id, id => { unwatch?.(); unwatch = watchConversation(id, () => !!pane.value?.offsetParent && document.visibilityState === 'visible') }, { immediate: true })
@@ -544,105 +471,19 @@ function resize(event: PointerEvent) {
 }
 function endResize() { if (!resizeStart) return; resizeStart = undefined; try { localStorage.setItem(COMPOSER_KEY, String(composerHeight.value)) } catch {} }
 function resetResize() { composerHeight.value = 76; try { localStorage.removeItem(COMPOSER_KEY) } catch {} }
-const pickerOpen = ref(false)
-// 模型与强度抽屉第一次拉开后保持挂载，收起时才有回弹动画。
-const drawerMounted = ref(false)
-const pickerHost = ref<HTMLElement>()
-const composerField = ref<HTMLElement>()
-const pickerLoading = ref(false)
-const pickerError = ref('')
-let pickerRequest: AbortController | undefined
-const pickerModels = computed<{ id: string; name: string; efforts?: string[]; defaultEffort?: string; tiers?: { id: string; name?: string; description?: string }[] }[]>(() => {
-  const list: any[] = isNative(settings.value.provider) ? inventoryOf(settings.value.provider) : getProvider(settings.value.provider)?.models || []
-  const current = settings.value.model || ''
-  const extra = isNative(settings.value.provider) && !list.some(item => !item.id) ? [{ id: '', name: '模型默认' }] : []
-  const custom = current && !list.some(item => item.id === current) ? [{ id: current, name: current }] : []
-  return [...extra, ...custom, ...list]
+const {
+  pickerOpen, drawerMounted, pickerHost, pickerPanel, pickerModels, pickerLoading, pickerError,
+  modelLabel, retryLabel, fastChoice, tierChoice, bolts, chooseModel, chooseEffort, chooseFast, chooseTier,
+  refreshPickerModels, drawerEscape, closePicker, disposePicker,
+} = useModelPicker({
+  props, settings, busy, composerField,
+  onChoice() { if (props.side) emit('choice'); else sidePane.value?.applySettings(settings.value) },
 })
-const modelLabel = computed(() => pickerModels.value.find(item => item.id === (settings.value.model || ''))?.name || settings.value.model || '默认模型')
-// 回答下面的「重试」后面写上点下去会用的模型（和模型按钮上的名字一样）；用的是默认、说不出名字时只写「重试」。
-const retryLabel = computed(() => {
-  const id = settings.value.model || '', name = pickerModels.value.find(item => item.id === id)?.name
-  const shown = id ? name || id : name === '模型默认' ? '' : name
-  return shown ? `重试（${shown}）` : '重试'
-})
-// 主对话和附属对话各拿一份设置：一边换了模型，另一边的模型按钮和「重试（模型名）」也跟着换（发请求时两边都读存着的那份）。
-function commitChoice(model: string, effort: string, fast?: boolean, tier?: string) {
-  saveModelChoice(model, effort, fast, tier); settings.value = loadAiSettings()
-  if (props.side) emit('choice'); else sidePane.value?.applySettings(settings.value)
-}
-const fastChoice = computed(() => supportsFast(settings.value.provider) ? Boolean(settings.value.fast) : undefined)
-function chooseFast(value: boolean) { commitChoice(settings.value.model || '', settings.value.effort || '', value, value ? 'priority' : '') }
-// Codex 的速度档（标准 / 快速 / 超快，按当前模型有的来）：选了哪一档就记哪一档，发请求时再按模型核对。
-function chooseTier(id: string) { commitChoice(settings.value.model || '', settings.value.effort || '', id !== '', id) }
-const tierChoice = computed(() => {
-  const tiers = pickerModels.value.find(item => item.id === (settings.value.model || ''))?.tiers || []
-  const want = (settings.value as any).tier || (settings.value.fast ? 'priority' : '')
-  return tiers.some(item => item.id === want) ? want : ''
-})
-const speedyTier = computed(() => settings.value.provider === 'codex' && pickerModels.value.find(item => item.id === (settings.value.model || ''))?.tiers?.length ? tierChoice.value !== '' : Boolean(fastChoice.value))
-/** 模型按钮上画几道闪电：快速一道，超快两道，标准和省额度不画。 */
-const bolts = computed(() => !speedyTier.value ? 0 : tierChoice.value === 'flex' ? 0 : tierChoice.value === 'ultrafast' ? 2 : 1)
-// Codex：面板一出现就把小助手拉起来，第一次提问不用等冷启动。
-onMounted(() => { if (!props.side && settings.value.provider === 'codex') void warmNative() })
-function chooseModel(id: string) {
-  const model = pickerModels.value.find(item => item.id === id)
-  let effort = settings.value.effort || ''
-  if (effort && model?.efforts && !model.efforts.includes(effort)) effort = model.defaultEffort || ''
-  commitChoice(id, effort)
-}
-function chooseEffort(value: string) { commitChoice(settings.value.model || '', value) }
-function pickerOutside(event: PointerEvent) { if (event.target instanceof Node && !composerField.value?.contains(event.target)) pickerOpen.value = false }
-async function refreshPickerModels() {
-  if (pickerLoading.value || !isNative(settings.value.provider)) return
-  pickerError.value = ''
-  if (!(globalThis as any).__TAURI_INTERNALS__) { pickerError.value = '完整模型列表需在 Windows 桌面版中读取。'; return }
-  const request = new AbortController()
-  pickerRequest = request; pickerLoading.value = true
-  try {
-    let list: any[]
-    if (settings.value.provider === 'antigravity') {
-      const info: any = await getNativeStatus(request.signal, 'antigravity')
-      if (!info.installed || !info.loggedIn) throw new Error(info.installed ? 'Antigravity 尚未登录。' : '未找到 Antigravity CLI。')
-      list = await loadInventory('antigravity', request.signal)
-      if (request.signal.aborted || pickerRequest !== request) return
-    } else {
-    const info: any = await getNativeStatus(request.signal)
-    if (!info.compatible || !info.loggedIn) throw new Error(info.diagnostic || (info.loggedIn === false ? 'Codex 尚未登录。请先在 Codex 中登录。' : '未找到可用 Codex。'))
-    list = await getNativeModels(request.signal)
-    if (request.signal.aborted || pickerRequest !== request) return
-    registerNativeModelInventory(list)
-    }
-    if (!list.length) pickerError.value = '未读取到可用模型，可重新读取或打开 AI 设置。'
-  } catch (cause: any) {
-    if (!request.signal.aborted && pickerRequest === request) pickerError.value = cause?.message || String(cause)
-  } finally { if (pickerRequest === request) { pickerRequest = undefined; pickerLoading.value = false } }
-}
-const pickerPanel = ref<{ hintWheel: () => void }>()
-watch(pickerOpen, open => {
-  if (open) {
-    drawerMounted.value = true
-    // 抽屉拉开、模型排好之后再问要不要提醒滚轮（头一回打开时组件还在加载，多等一会儿）。
-    window.setTimeout(() => { if (pickerOpen.value) pickerPanel.value?.hintWheel() }, 700)
-    window.addEventListener('keydown', strayEscape, true)
-    document.addEventListener('pointerdown', pickerOutside, true)
-    if (isNative(settings.value.provider) && !inventoryOf(settings.value.provider).length) void refreshPickerModels()
-  } else {
-    document.removeEventListener('pointerdown', pickerOutside, true)
-    window.removeEventListener('keydown', strayEscape, true)
-    pickerRequest?.abort(); pickerRequest = undefined; pickerLoading.value = false
-  }
-})
-watch(busy, value => { if (value) pickerOpen.value = false })
 // 答完的那一下：输入栏外沿荡开一圈，停止键换回发送键，灰掉的控件亮回来。只放一次。
 const settled = ref(false)
 let settleTimer = 0
 watch(busy, (value, before) => { clearTimeout(settleTimer); settled.value = Boolean(before && !value); if (settled.value) settleTimer = window.setTimeout(() => { settled.value = false }, 950) })
 onBeforeUnmount(() => clearTimeout(settleTimer))
-function drawerEscape(event: KeyboardEvent) { if (!pickerOpen.value || event.defaultPrevented) return; event.preventDefault(); event.stopPropagation(); closePicker() }
-// 抽屉里的按钮在读取模型时会暂时禁用，焦点随之落回页面：这时 Esc 仍然收起抽屉。
-function strayEscape(event: KeyboardEvent) { if (event.key === 'Escape' && (document.activeElement === document.body || !document.activeElement)) drawerEscape(event) }
-function closePicker() { pickerOpen.value = false; void nextTick(() => pickerHost.value?.querySelector<HTMLElement>('.model-picker')?.focus()) }
 function historyEscape(event: KeyboardEvent) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (historyQuery.value) { historyQuery.value = ''; return } historyOpen.value = false; pane.value?.querySelector<HTMLElement>('.history-host button')?.focus() } }
 function historyOutside(event: PointerEvent) { if (!(event.target as Element)?.closest?.('.history-host')) historyOpen.value = false }
 watch(historyOpen, open => { deleteArmed.value = ''; if (open) { document.addEventListener('pointerdown', historyOutside, true); window.addEventListener('keydown', historyEscape, true) } else { document.removeEventListener('pointerdown', historyOutside, true); window.removeEventListener('keydown', historyEscape, true) } })
@@ -971,7 +812,7 @@ onMounted(() => {
   })
 })
 bindRailLifecycle()
-onBeforeUnmount(() => { pickerRequest?.abort(); document.removeEventListener('pointerdown', pickerOutside, true); window.removeEventListener('keydown', strayEscape, true); document.removeEventListener('pointerdown', historyOutside, true) })
+onBeforeUnmount(() => { disposePicker(); document.removeEventListener('pointerdown', historyOutside, true) })
 defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversation: startConversation, closeSide, summarize, revise, learn })
 </script>
 
