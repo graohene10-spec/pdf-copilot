@@ -61,6 +61,14 @@ namespace PdfCopilot {
             try { return Json.Parse(Utf8.GetString(bytes)); }
             finally { Array.Clear(bytes, 0, bytes.Length); }
         }
+        internal void WriteTextChunks(string id, string eventName, string text) {
+            for (int at = 0; at < text.Length;) {
+                int count = Math.Min(32768, text.Length - at);
+                if (at + count < text.Length && Char.IsHighSurrogate(text[at + count - 1])) count--;
+                Write(Json.Obj("id", id, "event", eventName, "text", text.Substring(at, count)));
+                at += count;
+            }
+        }
         internal void Write(object value) {
             byte[] bytes = Utf8.GetBytes(Json.Encode(value));
             if (bytes.Length >= MaxOutput) throw new InvalidDataException("Native response exceeds the browser limit.");
