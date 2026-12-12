@@ -4,6 +4,11 @@ import type { Legacy, ReaderPort } from './contract'
 type MarkdownReader = Pick<Legacy, 'goToPage' | 'getCaptureElements'> & { readonly body: HTMLElement | undefined }
 type MarkdownPort = Required<Pick<ReaderPort, 'jump' | 'watchCapture' | 'freezePaper'>> & { dispose(): void }
 
+/** 引用折成两行时按指着的那一行摆。 */
+export function markdownLinkRect(rects: readonly DOMRect[], x: number, y: number): DOMRect | undefined {
+  return rects.find(rect => y >= rect.top - 1 && y <= rect.bottom + 1 && x >= rect.left - 1 && x <= rect.right + 1) || rects[0]
+}
+
 export function createMarkdownPort(reader: MarkdownReader): MarkdownPort {
   let paperWatch: ResizeObserver | undefined
   let width: number | undefined
