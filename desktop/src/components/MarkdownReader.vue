@@ -10,6 +10,7 @@ import { markdownTextIndex, markdownSearchRanges, markdownSearchHighlighter } fr
 import { rectangleSelector } from '../../../extension/reader/selection.mjs'
 import { regionText, captureRegion } from '../reader/markdown-capture'
 import { usePdfInk } from '../reader/ink/use-ink'
+import type { InkView } from '../reader/ink/layers'
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
 import { selectionText } from '../reader/selection-text'
@@ -419,7 +420,7 @@ const inkPage = ref(1)
 /** The same `views` / `sizes` shape as the PDF viewer, with one "page" per top-level block (keyed by its source line). */
 function inkViewer() {
   const article = body.value, view = scroll.value
-  const views = new Map<number, { number: number; slot: HTMLElement }>()
+  const views = new Map<number, InkView>()
   if (!article || !view || raw.value || !rendered || (!ink.state.enabled && !ink.state.pageHasInk)) return { views, sizes: { get: () => undefined } }
   const bounds = view.getBoundingClientRect(), reach = bounds.height * 1.5
   for (const block of article.querySelectorAll<HTMLElement>(':scope > div > [data-source-line]')) {

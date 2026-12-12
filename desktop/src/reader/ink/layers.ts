@@ -22,9 +22,17 @@ interface Gesture {
   /** Select tool: the dashed box being dragged and how it combines with the current selection. */
   box?: HTMLElement; combine?: 'replace' | 'add' | 'toggle'; from?: [number, number]; to?: [number, number]
 }
+export interface InkView { number: number; slot: HTMLElement }
+interface InkSize { width: number; height: number }
+export type GetInkViewer = () => {
+  views: ReadonlyMap<number, InkView>
+  sizes?: { get(page: number): InkSize | undefined }
+  defaultSize?: InkSize
+} | undefined
+
 interface InkLayerOptions {
   container: HTMLElement
-  viewer: () => any
+  viewer: GetInkViewer
   /** UI state changed: history, current page contents or a status message. */
   onChange?: () => void
 }
@@ -44,7 +52,7 @@ export class InkLayers {
   colors: Record<InkTool, string> = { ...DEFAULT_COLORS }
   status = ''
   private container: HTMLElement
-  private viewer: () => any
+  private viewer: GetInkViewer
   private onChange?: () => void
   private layers = new Map<HTMLElement, Layer>()
   private observer: MutationObserver
@@ -148,8 +156,8 @@ export class InkLayers {
   sync() {
     const viewer = this.viewer()
     const live = new Set<HTMLElement>()
-    for (const view of viewer?.views?.values?.() || []) {
-      const slot = view?.slot as HTMLElement | undefined
+    if (viewer) for (const view of viewer.views?.values?.() || []) {
+      const slot = view?.slot
       if (!slot?.isConnected || !this.container.contains(slot)) continue
       live.add(slot)
       const page = Number(slot.dataset.page) || view.number
@@ -157,7 +165,7 @@ export class InkLayers {
       if (layer && (layer.page !== page || !layer.svg.isConnected || layer.svg.parentNode !== slot)) { this.detach(layer); layer = undefined }
       if (!layer) layer = this.attach(slot, page)
       const size = viewer.sizes?.get?.(page) || viewer.defaultSize
-      const aspect = size?.width > 0 && size?.height > 0 ? size.height / size.width : 1.294
+      const aspect = size && size.width > 0 && size.height > 0 ? size.height / size.width : 1.294
       if (Math.abs(aspect - layer.aspect) > 1e-6) {
         layer.aspect = aspect
         layer.svg.setAttribute('viewBox', `0 0 ${PAGE_UNITS} ${Math.round(PAGE_UNITS * aspect * 1000) / 1000}`)
