@@ -1,6 +1,8 @@
 // AI 识别书内引用的运行部分：统计有字的页、按设置的并发一页一页问、每页回来就存、暂停与续扫、重开书时读回。
 // 入口在书内链接按钮的菜单里：open() 打开确认框，扫描中 pause() 暂停；按钮的进度环看 state（done / total / status）。
 import { reactive } from 'vue'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { TextItem } from 'pdfjs-dist/types/src/display/api'
 import { complete, refscanChoice } from '../ai/complete'
 import { getModel } from '../ai/providers.mjs'
 import { loadApiKey } from '../ai/settings.mjs'
@@ -23,7 +25,7 @@ function wait(ms: number, signal: AbortSignal) {
 const stop = (error: any) => Object.assign(error, { fatal: true })
 
 /** identity：书的身份（referenceIdentity），存下的结果认它；changed：扫到的链接有变化，阅读器重铺下划线；error：要告诉读者的错误（提示条）。 */
-export function createRefScan(o: { pdf: any; documentId: string; identity: string; pdfjs: string; changed: () => void; error: (message: string) => void }) {
+export function createRefScan(o: { pdf: PDFDocumentProxy; documentId: string; identity: string; pdfjs: string; changed: () => void; error: (message: string) => void }) {
   const book = o.identity, records = new Map<number, ScanRecord>()
   let manifest: ScanManifest = { pdfjs: o.pdfjs, textPages: null, chunks: [] }
   let run: AbortController | undefined, counting: Promise<void> | undefined, saving: Promise<unknown> = Promise.resolve(), disposed = false
@@ -40,7 +42,8 @@ export function createRefScan(o: { pdf: any; documentId: string; identity: strin
   async function textOf(n: number): Promise<PageText> {
     const page = await o.pdf.getPage(n)
     const content = await page.getTextContent()
-    return { page: n, items: content.items, styles: content.styles, view: page.view }
+    // getTextContent 默认不开 includeMarkedContent，返回的都是文字项。
+    return { page: n, items: content.items as TextItem[], styles: content.styles, view: page.view }
   }
   const left = () => (manifest.textPages || []).filter(([page]) => !records.has(page))
   /** 按已扫的页定状态：全扫完是完成，扫过一些是暂停，一页没扫是空闲。 */
