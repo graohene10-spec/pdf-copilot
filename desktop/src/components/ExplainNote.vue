@@ -4,8 +4,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import ExplainBody from './ExplainBody.vue'
 import ThoughtChip from './ThoughtChip.vue'
 import AppIcon from './AppIcon.vue'
-// 标题、细线、按钮的样子写在 PDF 的解释卡片里，这里共用。
-import './ExplainCard.vue'
+import '../styles/explain-shared.css'
 import ExplainTitle from './ExplainTitle.vue'
 import { askExplain, dropNote, keepNote, rerunExplain, type Explain, type ExplainMode } from '../ai/explain'
 
