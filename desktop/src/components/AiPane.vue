@@ -2,7 +2,7 @@
 import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { activityNote, seconds, count } from '../ai/message-format'
-import { noteLabel, excerptLabel, plainText, type QuotePop, type Mark } from '../ai/message-preview'
+import { noteLabel, excerptLabel, type QuotePop } from '../ai/message-preview'
 import { answerLabel, type Filled } from '../ai/quiz-answer'
 import { shotKey, imageFiles, type Shot, type Viewing } from '../ai/composer-images'
 import { MEMORY_MODES, EFFORT_LABELS } from '../ai/pane-options'
@@ -41,6 +41,7 @@ import AppIcon from './AppIcon.vue'
 import AssistantMark from './AssistantMark.vue'
 import { greetingFor, placeholderFor, thinkingVerb, thinkingTitle, spinnerFor } from '../ai/greeting'
 import { useQuestionPrediction } from '../ai/use-question-prediction'
+import { useMessageScroll } from '../ai/use-message-scroll'
 import { cropImageAsync } from '../reader/crop'
 const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
@@ -426,7 +427,7 @@ function submitSetupEdit(message: Message) {
   const text = summaryRequest(props.document.title, options, editExtra.value)
   if (text === message.content.trim() && JSON.stringify(options) === JSON.stringify(state.value.summary.options)) return
   rememberSummaryOptions(options)
-  follow = true
+  setFollow(true)
   const id = resendQuestion({ ...props.document }, state.value.id, message.id, text, () => emit('settings'), options)
   if (!id) return
   if (id !== state.value.id) useConversation(id)
@@ -436,7 +437,7 @@ function startEditText(message: Message) { editing.value = message.id; editText.
 function cancelEdit() { editing.value = null; editOptions.value = null }
 function resend(message: Message, question: string) {
   // 重新回答最后一问才跟到底部；换的是中间某一条时，画面留在原处。
-  follow = message.id === lastQuestionId.value
+  setFollow(message.id === lastQuestionId.value)
   const id = resendQuestion({ ...props.document }, state.value.id, message.id, question, () => emit('settings'))
   if (id && id !== state.value.id) useConversation(id)
 }
@@ -599,145 +600,19 @@ async function copy(text: string) {
 }
 
 // ---- Scrolling and the question navigator ---------------------------------
-let renderFrame = 0
-function restoreScroll() { if (messageList.value) messageList.value.scrollTop = state.value.scrollTop }
-function rememberScroll() { if (messageList.value) state.value.scrollTop = messageList.value.scrollTop }
-function nearBottom() { const list = messageList.value; return !list || list.scrollHeight - list.scrollTop - list.clientHeight < 80 }
-let follow = true
-function scroll() { void nextTick(() => { if (messageList.value && follow) messageList.value.scrollTop = messageList.value.scrollHeight; updateRail() }) }
-function scheduleScroll() { if (!renderFrame) renderFrame = requestAnimationFrame(() => { renderFrame = 0; scroll() }) }
-watch(() => [conversationId.value, messages.value.length, messages.value.at(-1)?.content, messages.value.at(-1)?.reasoning], (value, previous) => {
-  // 换了一场对话（包括刚打开时，存着的对话晚一步才读出来）：不跟到底，但右边的问题刻度要按新对话重算，否则会空着或留着上一场的。
-  if (value[0] !== previous?.[0]) { void nextTick(updateRail); return }
-  if (value[1] !== previous?.[1]) follow = true
-  scheduleScroll()
+const {
+  rememberScroll, restoreScroll, setFollow, scheduleScroll, cancelScrollFrame, updateRail, bindRailLifecycle,
+  onScroll, thumb, railDown, railMove, railUp, marks, tickColumn, tickPointer, tickSlot, tickGrow,
+  tickHover, tickLeave, tickFocus, goToMark, hoverMark, hoverTop, previewEl, keepPreview, hidePreviewSoon, previewEscape, togglePin,
+} = useMessageScroll({
+  messageList, state, messages, conversationId,
+  pin: (id, pinned) => pinMessage(props.document.id, conversationId.value, id, pinned),
 })
-// 滚动时每帧只更新一次细滑块与「当前这一问」，不重算整条刻度（刻度只在内容变化时重算）。
-let scrollFrame = 0
 // 并排时整条头部都能按住拖动换位（标题也算：按住拖是换位，点一下才是打开对话记录）；右边那几个按钮和弹出的对话记录不算。
 function grabHeader(event: PointerEvent) {
   if (!props.draggable || (event.target as Element).closest('.header-button, .history-menu, input, textarea')) return
   emit('grab', event)
 }
-function onScroll() {
-  if (scrollFrame) return
-  scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; follow = nearBottom(); rememberScroll(); updateThumb() })
-}
-const marks = ref<Mark[]>([])
-const hoverMark = ref<Mark | null>(null)
-// Codex 式的提问刻度：全部排在右侧中间，指针靠近时像程序坞一样逐个放大，指着的那一条最长最深。
-const tickColumn = ref<HTMLElement>()
-const tickPointer = ref<number | null>(null)
-const hoverTop = ref(0)
-// 每条刻度占一整格、格与格首尾相接，指针在两条之间也落在某一条上，没有点不到的空隙。
-const tickSlot = computed(() => { const room = (messageList.value?.clientHeight || 400) - 96; return Math.max(3, Math.min(10, room / Math.max(1, marks.value.length))) })
-// 预览卡对准某一个刻度：按屏幕上的实际位置算。刻度栏是 top:50% 再 translateY(-50%) 居中的，
-// offsetTop 不算这段位移，用它会让卡片整体往下偏半个刻度栏。
-function railTop(tick: HTMLElement) {
-  const host = tickColumn.value?.offsetParent as HTMLElement | null, box = tick.getBoundingClientRect()
-  return box.top + box.height / 2 - (host?.getBoundingClientRect().top || 0)
-}
-function tickCenters() { const column = tickColumn.value; if (!column) return []; const top = column.getBoundingClientRect().top; return [...column.querySelectorAll<HTMLElement>('.rail-mark')].map(tick => { const box = tick.getBoundingClientRect(); return box.top + box.height / 2 - top }) }
-function tickGrow(index: number) {
-  if (tickPointer.value === null) return 0
-  const center = tickCenters()[index]
-  return center === undefined ? 0 : Math.max(0, 1 - Math.abs(center - tickPointer.value) / 34)
-}
-function tickHover(event: PointerEvent) {
-  const column = tickColumn.value
-  if (!column) return
-  const y = event.clientY - column.getBoundingClientRect().top
-  tickPointer.value = y
-  const centers = tickCenters()
-  let nearest = -1, best = Infinity
-  centers.forEach((center, index) => { const distance = Math.abs(center - y); if (distance < best) { best = distance; nearest = index } })
-  clearTimeout(previewTimer)
-  if (nearest >= 0) { hoverMark.value = marks.value[nearest]; const tick = column.querySelectorAll<HTMLElement>('.rail-mark')[nearest]; hoverTop.value = tick ? railTop(tick) : 0 } else hoverMark.value = null
-}
-// 离开刻度后卡片多留一会儿，指针能移到卡片上点「钉住」。
-let previewTimer: ReturnType<typeof setTimeout> | undefined
-function tickLeave() { tickPointer.value = null; hidePreviewSoon() }
-// 用键盘从刻度移到卡片上的「钉住」时，焦点还在卡片里就不收起。
-const previewEl = ref<HTMLElement>()
-function hidePreviewSoon() { clearTimeout(previewTimer); previewTimer = setTimeout(() => { if (!previewEl.value?.querySelector(':focus-visible')) hoverMark.value = null }, 220) }
-function keepPreview() { clearTimeout(previewTimer) }
-// Esc 先收起预览卡，不去关掉整个助手；焦点回到那条刻度上。
-function previewEscape(event: KeyboardEvent) {
-  const mark = hoverMark.value
-  if (!mark) return
-  event.preventDefault(); event.stopPropagation()
-  const fromPreview = previewEl.value?.contains(document.activeElement)
-  hoverMark.value = null
-  if (fromPreview) { quietFocus = true; tickColumn.value?.querySelector<HTMLElement>(`.rail-mark[data-id="${CSS.escape(mark.id)}"]`)?.focus(); quietFocus = false }
-}
-let quietFocus = false
-function togglePin(mark: Mark) {
-  mark.pinned = !mark.pinned
-  pinMessage(props.document.id, conversationId.value, mark.id, mark.pinned)
-  updateRail()
-  hoverMark.value = marks.value.find(item => item.id === mark.id) || null
-}
-function tickFocus(mark: Mark, event: FocusEvent) { if (quietFocus) return; clearTimeout(previewTimer); const tick = event.target as HTMLElement; hoverMark.value = mark; hoverTop.value = railTop(tick) }
-// 右侧导航条代替滚动条：细滑块表示当前视口，刻度是每一轮提问。
-const thumb = ref({ top: 0, height: 1, visible: false })
-/** 每一问在列表里的位置（像素），内容变化时重算，滚动时只拿来判断当前是哪一问。 */
-let markOffsets: number[] = []
-function updateThumb() {
-  const list = messageList.value
-  if (!list) return
-  const height = Math.max(1, list.scrollHeight)
-  const next = { top: list.scrollTop / height, height: Math.min(1, list.clientHeight / height), visible: list.scrollHeight > list.clientHeight + 4 }
-  const previous = thumb.value
-  if (Math.abs(previous.top - next.top) > 1e-4 || Math.abs(previous.height - next.height) > 1e-4 || previous.visible !== next.visible) thumb.value = next
-  if (!marks.value.length) return
-  const view = list.scrollTop + list.clientHeight / 3
-  let current = -1
-  markOffsets.forEach((offset, index) => { if (offset <= view) current = index })
-  marks.value.forEach((mark, index) => { if (mark.current !== (index === current)) mark.current = index === current })
-}
-function updateRail() {
-  const list = messageList.value
-  if (!list) return
-  const height = Math.max(1, list.scrollHeight)
-  const users = [...list.querySelectorAll<HTMLElement>('.ai-message.user')]
-  markOffsets = users.map(element => element.offsetTop)
-  if (users.length < 2) { marks.value = []; updateThumb(); return }
-  const index = new Map(messages.value.map((item, position) => [item.id, position]))
-  marks.value = users.map((element, position) => {
-    const at = index.get(element.dataset.id || '') ?? -1, message = messages.value[at], answer = messages.value[at + 1]
-    // 预览只要开头一百多字：先截一段再去掉 Markdown，长回答不必整篇过正则。
-    return { id: element.dataset.id || '', top: markOffsets[position]! / height, text: message?.content || '', answer: plainText(readableLearning(answer?.content || '').slice(0, 800)).slice(0, 140), current: false, pinned: Boolean(message?.pinned) }
-  })
-  updateThumb()
-}
-function goToMark(mark: Mark) {
-  follow = false
-  hoverMark.value = null
-  // 只滚动对话列表本身：scrollIntoView 在最后一问滚不到顶时会去滚外层容器，把整个窗格挤乱。
-  const list = messageList.value, target = list?.querySelector<HTMLElement>(`.ai-message.user[data-id="${CSS.escape(mark.id)}"]`)
-  if (list && target) list.scrollTo({ top: Math.min(list.scrollHeight - list.clientHeight, Math.max(0, target.offsetTop - 12)), behavior: 'smooth' })
-}
-let railDrag: { offset: number; rail: HTMLElement } | undefined
-function railRatio(event: PointerEvent, rail: HTMLElement) { const box = rail.getBoundingClientRect(); return (event.clientY - box.top - 8) / Math.max(1, box.height - 16) }
-function railDown(event: PointerEvent) {
-  if ((event.target as Element).closest('.rail-mark') || event.button !== 0) return
-  const rail = event.currentTarget as HTMLElement, list = messageList.value
-  if (!list) return
-  event.preventDefault()
-  const ratio = railRatio(event, rail)
-  // 点在滑块上就拖动；点在空白处先跳过去，再继续拖。
-  const onThumb = ratio >= thumb.value.top && ratio <= thumb.value.top + thumb.value.height
-  if (!onThumb) list.scrollTop = (ratio - thumb.value.height / 2) * list.scrollHeight
-  railDrag = { offset: onThumb ? ratio - thumb.value.top : thumb.value.height / 2, rail }
-  follow = false
-  rail.setPointerCapture(event.pointerId)
-}
-function railMove(event: PointerEvent) {
-  if (!railDrag || !messageList.value) return
-  messageList.value.scrollTop = (railRatio(event, railDrag.rail) - railDrag.offset) * messageList.value.scrollHeight
-}
-function railUp() { railDrag = undefined }
-let observer: ResizeObserver | undefined
 
 // ---- Composer: resizable field, context switch, model card -----------------
 const COMPOSER_KEY = 'kaizhi.composer.height'
@@ -1071,7 +946,7 @@ function adoptBtw(target: 'new' | 'append' | 'side') {
   closeBtw()
   if (target === 'new') useConversation(moved.id)
   else if (target === 'side') openSide()
-  else { follow = true; scheduleScroll(); focusPrompt() }
+  else { setFollow(true); scheduleScroll(); focusPrompt() }
 }
 /** 返回问出去没有：第一次用 Antigravity 前的确认框里点了取消，就什么都不加、纸条也不打开。 */
 async function askBtw(question: string): Promise<boolean> {
@@ -1117,7 +992,7 @@ async function runCommand(name: string, args: string) {
   if (name === 'outline') { toggleAdjust(); return }
   if (name === 'compress') {
     if (busy.value || compressing.value) { attachNote('请等这一轮回答结束再压缩。'); return }
-    follow = true; scheduleScroll()
+    setFollow(true); scheduleScroll()
     try { await compressConversation({ ...props.document }, state.value.id, args) }
     catch (error: any) { attachNote(error?.message || String(error)) }
     finally { scheduleScroll() }
@@ -1146,7 +1021,7 @@ function startLearn() {
   if (learning?.phase !== 'setup' || busy.value) return
   // 输入框里写的算作目标。
   if (prompt.value.trim()) learning.options.goal = [learning.options.goal, prompt.value.trim()].filter(Boolean).join('：')
-  prompt.value = ''; follow = true
+  prompt.value = ''; setFollow(true)
   void startLearning({ ...props.document }, { ...props.context }, askSettings, state.value.id, { ...learning.options })
 }
 // 回答写完才解析，只解析一次。
@@ -1159,19 +1034,19 @@ function quizzesOf(message: Message): Quiz[] {
 }
 const answerOf = (message: Message, quiz: Quiz) => messages.value.flatMap(item => item.learn || []).find(item => item.quizOf === message.id && item.index === quiz.index)
 function submitQuiz(message: Message, items: Filled[]) {
-  follow = true
+  setFollow(true)
   void answerQuiz({ ...props.document }, { ...props.context }, askSettings, state.value.id, message.id, items)
 }
 // 摸底的几道题一起交：各张卡片填的先记在这里。
 const filled = reactive(new Map<string, Filled>())
 function fill(message: Message, quiz: Quiz, answer: QuizAnswer | null, correct?: boolean) { const key = `${message.id}:${quiz.index}`; if (answer) filled.set(key, { quiz, answer, correct }); else filled.delete(key) }
 const filledOf = (message: Message) => quizzesOf(message).map(quiz => filled.get(`${message.id}:${quiz.index}`)).filter(Boolean) as Filled[]
-function startPlan() { follow = true; void acceptPlan({ ...props.document }, { ...props.context }, askSettings, state.value.id) }
+function startPlan() { setFollow(true); void acceptPlan({ ...props.document }, { ...props.context }, askSettings, state.value.id) }
 function planNode(node: PlanNode) { if (node.page) emit('jump', props.document.kind === 'pdf' ? { page: node.page } : { page: node.page, line: node.page }) }
 /** 大纲栏底下写的要求：发给助手，由它改大纲。改完之前大纲边上一圈流光。 */
 const revising = ref(false)
 function adjustOutline(how: string) {
-  follow = true; revising.value = true
+  setFollow(true); revising.value = true
   void send(`调整大纲：${how}`)
 }
 watch(busy, value => { if (!value) revising.value = false })
@@ -1215,7 +1090,7 @@ const requestTable = (message: Message) => state.value.summary ? parseSummaryReq
 async function revise(conversationId: string, text: string) {
   if (conversationId !== state.value.id) { useConversation(conversationId); await nextTick() }
   if (busy.value) { stop(); for (let wait = 0; wait < 40 && state.value.request; wait++) await new Promise(resolve => setTimeout(resolve, 50)) }
-  follow = true
+  setFollow(true)
   void send(text)
 }
 function send(question?: string) {
@@ -1237,7 +1112,7 @@ function send(question?: string) {
   const usesSelection = includeSelection.value && Boolean(selection?.image || selection?.text)
   const consumeCapture = props.consumeCapture
   const sentImages = [...attachments.value], sentKey = imageKey.value
-  follow = true
+  setFollow(true)
   return sendChat({ ...props.document }, { ...props.context }, () => { if (id === props.document.id) emit('settings') }, () => {
     // The request can be accepted after this pane closes or switches files.
     if (usesSelection) consumeCapture?.({ documentId: id, selection })
@@ -1245,7 +1120,7 @@ function send(question?: string) {
     if (typed) sentHistory.add(typed)
   }, question, { conversationId: state.value.id, attachments: sentImages })
 }
-onBeforeUnmount(() => { unwatch?.(); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(revealFrame); rememberScroll(); clearInterval(ticker) })
+onBeforeUnmount(() => { unwatch?.(); cancelScrollFrame(); cancelAnimationFrame(revealFrame); rememberScroll(); clearInterval(ticker) })
 // ---- Predicted next question --------------------------------------------------
 // 输入法正在拼字：输入框里还没有字，但猜到的问题和占位文字要让开。
 const composing = ref(false)
@@ -1261,16 +1136,9 @@ onMounted(() => {
     void nextTick(place)
     setTimeout(() => revealRest(() => void nextTick(place)), 260)
   })
-  // 输入框变高（多行、贴图）时消息区变矮：把滚动位置补上，原来看到的最后一行不被挡住。
-  let listHeight = 0
-  observer = new ResizeObserver(([entry]) => {
-    const list = messageList.value
-    if (list) { const now = entry.borderBoxSize[0].blockSize; if (listHeight && now < listHeight) list.scrollTop += listHeight - now; listHeight = now }
-    updateRail()
-  })
-  if (messageList.value) observer.observe(messageList.value)
 })
-onBeforeUnmount(() => { observer?.disconnect(); if (renderFrame) cancelAnimationFrame(renderFrame); pickerRequest?.abort(); document.removeEventListener('pointerdown', pickerOutside, true); window.removeEventListener('keydown', strayEscape, true); document.removeEventListener('pointerdown', historyOutside, true) })
+bindRailLifecycle()
+onBeforeUnmount(() => { pickerRequest?.abort(); document.removeEventListener('pointerdown', pickerOutside, true); window.removeEventListener('keydown', strayEscape, true); document.removeEventListener('pointerdown', historyOutside, true) })
 defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversation: startConversation, closeSide, summarize, revise, learn })
 </script>
 
