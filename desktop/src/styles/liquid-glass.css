@@ -117,7 +117,7 @@
   .app-topbar, .reading-pill, .library-search, .library-summary > div, .view-switch,
   .file-drop-target, .settings-group, .icon-button, .quiet-button,
   .ai-toggle, .import-button, .primary-button, .tab-library, .reader-zoom, .brand-symbol,
-  .sidebar-bottom button, .send-button, .secondary-action, .close-assistant,
+  .sidebar-bottom button, .send-button, .close-assistant,
   .suggestions button, .settings-close, .settings-footer button, .background-heading button,
   .quick-prompt-heading button, .danger-button, .dialog-actions button, .add-tag button,
   .composer-field, .source-list button, .secondary-button, .confirm-dialog, .selection-context,
@@ -179,7 +179,7 @@
 
 :is(
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
-  .sidebar-bottom button, .selection-ask, .send-button, .secondary-action, .close-assistant,
+  .sidebar-bottom button, .selection-ask, .send-button, .close-assistant,
   .suggestions button, .settings-close, .settings-footer button:not(.text-action),
   .background-heading button, .quick-prompt-heading button, .capture-quick-actions button,
   .danger-button, .dialog-actions button, .add-tag button, .source-list button, .secondary-button,
@@ -192,7 +192,7 @@
 
 :is(
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
-  .sidebar-bottom button, .send-button, .secondary-action, .close-assistant,
+  .sidebar-bottom button, .send-button, .close-assistant,
   .settings-close, .settings-footer button:not(.text-action), .background-heading button,
   .quick-prompt-heading button, .danger-button, .dialog-actions button, .add-tag button,
   .secondary-button, .card-star
@@ -208,7 +208,7 @@
 
 :is(
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
-  .sidebar-bottom button, .selection-ask, .send-button, .secondary-action, .close-assistant,
+  .sidebar-bottom button, .selection-ask, .send-button, .close-assistant,
   .suggestions button, .settings-close, .settings-footer button:not(.text-action),
   .background-heading button, .quick-prompt-heading button, .capture-quick-actions button,
   .danger-button, .dialog-actions button, .add-tag button, .source-list button, .secondary-button,

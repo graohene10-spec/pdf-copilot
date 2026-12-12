@@ -3953,13 +3953,6 @@ kbd {
   color: var(--accent-on);
 }
 
-.ai-selection-context .context-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
 .pdf-preview .textLayer,
 .pdf-preview .link-layer {
   visibility: hidden;
