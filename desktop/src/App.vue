@@ -2,6 +2,7 @@
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type Directive } from 'vue'
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
 import { groups, members, groupFilter, currentGroup, loadGroups, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
+import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
 import type { Doc } from './sdk/types'
 import AppIcon from './components/AppIcon.vue'
 import ClockChip from './components/ClockChip.vue'
@@ -149,7 +150,7 @@ let enteringTimer: ReturnType<typeof setTimeout> | undefined
 const splitCandidates = computed(() => {
   const shown = new Set(paneIds.value)
   const open = tabs.value.filter(tab => !shown.has(tab.doc.id)).map(tab => ({ id: tab.doc.id, name: tab.doc.name, kind: tab.doc.kind, open: true }))
-  const library = [...documents.value].filter(doc => !shown.has(doc.id) && !tabs.value.some(tab => tab.doc.id === doc.id)).sort((a, b) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt)).map(doc => ({ id: doc.id, name: doc.name, kind: doc.kind, open: false }))
+  const library = [...documents.value].filter(doc => !shown.has(doc.id) && !tabs.value.some(tab => tab.doc.id === doc.id)).sort(byRecent).map(doc => ({ id: doc.id, name: doc.name, kind: doc.kind, open: false }))
   return [...open, ...library]
 })
 // Tabs of the group sit next to each other in display order, so the strip can frame them.
@@ -272,24 +273,9 @@ const starredCount = computed(() => documents.value.filter(doc => doc.starred).l
 // 文档库排列：默认按最近阅读；用户拖动过后按自己排好的位置固定，新加入的文档排在最前。
 const LIBRARY_ORDER_KEY = 'library.order.v1'
 const libraryOrder = ref<string[]>([])
-const byRecent = (a: Doc, b: Doc) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt)
-// 排序方式：默认是最近阅读或自己拖好的顺序；也可以按加入时间、大小、名称、类别、阅读时间排，再点一次切换升降序。
-type SortKey = 'default' | 'added' | 'size' | 'name' | 'kind' | 'read'
-const SORTS: { key: SortKey; label: string }[] = [{ key: 'default', label: '默认排列' }, { key: 'added', label: '加入时间' }, { key: 'read', label: '阅读时间' }, { key: 'name', label: '文件名称' }, { key: 'size', label: '文件大小' }, { key: 'kind', label: '文件类别' }]
 const readSort = () => { try { const value = JSON.parse(localStorage.getItem('kaizhi.librarySort.v1') || '{}'); return { key: SORTS.some(item => item.key === value.key) ? value.key as SortKey : 'default', descending: value.descending !== false } } catch { return { key: 'default' as SortKey, descending: true } } }
 const librarySort = ref(readSort())
 watch(librarySort, value => { try { localStorage.setItem('kaizhi.librarySort.v1', JSON.stringify(value)) } catch { /* 无法保存时只在本次生效 */ } }, { deep: true })
-const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
-function sortValue(a: Doc, b: Doc, key: SortKey) {
-  switch (key) {
-    case 'added': return a.addedAt - b.addedAt
-    case 'read': return (a.lastOpenedAt || 0) - (b.lastOpenedAt || 0)
-    case 'size': return a.size - b.size
-    case 'name': return collator.compare(a.name, b.name)
-    case 'kind': return collator.compare(a.kind, b.kind) || collator.compare(a.name.split('.').pop() || '', b.name.split('.').pop() || '') || collator.compare(a.name, b.name)
-    default: return 0
-  }
-}
 // 排序菜单用应用自己的液态玻璃菜单，不用系统下拉框；当前那一项标出方向。
 // 点按钮弹出来的菜单：再点同一个按钮是收起。菜单自己在按下的那一刻就关了（点在它外面），紧跟着的这一下点击
 // 如果照常处理，就成了「关了又开」，看起来像点不掉。所以记下菜单是哪个按钮弹的；按下时它还开着，这一下点击就不再打开。
