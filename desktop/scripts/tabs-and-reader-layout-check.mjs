@@ -1,10 +1,10 @@
-// fix-178：整理检查脚本时查出来的 5 个应用毛病，每条一个针对性的检查（改前不过、改后过）。浏览器预览 + 本机假模型，页面只放行本机请求。
-//   node scripts/fix-178/checks.mjs <outDir> <section…> [port=1647 model=1648 combos=warm:light:1400x980,…]
-//   section：tabsend（标签条按 End 焦点落错）midclose（中键关标签）topbar（最小窗口下助手顶栏）outline（收起目录后比例回来）mixed（页宽不一的 PDF 适应宽度）
+// 标签交互、助手顶栏和 PDF 布局回归检查。浏览器预览 + 本机假模型，页面只放行本机请求。
+//   node scripts/tabs-and-reader-layout-check.mjs <outDir> <section…> [port=1647 model=1648 combos=warm:light:1400x980,…]
+//   section：tabsend（标签退场时的键盘焦点）midclose（中键关标签）topbar（默认和最窄助手栏）outline（收起目录后比例回来）mixed（页宽不一的 PDF 适应宽度）
 import { join } from 'node:path'
-import { startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output } from '../opt-174/lib.mjs'
-import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
-import { writePdf } from '../ui-check/lib.mjs'
+import { startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, output } from './opt-174/lib.mjs'
+import { seedOwnerLibrary } from './constructivist/owner-library.mjs'
+import { writePdf } from './ui-check/lib.mjs'
 
 const args = process.argv.slice(2), named = Object.fromEntries(args.filter(a => a.includes('=')).map(a => a.split('=')))
 const [outArg, ...sections] = args.filter(a => !a.includes('='))
@@ -20,7 +20,7 @@ const card = (page, name) => page.locator('.document-card', { has: page.locator(
 /** 文档库里多选几份、「打开」：第一份打开，其余放进标签页。 */
 async function openMany(page, names) {
   await toLibrary(page)
-  for (const [i, name] of names.entries()) await card(page, name).click(i ? { modifiers: ['Control'] } : { modifiers: ['Control'] })
+  for (const name of names) await card(page, name).click({ modifiers: ['Control'] })
   await page.locator('button[data-tip="打开第一份，其余放入标签页"]').click()
   await page.locator('.file-tab').nth(names.length - 1).waitFor(); await sleep(1500)
 }
