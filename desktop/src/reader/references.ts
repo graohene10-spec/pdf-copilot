@@ -187,7 +187,12 @@ function boxAt(line: Line, offset: number) {
   return { b, i, x: b.x + (offset - line.offsets[i]) * (b.right - b.x) / b.str.length }
 }
 
-type Candidate = { kind: RefKind; number: string; label: string; segments: Segment[]; qualified: boolean; chapterOrPage?: boolean; exerciseRef?: boolean; sectionRef?: boolean; weak?: '.' | '-' }
+type Candidate = {
+  kind: RefKind; number: string; label: string; segments: Segment[]; qualified?: boolean
+  chapterRef?: number | null // null 表示有章页限定，但不能按章号定位
+  pageLead?: boolean // 页首正文一开始就提到的带章号定理，可能承接上页的推论
+  exerciseRef?: boolean; sectionRef?: boolean; weak?: '.' | '-'
+}
 /**
  * 认作定义的一处。styled：标签字体有别于其后正文（无从比较时为 undefined）；heading：编号后紧跟（、设、：这类标题式写法。落选时按 cite 当引用。
  * bare：习题小节里只印编号的题头（"2.17. Prove that…"），要到 finish 按小节和连号核实；落选时不当引用。
@@ -199,7 +204,7 @@ type ExerciseDivision = { kind: 'start' | 'section' | 'title' | 'end'; chapter?:
 /** exercises：这一行是习题小节的标题（"Exercises"、"习题"）。 */
 type Mark = {
   margin: string; heading: boolean; roman?: number; backMatter: boolean; exercises: boolean; entries: Entry[]; weakOnly: boolean
-  division?: ExerciseDivision; line: number; ordinal: ReturnType<typeof ordinalHead>
+  chapterTitle?: number | null; division?: ExerciseDivision; line: number; ordinal: ReturnType<typeof ordinalHead>
   section: string | undefined; statement: ReturnType<typeof unnumberedStatement>
 }
 
@@ -234,7 +239,7 @@ function romanHeading(text: string) {
   return number
 }
 
-// 简单题号只补本地引用。检查整串（含 “1, 2, and 3” 和折行），不扩展例题等原有的编号匹配。
+// 本地补连前检查整串题号（含 “1, 2, and 3” 和折行），明写章号的交给章内匹配。
 const exerciseLabel = /(?:习题|(?<![a-z])ex(?:ercise)?s?\.?) */.source
 const exerciseItem = exerciseLabel + /(?:\( *\d+ *\)|\d+)/.source
 const exerciseWord = new RegExp(exerciseItem, 'i')
@@ -261,10 +266,14 @@ const exerciseSuffix = new RegExp(
   String.raw`^[\s,)]*(?:[(\[]\s*${exerciseCue})?` +
   String.raw`(?:${exerciseLocation}|(?:of|in|on|from)\s+the\b|(?:见\s*)?(?:${exercisePlaceZh}|[上下前后]\s*一?\s*(?:小节|[章节页])))`, 'i')
 
-function qualifiedExercises(text: string, preceding: string, following: string) {
-  // 独占上一行的 “Chapter 2” 是标题；“In Chapter 2,” 才能限定下一行的 “see Exercise 1”。
+// 独占上一行的 “Chapter 2” 是标题；“In Chapter 2,” 才能限定下一行的 “see Exercise 1”。
+function citationContext(preceding: string) {
   const previous = fold(preceding).trim()
-  const before = exerciseHeading.test(previous) ? '' : previous + ' '
+  return exerciseHeading.test(previous) ? '' : previous + ' '
+}
+
+function qualifiedExercises(text: string, preceding: string, following: string) {
+  const before = citationContext(preceding)
   const context = before + text + following
   const ranges: [number, number][] = []
   for (const list of context.matchAll(exerciseList)) {
@@ -276,28 +285,77 @@ function qualifiedExercises(text: string, preceding: string, following: string) 
   return ranges
 }
 
-// 末尾的章、页限定管到同一串并列引用的开头，遇到正文或句界就断开。
-function chapterList(text: string) {
-  if (!/\b(?:[cog0]hap(?:ter|\.)?|pp?\.|pages?)\s/i.test(text)) return
-  const suffix = /(?:\s*,\s*|\s+of\s+)[cog0]hap(?:ter|\.)?\s+[\p{L}\p{N}]+|\s*,\s*pp?\.\s+\d+\b/iuy
+const chapterWord = /\b(?:[cog0]hap(?:ters?)? +|(?:[cog0]hap|ch)\. *)/.source
+const chapterZh = /第 *[一二三四五六七八九十百零〇\d]+ *章/.source
+const explicitChapter = new RegExp('^(?:chapter\\b|' + chapterZh + ')', 'i')
+const chapterPrefix = new RegExp('(' + chapterWord + '[IVXLCDM\\d]+\\b(?: +(?:and|or) +[IVXLCDM\\d]+\\b)?|' +
+  chapterZh + ') *中? *的? *(?:[,:] *' + exerciseCue + ')?$', 'i')
+const chapterSuffix = new RegExp('^(?: *' + exercisePart + ')?(?: *, *| +(?:of|in) +| *\\( *)(' +
+  chapterWord + '[a-z\\d]+\\b|' + chapterZh + ')', 'i')
+const pagePrefix = /\bpages?\s+\d+(?:\s*,\s*\d+)*\s*,\s*$/i
+const pageSuffix = /^\s*,\s*pp?\.\s+\d+\b/i
+const outsideBook = /(?:\((?:19|20)\d\d\)|文献 *\[? *\d+ *\]?|【 *\d+ *】|\[ *[a-z\d.-]+ *(?:, *\d{4}[a-z]? *)?[\],:]) *[,:]? *中? *的? *$/i
+const namedAuthor = /^\s*(?:of|in|from) +[A-Z]\w+ *(?:\[\d|\((?:19|20)\d\d\))/
+const corollaryAfter = /^ *, *cor(?:s?|ollary|ollaries)\b\.? *\d*/i
+const sectionId = /(?:\bsec(?:tion)?\.?|§) *\d+(?:\.\d+)*/.source
+const sectionBefore = new RegExp(sectionId + '(?: *, *' + exerciseCue + '| +(?:of|in) +)$', 'i')
+const sectionAfter = new RegExp('^(?: *, *| +(?:of|in) +)' + sectionId, 'i')
+const parentBefore = /\b(?:theorem|thm\.?|prop(?:osition|\.)?|lemma) *\d+'? *, *$/i
+const listJoin = new RegExp('^ *' + exerciseJoin + '$', 'i')
+
+// 章、页限定管到同一串并列引用的两端。保留原文的编号切片，不把限定词并入链接。
+function chapterList(text: string, preceding: string, pageStart: boolean) {
+  const cue = /\b(?:[cog0]hap|ch\.|pp?\.|pages?\b)|章/i
+  if (!cue.test(text) && !cue.test(preceding)) return
   const group: Candidate[] = []
-  let previous = 0, pagePrefix = false
+  const context = citationContext(preceding)
+  // 只让有引导词的折行前缀跨行，避免把独立标题或上一条的后置章号带过来。
+  const lead = chapterPrefix.exec(context)
+  const wrapped = lead && /(?:\b(?:in|from|see) +|[见由用按] *)$/i.test(context.slice(0, lead.index))
+  let previous = 0, consumed = 0, before = ''
   return (cite: Candidate, start: number, end: number) => {
     const gap = text.slice(previous, start)
-    if (!/^\s*(?:,|and|to|[–—-])\s*$/i.test(gap)) {
-      group.length = 0
-      pagePrefix = /\bpages?\s+\d+(?:\s*,\s*\d+)*\s*,\s*$/i.test(gap)
-    }
+    const depends = group.at(-1)?.kind === 'corollary' && /^ +(?:of|to) +(?:the +)?$/i.test(gap) ||
+      cite.kind === 'corollary' && /^ *的 *$/.test(gap)
+    if (!depends && !listJoin.test(gap)) group.length = 0
+    // 上一条用过的后置章号不能又充当下一串的前缀。
+    if (!group.length) before = (!consumed && wrapped ? context : '') + text.slice(consumed, start)
     group.push(cite)
-    previous = suffix.lastIndex = end
-    if (pagePrefix || suffix.test(text)) {
-      for (const member of group) {
-        member.sectionRef = false
-        // 西文复数标签后的连字符也可能是范围，原编号解析会把它读成点号。
-        if (simple(member.number) || /^\w+s\.? *\d+ *- *\d+$/i.test(fold(member.label))) member.chapterOrPage = true
+    previous = end
+    const after = text.slice(end)
+    const prefix = chapterPrefix.exec(before), suffix = chapterSuffix.exec(after)
+    const head = before.slice(0, prefix?.index)
+    const left = (consumed || wrapped ? '' : context) + head
+    const endPage = pageSuffix.test(after)
+    const limited = endPage || pagePrefix.test(before) || sectionBefore.test(left)
+    const place = prefix || suffix
+    if (!place && !limited) {
+      const sub = corollaryAfter.exec(after) ?? sectionAfter.exec(after)
+      if (sub && chapterSuffix.test(after.slice(sub[0].length)) ||
+          cite.kind === 'corollary' && consumed && /^ *, *$/.test(before)) {
+        for (const member of group) member.chapterRef = null
       }
-      group.length = 0
+      return
     }
+    const right = after.slice(suffix?.[0].length)
+    // 不把别册、文献里的编号、带页码的勘误或定理下的推论连到本书同号条目。
+    const blocked = limited || prefix && suffix || group.some(m => m.kind !== cite.kind) || outsideBook.test(left) || namedAuthor.test(right) ||
+      exercisePrefix.test(left) || exerciseSuffix.test(right) || attachedCorollary.test(left) || corollaryAfter.test(right) ||
+      cite.kind === 'corollary' && parentBefore.test(left) || /^(?:[.·-]\d|的?推论)/.test(right)
+    // 只展开单章的正规缩写。复数和 OCR 损坏的章名只拦本章匹配。
+    const chapter = place && !blocked
+      ? exerciseChapter(place[1].replace(/^(?:chap(?:ter)? +|(?:chap|ch)\. *)/i, 'Chapter ')) : undefined
+    const pageLead = pageStart && !consumed && sharedCounter.has(cite.kind) && /^ *(?:the +)?$/i.test(head)
+    for (const member of group) {
+      member.sectionRef = false
+      if (pageLead) member.pageLead = true
+      // 西文复数标签后的连字符也可能是范围，原编号解析会把它读成点号。
+      if (simple(member.number)) member.chapterRef = chapter ?? null
+      else if (/^\w+s\.? *\d+ *- *\d+$/i.test(fold(member.label))) member.chapterRef = null
+    }
+    if (group.length > 1 && /\d/.test(text[start]) && exerciseQuantity.test(after)) cite.chapterRef = null
+    if (suffix) consumed = end + suffix[0].length
+    if (suffix || endPage) group.length = 0
   }
 }
 
@@ -362,17 +420,18 @@ function sectionCitation(preceding: string, before: string, after: string) {
   const prefix = fold(preceding) + ' ' + before
   const suffix = after.replace(/^ *(?:\([a-z]\) *)?/i, '')
   return !attachedCorollary.test(prefix) && !exercisePrefix.test(prefix) && !sectionRange.test(suffix) &&
-    !/^(?:[A-Z]\b|的?推论|,\s*[Cc]or(?:ollary\b|ollaries\b|\.)|(?:of|in|from) +[A-Z]\w+ *\[\d)/.test(suffix) && !exerciseSuffix.test(suffix)
+    !/^(?:[A-Z]\b|的?推论)/.test(suffix) && !corollaryAfter.test(suffix) && !namedAuthor.test(suffix) && !exerciseSuffix.test(suffix)
 }
 
-function scanLine(line: Line, text: string, col: Column, h: number, page: PageText, preceding: string, nextLine: Line | undefined, from = 0): Entry[] {
+function scanLine(line: Line, text: string, col: Column, h: number, page: PageText, preceding: string, nextLine: Line | undefined, pageStart: boolean, from = 0): Entry[] {
   const entries: Entry[] = []
-  // 同栏次行可给序号题的限定词和数量作证，其他引用只看逗号后的续行。链接仍切自本行。
-  const exercises = exerciseWord.test(text), comma = /,\s*$/.test(text)
-  const following = (exercises || comma) && nextLine && boxAt(nextLine, nextLine.text.search(/\S/)).x <= col.left + .5 * h
+  // 同栏次行可给序号题的限定词和数量作证，章号看逗号或 of/in 后的续行。链接仍切自本行。
+  const exercises = exerciseWord.test(text)
+  const wrap = /,\s*$/.test(text) || /\d\)? *$/.test(text) && nextLine && /^\s*(?:of|in) +ch(?:ap|\.)/i.test(nextLine.text)
+  const following = nextLine && (exercises || wrap) && boxAt(nextLine, nextLine.text.search(/\S/)).x <= col.left + .5 * h
     ? ' ' + fold(nextLine.text) : ''
   const outside = exercises ? qualifiedExercises(text, preceding, following) : []
-  const qualify = chapterList(comma ? text + following : text)
+  const qualify = chapterList(wrap ? text + following : text, preceding, pageStart)
   token.lastIndex = from
   let nextFigure = ''
   let match: RegExpExecArray | null
@@ -385,7 +444,7 @@ function scanLine(line: Line, text: string, col: Column, h: number, page: PageTe
         const printed = p[1] || p[3], end = problemRef.lastIndex
         const start = p[1] || p[2] === '问题' ? p.index : end - printed.length
         entries.push({ kind: 'exercise', number: problemNumberOf(printed), label: line.text.slice(start, end),
-          segments: segmentsOf(line, start, end), qualified: false })
+          segments: segmentsOf(line, start, end) })
         token.lastIndex = end
         continue
       }
@@ -437,7 +496,7 @@ function scanLine(line: Line, text: string, col: Column, h: number, page: PageTe
       if (!definition && !word && !eqCue.test(before) && !/^式/.test(tail)) {
         if (!next) {
           const weak = weakForm(printed, number, found.repaired, line.text.slice(0, index), after)
-          if (weak) entries.push({ kind, number, label: line.text.slice(start, end), segments: segmentsOf(line, start, end), qualified: false, weak })
+          if (weak) entries.push({ kind, number, label: line.text.slice(start, end), segments: segmentsOf(line, start, end), weak })
           continue
         }
         if (found.repaired || next.repaired) continue
@@ -476,13 +535,19 @@ function scanLine(line: Line, text: string, col: Column, h: number, page: PageTe
       /^\(? *\d+ *\. *\d+ *\)?$/.test(printed) && sectionCitation(preceding, before, after + following)
     for (;;) {
       const label = line.text.slice(start, end).replace(/\t/g, ' ')
-      const cite = { kind, number, label, segments: segmentsOf(line, start, end), qualified, exerciseRef, sectionRef }
+      const cite: Candidate = { kind, number, label, segments: segmentsOf(line, start, end), qualified, exerciseRef, sectionRef }
       qualify?.(cite, start, end)
-      if (definition) {
+      if (definition && cite.chapterRef === undefined) {
         entries.push({ target: { kind, number, label, page: page.page, x, y: b.y + b.h, column: col.span }, cite, styled, heading })
         break
       }
       entries.push(cite)
+      // 只在明确的章限定下补读 “1 or 2” 和 “1, 2, and 3” 的末项。
+      if (!next && qualify && isSimple) {
+        const joiner = /^ *(?:, *(?:and|or)|or) +/i.exec(text.slice(end))
+        const last = joiner && readNumber(text, end + joiner[0].length)
+        if (last && (cite.chapterRef && /s\.?$/i.test(word) || chapterSuffix.test(text.slice(last.end)))) next = last
+      }
       if (!next || conclusion || isSimple !== simple(next.number)) break
       if (printed.startsWith('(') !== next.printed.startsWith('(')) {
         // 逗号也能起新分句，西文跨类型并列须有 and 作证。
@@ -504,8 +569,24 @@ function scanLine(line: Line, text: string, col: Column, h: number, page: PageTe
   return entries
 }
 
+// 只接正文末尾的推论引导词。页脚数字和有标记、另起小字的脚注不算正文。
+function endsInCorollary(lines: Line[], view: number[] | undefined, h: number) {
+  let end = lines.length - 1, tallest = 0
+  if (/^\s*\d+\s*$/.test(lines[end].text) && marginKey(lines[end], view, h, true)) end--
+  for (let i = end; i > 0; i--) {
+    const note = lines[i], above = lines[i - 1]
+    tallest = Math.max(tallest, note.boxes[0].h)
+    if (tallest < .95 * above.boxes[0].h && above.y - note.y >= 1.5 * h && /^\s*(?:[*†‡]|\d+[.)]?\s)/.test(note.text)) {
+      end = i - 1
+      break
+    }
+  }
+  return end >= 0 && attachedCorollary.test(fold(lines[end].text) + ' ')
+}
+
 function scanPage(page: PageText, noOutline: boolean, { columns, h } = layout(page)) {
   const marks: Mark[] = []
+  let pageStart = true
   for (const col of columns) {
     for (let i = 0; i < col.lines.length; i++) {
       const visual = col.lines[i], previous = col.lines[i - 1]
@@ -536,7 +617,10 @@ function scanPage(page: PageText, noOutline: boolean, { columns, h } = layout(pa
       const backMatter = noOutline && /^(?:INDEX|ERRATA|CORRIGENDA|(?:[A-Z]+\s+)*CORRECTIONS)$/.test(title)
       let ocr = scannedHeading(line, folded, col, h, page)
       if (ocr && continuesLine(preceding)) ocr = undefined
-      const entries = scanLine(line, folded, col, h, page, preceding, col.lines[i + 1], ocr?.end)
+      const entries = scanLine(line, folded, col, h, page, preceding, col.lines[i + 1], pageStart, ocr?.end)
+      // 带页码的书眉可以隔在推论与母定理之间，普通正文即使没有编号也会断开。
+      pageStart = pageStart && i === 0 && !!margin && !heading && !entries.length &&
+        (bareFolio || /^(?:\d{1,4}(?:\s+[A-Z][^.!?]*)?|[A-Z][^.!?]*\s+\d{1,4})$/.test(title))
       const first = ocr?.claim || readProblemHead(line, folded, col, h, page, preceding) || bareNumber(line, folded, col, h, page)
       // 带页码的题头也要留下书眉指纹，才能排除另一页文字框合并后看不出页码的同一行。
       if (first && !('bare' in first && bareFolio)) {
@@ -546,15 +630,20 @@ function scanPage(page: PageText, noOutline: boolean, { columns, h } = layout(pa
       const ordinal = bareFolio ? undefined : ordinalHead(line, folded, col, h, page)
       const division: ExerciseDivision | undefined = chapter !== undefined
         ? { kind: 'start', chapter } : exerciseDivision(title, prefix, line, col, h, noOutline)
+      // “第 2 章定理 3” 本身不能给后文划章，节号的首段也不能代替明确的章标题。
+      const chapterTitle = division?.kind === 'end' || /^(?:appendix\b|附录)/i.test(title) ? null :
+        !entries.length && explicitChapter.test(title) && !/,|^\w+ +\d+ +[a-z]/.test(title)
+          ? division?.chapter : undefined
       const section = sectionNumber(title, division)
       const statement = unnumberedStatement(line, folded, col, h, page)
       if (heading || exercises || first || entries.length || backMatter || ordinal || division || section !== undefined || statement) {
         const weakOnly = !!margin && !heading && !exercises && !first && entries.every(e => 'weak' in e)
-        marks.push({ margin, heading, exercises, entries, weakOnly, roman: chapter, backMatter, division, line: i, ordinal, section, statement })
+        marks.push({ margin, heading, exercises, entries, weakOnly, roman: chapter, chapterTitle, backMatter, division, line: i, ordinal, section, statement })
       }
     }
   }
-  return marks
+  const last = columns.at(-1)
+  return { marks, corollary: last && endsInCorollary(last.lines, page.view, h) }
 }
 
 const exercisesTitle = /^\s*(?:(?:miscellaneous +)?exercises(?: +\*)?|习\s*题|练\s*习)(?:\s*:)?\s*$/i
@@ -583,7 +672,7 @@ function readProblemHead(line: Line, folded: string, col: Column, h: number, pag
       return
     }
     const n = problemNumberOf(s).replace(/B/g, '8'), number = section + 'P' + n, label = line.text.slice(start, end)
-    const cite: Candidate = { kind: 'exercise', number, label, segments: segmentsOf(line, start, end), qualified: false }
+    const cite: Candidate = { kind: 'exercise', number, label, segments: segmentsOf(line, start, end) }
     readings.push({ k: +n, clean, claim: { cite, heading: true,
       target: { kind: 'exercise', number, label, page: page.page, x, y: b.y + b.h, column: col.span } } })
   }
@@ -727,7 +816,7 @@ function numberedExercises(pages: [number, Mark[]][], repeated: Set<string>, sta
         }
       }
       for (const entry of mark.entries) {
-        if (!('segments' in entry) || !entry.exerciseRef || entry.chapterOrPage) continue
+        if (!('segments' in entry) || !entry.exerciseRef || entry.chapterRef !== undefined) continue
         if (!group) {
           if (body && !body.heads) body.refs.push(entry)
           continue
@@ -857,7 +946,7 @@ function bareNumber(line: Line, folded: string, col: Column, h: number, page: Pa
   const label = line.text.slice(start, end), number = match[2].replace(/ /g, '')
   return {
     target: { kind: 'exercise', number, label, page: page.page, x, y: b.y + b.h, column: col.span },
-    cite: { kind: 'exercise', number, label, segments: segmentsOf(line, start, end), qualified: false },
+    cite: { kind: 'exercise', number, label, segments: segmentsOf(line, start, end) },
     styled: isStyled(line, b, end, page), heading: true, bare: true,
   }
 }
@@ -920,14 +1009,14 @@ function scannedHeading(line: Line, folded: string, col: Column, h: number, page
   const label = line.text.slice(start, end)
   const claim: Claim = {
     target: { kind, number, label, page: page.page, x, y: b.y + b.h, column: col.span },
-    cite: { kind, number, label, segments: segmentsOf(line, start, end), qualified: false },
+    cite: { kind, number, label, segments: segmentsOf(line, start, end) },
     styled: isStyled(line, b, end, page), heading: true,
   }
   return { claim, end }
 }
 
 type Site = { target: RefDefinition; scope: number; order: number }
-type ChapterTargets = Map<string, RefDefinition | null>
+type ChapterTargets = { printed: Map<string, RefDefinition | null>; exercises?: Map<string, RefDefinition> | null }
 type Placed<T> = { entry: T; page: number; scope: number; order: number; chapter?: ChapterTargets }
 type Source = Placed<Candidate>
 
@@ -972,7 +1061,6 @@ function arbitrate(claims: Placed<Claim>[]) {
 
 function resolve(source: Source, exact: Site[], shared: Site[]) {
   const { entry, scope, order } = source
-  if (entry.qualified) return
   if (!simple(entry.number)) {
     const sites = exact.length ? exact : shared
     return sites.length === 1 ? sites[0].target : undefined
@@ -1050,23 +1138,29 @@ function romanChapters(pages: [number, Mark[]][], repeated: Set<string>) {
       if (!firstChapter.has(key)) firstChapter.set(key, chapter)
       else if (firstChapter.get(key) !== chapter) {
         if (!reused.has(counter)) reused.set(counter, new Set())
-        if (reused.get(counter)!.add(number).size === 3) return starts
+        if (reused.get(counter)!.add(number).size === 3) return { starts, local: true }
       }
     }
   }
+  // 明写了章号的引用只需要连续的章界。无章号的本地匹配仍须有三组跨章重号。
+  return { starts, local: false }
 }
 
 export function createReferenceIndex(options?: { outline?: Outline[] }) {
-  const pages = new Map<number, Mark[]>()
+  const pages = new Map<number, ReturnType<typeof scanPage>>()
   const outline = options?.outline ?? []
   const noOutline = !outline.length
   const starts = new Map<number, OutlineStart>()
+  const chapterStarts = new Map<number, { number: number | null; depth: number }>()
   for (const { page, depth, title } of outline) {
     if (page === null) continue
+    const text = fold(title).trim(), prefix = headingPrefix(text) ?? extraExerciseHeading(text)
+    const chapter = prefix ? exerciseChapter(prefix) : romanHeading(text)
+    if (chapter && explicitChapter.test(text)) {
+      chapterStarts.set(page, { number: chapterStarts.has(page) ? null : chapter, depth })
+    }
     const start = starts.get(page)
     if (!start || start.depth < depth) {
-      const text = fold(title).trim(), prefix = headingPrefix(text) ?? extraExerciseHeading(text)
-      const chapter = prefix ? exerciseChapter(prefix) : romanHeading(text)
       starts.set(page, { depth, count: 1, exercises: exercisesTitle.test(text), chapter })
     } else if (start.depth === depth) start.count++
   }
@@ -1075,7 +1169,9 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
     addPage(page: PageText, arranged?: ReturnType<typeof layout>) { pages.set(page.page, scanPage(page, noOutline, arranged)) },
     finish(): { links: Map<number, RefLink[]>; definitions: RefDefinition[] } {
       const repeated = new Set<string>(), seen = new Set<string>()
-      for (const marks of pages.values()) {
+      const ordered: [number, Mark[]][] = []
+      for (const [page, { marks }] of pages) {
+        ordered.push([page, marks])
         const keys = new Set<string>()
         // 新记下的弱引用也要排除书眉，但不能让原本只出现一次的定义被当成书眉。
         for (const { margin, weakOnly, entries } of marks) if (margin && (!weakOnly || entries.length)) {
@@ -1088,9 +1184,19 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
       const counters = new Map<string, Site[]>()
       const problemLast = new Map<string, { k: number; page: number }>()
       let boundary = 0, scope = 0, nextScope = 0, order = 0
-      const ordered = [...pages].sort(([a], [b]) => a - b), followed = followedBare(ordered, repeated)
-      const chapters = noOutline ? romanChapters(ordered, repeated) : undefined
-      let chapter: ChapterTargets | undefined = chapters && new Map(), chaptersLeft = chapters?.size ?? 0
+      ordered.sort(([a], [b]) => a - b)
+      const followed = followedBare(ordered, repeated)
+      const roman = noOutline ? romanChapters(ordered, repeated) : undefined
+      const localChapters = roman?.local
+      const numbered = numberedExercises(ordered, repeated, starts)
+      const named = new Map<number, ChapterTargets | null>()
+      let chapter: ChapterTargets | undefined = localChapters ? { printed: new Map() } : undefined
+      let chapterNumber = 0, chapterDepth = -1
+      const beginChapter = (n: number) => {
+        chapterNumber = n
+        chapter = { printed: new Map() }
+        named.set(n, named.has(n) ? null : chapter)
+      }
       // 首题须靠近小节标题且有后继佐证；其后容 OCR 漏掉一两题。
       let exercises: { head: string; n: number } | number | undefined
       const accept = (entry: Claim) => {
@@ -1106,7 +1212,18 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
         // 目录只定位到页。正文有标题时按行分界，同页多节无法定位时放弃局部匹配。
         let uncertain = false
         while (boundary < boundaries.length && boundaries[boundary] <= page) {
-          const start = boundaries[boundary++], count = starts.get(start)!.count
+          const start = boundaries[boundary++], { count, depth } = starts.get(start)!
+          // 书签只能定位到页。页内有明确章标题时，从标题行才换章。
+          const bookmark = chapterStarts.get(start)
+          if (bookmark) {
+            chapterDepth = bookmark.depth
+            if (start !== page || !marks.some(m => m.chapterTitle && !repeated.has(m.margin))) {
+              if (bookmark.number) beginChapter(bookmark.number)
+              else chapter = undefined
+            }
+          } else if (depth <= chapterDepth) {
+            chapter = undefined
+          }
           const headings = start === page ? marks.filter(m => m.heading && !repeated.has(m.margin)).length : 0
           if (count > 1 && headings < count) {
             scope = 0
@@ -1119,11 +1236,23 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
         for (const mark of marks) {
           const { margin, heading, exercises: title, entries } = mark
           if (repeated.has(margin)) continue
-          if (chapters && mark.roman !== undefined) {
-            if (chapters.has(mark)) { scope = ++nextScope; chapter = new Map(); chaptersLeft-- }
-            continue
+          if (roman) {
+            if (roman.starts.has(mark)) {
+              beginChapter(chapterNumber + 1)
+              if (localChapters) scope = ++nextScope
+            }
+            if (localChapters && mark.roman !== undefined) continue
+            if ((mark.backMatter || mark.chapterTitle === null) && chapter && chapterNumber === roman.starts.size) {
+              if (localChapters) scope = ++nextScope
+              chapter = undefined
+            }
+          } else if (mark.chapterTitle && (mark.roman === undefined || chapterStarts.has(page))) {
+            beginChapter(mark.chapterTitle)
+          } else if (mark.chapterTitle === null) chapter = undefined
+          if (title && chapter) {
+            // 标题重现时即使只认出一组题头，也不能拿它代表全章。
+            chapter.exercises = chapter.exercises === undefined ? numbered.groups.get(mark) ?? null : null
           }
-          if (mark.backMatter && chapter && !chaptersLeft) { scope = ++nextScope; chapter = undefined }
           if (heading && !uncertain) scope = ++nextScope
           if (heading) exercises = undefined
           if (title) exercises = page
@@ -1147,8 +1276,12 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
               }
             }
             order++
-            if ('segments' in entry) sources.push({ entry, page, scope, order, chapter })
-            else claims.push({ entry, page, scope, order, chapter })
+            if ('segments' in entry) {
+              // 题干写出本章号也不能跳回题头，指向别章同号题则保留。
+              if (mark.ordinal && entry.chapterRef === chapterNumber && entry.kind === 'exercise' &&
+                  chapter?.exercises?.get(entry.number) === mark.ordinal.target) continue
+              sources.push({ entry, page, scope, order, chapter })
+            } else claims.push({ entry, page, scope, order, chapter })
           }
         }
       }
@@ -1162,7 +1295,10 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
         definitions.push(target)
         const keys = [target.kind + '/' + target.number]
         // 同章可以跨节重号，只有仲裁后唯一的同种定义才可作目标。
-        if (claim.chapter && simple(target.number)) claim.chapter.set(keys[0], claim.chapter.has(keys[0]) ? null : target)
+        if (claim.chapter && simple(target.number)) {
+          const { printed } = claim.chapter
+          printed.set(keys[0], printed.has(keys[0]) ? null : target)
+        }
         if (sharedCounter.has(target.kind)) keys.push('shared/' + target.number)
         for (const key of keys) {
           if (!counters.has(key)) counters.set(key, [])
@@ -1170,19 +1306,32 @@ export function createReferenceIndex(options?: { outline?: Outline[] }) {
         }
       }
       const resolveWeak = weakResolver(definitions, counters)
-      const numbered = numberedExercises(ordered, repeated, starts)
       const sections = sectionReferences(ordered, repeated, starts, numbered.groups, sources, definitions)
       definitions.push(...numbered.definitions)
       for (const source of sources) {
         const { entry, page } = source
-        if (chapters && (entry.chapterOrPage || entry.qualified)) continue
-        const key = entry.kind + '/' + entry.number, exact = counters.get(key) || []
-        const shared = sharedCounter.has(entry.kind) ? counters.get('shared/' + entry.number) || [] : []
-        // 已有同号例题或习题时，即使目标有歧义，也不改投只印序号的题头。
-        const local = numbered.targets.get(entry)
-        const target = local && !(source.chapter ? source.chapter.has(key) : exact.length) ? local :
-          chapters && simple(entry.number) ? source.chapter?.get(key) :
-          entry.weak ? resolveWeak(source, exact) : resolve(source, exact, shared) ?? sections.get(entry)
+        const key = entry.kind + '/' + entry.number
+        let target: RefDefinition | null | undefined
+        if (entry.chapterRef !== undefined && (named.size || chapterStarts.size)) {
+          if (entry.pageLead && pages.get(page - 1)?.corollary) continue
+          const destination = entry.chapterRef && named.get(entry.chapterRef)
+          if (!destination || roman && !source.chapter) continue
+          const printed = destination.printed.get(key)
+          target = printed === undefined && entry.kind === 'exercise' ? destination.exercises?.get(entry.number) : printed
+        } else {
+          if (entry.qualified) continue
+          // 已有同号例题或习题时，即使目标有歧义，也不改投只印序号的题头。
+          const local = numbered.targets.get(entry)
+          const exact = counters.get(key) || []
+          const printed = localChapters ? source.chapter?.printed : undefined
+          if (local && !(printed ? printed.has(key) : exact.length)) target = local
+          else if (localChapters && simple(entry.number)) target = printed?.get(key)
+          else if (entry.weak) target = resolveWeak(source, exact)
+          else {
+            const shared = sharedCounter.has(entry.kind) ? counters.get('shared/' + entry.number) || [] : []
+            target = resolve(source, exact, shared) ?? sections.get(entry)
+          }
+        }
         if (!target) continue
         if (!links.has(page)) links.set(page, [])
         links.get(page)!.push({ label: entry.label, segments: entry.segments, target })
