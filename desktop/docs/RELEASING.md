@@ -1,6 +1,6 @@
 # 发布开智桌面版
 
-桌面发布使用 `desktop-v<版本>` 标签，例如 `desktop-v0.7.1`。浏览器插件的 `v0.3.3` 等标签有独立版本，不触发桌面构建。用户升级方式见[升级指南](UPDATING.md)。
+桌面发布使用 `desktop-v<版本>` 标签，例如 `desktop-v0.7.1`。用户升级方式见[升级指南](UPDATING.md)。
 
 ## 版本与提交
 
@@ -14,7 +14,7 @@
 | `desktop/src-tauri/Cargo.toml` | `[package].version` |
 | `desktop/src-tauri/Cargo.lock` | `name = "phydog"` 对应的包版本 |
 
-CI 与打包脚本检查 `package.json`、Tauri 配置和 `Cargo.toml` 三处主版本，锁文件也应随依赖工具更新并提交。仓库根目录的 `package.json` 属于浏览器插件，不跟随桌面版本修改。
+CI 与打包脚本检查 `desktop/package.json`、Tauri 配置和 `Cargo.toml` 三处主版本，锁文件也应随依赖工具更新并提交。
 
 正式版使用 `0.7.1` 这类 SemVer 版本；测试版可使用 `0.7.1-beta.1`。更新程序按 SemVer 比较版本，`beta.10` 高于 `beta.2`，同一版本的正式版高于预发布版。
 
@@ -34,7 +34,7 @@ CI 与打包脚本检查 `package.json`、Tauri 配置和 `Cargo.toml` 三处主
 
 1. 检查标签和三处主版本。
 2. 安装 Node.js 22 和 Rust 稳定工具链。
-3. 在仓库根目录执行 `npm ci`、`npm run build:host`，构建 Windows Codex 助手。
+3. 在仓库根目录执行 `npm run build:host`，编译 Windows 本机助手并运行自检。
 4. 在 `desktop/` 执行 `npm ci`、`node scripts/prepare-assets.mjs`，准备离线资源及 Tauri 所需的助手程序，然后运行 JavaScript 和 Rust 测试。
 5. 执行 `npm run desktop:build` 生成 NSIS 安装包，再执行 `npm run package:desktop`。
 6. 执行 `node scripts/release-assets.mjs --tag <标签>`，将发布附件整理到 `desktop/release/github/`。
@@ -65,8 +65,8 @@ CI 与打包脚本检查 `package.json`、Tauri 配置和 `Cargo.toml` 三处主
 从仓库根目录开始，按顺序准备助手与资源，再运行原生测试：
 
 ```powershell
-npm ci
 npm run build:host
+npm test
 cd desktop
 npm ci
 node scripts/prepare-assets.mjs

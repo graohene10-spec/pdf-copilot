@@ -33,7 +33,7 @@
 
 1. **Antigravity 在桌面版里的整条链路**：设置里检查登录、模型下拉、发问、流式显示、停止、读文档。小助手这一层用脚本按帧协议实测过（状态、模型清单、问答、复用、取消、清理），界面没跑过。
 2. **Gemini API 没有用真实的 Key 调过**，只有模拟响应的单测（`tests/gemini.test.mjs`）。最可能出问题的地方：
-   - 文档工具的 schema 用了 `type: ['integer', 'null']` 和 `additionalProperties: false`（`extension/common/document-tools.mjs`）。兼容层如果不认，会回 400，而 `providers.mjs` 里降级到 `plannedChat` 的判断只认含 unsupported / unknown 的报错，接不住 "Invalid value" 这类。那样每个文档提问都会直接报错。
+   - 文档工具的 schema 用了 `type: ['integer', 'null']` 和 `additionalProperties: false`（`desktop/src/document/tools.mjs`）。兼容层如果不认，会回 400，而 `providers.mjs` 里降级到 `plannedChat` 的判断只认含 unsupported / unknown 的报错，接不住 "Invalid value" 这类。那样每个文档提问都会直接报错。
    - 模型 id：`gemini-4-argon` 在官方模型页上查到了；`gemini-3.8-flash` 只在官方文档的示例代码里见过。可以用 `GET /v1beta/openai/models` 核对。
    - 流式 `tool_calls` 不带 `index` 时，现有代码会把并行调用并成一个。
 3. 设置里新增的「猜你想问」一格、启动时对 Antigravity 的登录检查，只过了类型检查。
@@ -43,5 +43,5 @@
 
 - Antigravity 的耗时也写进了 Codex 的耗时记录（`native.mjs` 的 `recordTiming`），设置里那行"最近一次"会把它当 Codex 显示。
 - `done` 里的 `timing.usage`（真实 token 数）没有交给 `onUsage`，Antigravity 的用量一直是估算值。
-- `extension/common/request-queue.mjs` 里"其中 Codex 同时运行数"不管 Antigravity。
+- `desktop/src/ai/request-queue.mjs` 里"其中 Codex 同时运行数"不管 Antigravity。
 - 新会话的第一问要等 agy 冷启动，约 7 秒出第一个字；之后约 3 秒。

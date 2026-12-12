@@ -10,7 +10,7 @@ import { clampMarkdownFontSize, clampMarkdownContentWidth, clampMarkdownZoom, re
 import { createMarkdownFind } from '../reader/markdown-find'
 import { emitLeave, type MdEvents, type LegacyMethods, type ReaderDiagnostics, type ReaderPort } from '../reader/contract'
 import { createMarkdownPort, markdownLinkRect } from '../reader/markdown-port'
-import { rectangleSelector } from '../../../extension/reader/selection.mjs'
+import { rectangleSelector } from '../reader/selection.mjs'
 import { regionText, captureRegion } from '../reader/markdown-capture'
 import { usePdfInk } from '../reader/ink/use-ink'
 import type { InkView } from '../reader/ink/layers'

@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mockIPC } from '@tauri-apps/api/mocks';
+import { TextIndex, textBlocks } from '../src/document/text-index.mjs';
+import { DocumentService } from '../src/document/pdf-service.mjs';
+import { validateToolCall, toolsForVision } from '../src/document/tools.mjs';
+import { DOCUMENT_LIMITS, normalizeDocumentLimits } from '../src/document/limits.mjs';
 import { MarkdownService } from '../src/document/markdown-service.mjs';
 import { createDocumentSession } from '../src/document/session.mjs';
 import { streamDocumentChat } from '../src/ai/document-chat.mjs';
 import { streamTurn } from '../src/ai/providers.mjs';
 import { getNativeStatus } from '../src/ai/native.mjs';
-import { loadAiSettings, loadApiKey, saveAiSettings } from '../src/ai/settings.mjs';
+import { apiOrigin, loadAiSettings, loadApiKey, saveAiSettings } from '../src/ai/settings.mjs';
 
 const id = 'dabc1234-1234-1234-1234-123412341234';
 const request = (query, next = null) => ({ query, start_page: null, end_page: null, next_page: next });
@@ -58,6 +62,122 @@ test('document sessions cancel outstanding reads and enforce question budgets', 
   controller.abort();
   await assert.rejects(document.document.tool('pdf_info', { outline_offset: 0 }), /会话已结束/);
   document.close();
+});
+
+const item = (text, x, y) => ({ str: text, transform: [10, 0, 0, 10, x, y], width: text.length * 5, height: 10 });
+const fixture = (count = 10) => ({
+  numPages: count,
+  getPageLabels: async () => Array.from({ length: count }, (_, i) => i === 0 ? 'i' : String(i)),
+  getOutline: async () => [{ title: 'Definitions', dest: [1] }],
+  getPage: async page => ({ getViewport: () => ({ width: 500 }), getTextContent: async () => ({ items: page === 5 ? [] : [item(page === 2 ? 'The coupling constant is defined by equation (6.23).' : 'Page ' + page + ' discussion of the approximation.', 40, 600), item('Next paragraph states the assumptions.', 40, 560)] }) }),
+});
+test('text reconstruction separates columns and preserves equation numbers and geometry', () => {
+  const items = [];
+  for (let i = 0; i < 6; i++) { items.push(item('Left ' + i, 30, 600 - i * 12)); items.push(item('Right ' + i, 280, 600 - i * 12)); }
+  const blocks = textBlocks({ items }, 7, 500);
+  assert(blocks[0].text.includes('Left 5')); assert(!blocks[0].text.includes('Right'));
+  assert(blocks[1].text.includes('Right')); assert.equal(blocks[0].rect.space, 'pdf-points');
+  const index = new TextIndex(); index.add(7, blocks);
+  index.add(2, [{ blockId: 'p2-b0', text: '式 (6.23) 定义耦合常数', rect: {} }]);
+  assert.equal(index.search('(6.23)')[0].page, 2); assert.equal(index.search('耦合常数')[0].page, 2);
+});
+test('document service finds earlier definitions, tracks physical pages and limits image reads', async () => {
+  const images = [];
+  const service = new DocumentService(fixture(), { name: 'Synthetic' }, () => 8, async page => { images.push(page); return 'data:image/jpeg;base64,YQ=='; });
+  const seed = await service.begin('session-123', 8, true, undefined, { images: 2 });
+  assert.equal(seed.seed.evidence[0].page, 8); assert.equal(seed.seed.evidence[0].pageLabel, '7');
+  const search = await service.tool('session-123', 'pdf_search', { query: '(6.23)', start_page: null, end_page: null, next_page: null });
+  assert.equal(search.evidence[0].page, 2); assert.equal(search.complete, true);
+  const read = await service.tool('session-123', 'pdf_read', { start_page: 2, block_id: search.evidence[0].blockId });
+  assert(read.evidence.some(item => item.text.includes('assumptions')));
+  assert.equal(read.evidence[0].sourceId, search.evidence[0].sourceId);
+  assert.deepEqual((await service.tool('session-123', 'pdf_read', { start_page: 5 })).noTextPages, [5]);
+  await service.tool('session-123', 'pdf_view', { page: 2, block_id: null });
+  await service.tool('session-123', 'pdf_view', { page: 5, block_id: null });
+  await assert.rejects(service.tool('session-123', 'pdf_view', { page: 8 }), /上限/);
+  assert.deepEqual(images, [2, 5]); service.close();
+  await assert.rejects(service.tool('session-123', 'pdf_info', {}), /结束/);
+});
+test('cancellation during extraction cannot return data from a closed document', async () => {
+  let finish; const pdf = fixture(); pdf.getPage = async () => ({ getViewport: () => ({ width: 500 }), getTextContent: () => new Promise(resolve => { finish = resolve; }) });
+  const service = new DocumentService(pdf, {}, () => 1, async () => '');
+  const pending = service.begin('session-456', 1, false);
+  while (!finish) await new Promise(resolve => setTimeout(resolve, 1));
+  service.close(); finish({ items: [item('must not return', 40, 600)] });
+  await assert.rejects(pending, /切换|关闭|abort/i); assert.equal(service.index.pages.size, 0);
+});
+test('screenshot seed follows its nearby paragraphs and lazy text cleanup avoids rendered pages', async () => {
+  const pdf = fixture(2), cleaned = [];
+  pdf.getPage = async page => ({ getViewport: () => ({ width: 500 }), cleanup: () => cleaned.push(page), getTextContent: async () => ({ items: Array.from({ length: 12 }, (_, i) => item('Paragraph ' + i, 40, 700 - i * 45)) }) });
+  const service = new DocumentService(pdf, {}, () => 2, async () => '', page => page === 1);
+  const seed = await service.begin('nearby-1234', 1, false, { space: 'pdf-points', x: 40, y: 240, width: 120, height: 20 });
+  assert(seed.seed.evidence.some(item => item.text.includes('Paragraph 10')));
+  assert(!seed.seed.evidence.some(item => item.text.includes('Paragraph 0')));
+  assert.deepEqual(cleaned, [1]);
+  await service.tool('nearby-1234', 'pdf_read', { start_page: 2 }); assert.deepEqual(cleaned, [1]); service.close();
+});
+test('large-document searches report partial coverage and continue without claiming absence', async () => {
+  const service = new DocumentService(fixture(300), {}, () => 280, async () => '');
+  await service.begin('coverage-1234', 280, false);
+  const result = await service.tool('coverage-1234', 'pdf_search', { query: 'nonexistentword', start_page: 1, end_page: 300, next_page: null });
+  assert.equal(result.complete, false); assert.equal(result.next_page, 121); assert.deepEqual(result.evidence, []);
+  const next = await service.tool('coverage-1234', 'pdf_search', { query: '(6.23)', start_page: 1, end_page: 300, next_page: result.next_page });
+  assert.equal(next.complete, false); assert.equal(next.next_page, 241); assert(next.evidence.some(item => item.page === 2)); service.close();
+});
+test('tool arguments cannot read arbitrary files or unlimited pages', () => {
+  assert.throws(() => validateToolCall('pdf_read', { start_page: 1, end_page: 9 }, 20), /最多/);
+  assert.throws(() => validateToolCall('pdf_read', { start_page: 1, path: 'secret' }, 20), /未知/);
+  assert.throws(() => validateToolCall('pdf_read', { start_page: 1, constructor: 'secret' }, 20), /未知/);
+  assert.throws(() => validateToolCall('shell', {}, 20), /不支持/);
+  assert.throws(() => validateToolCall('pdf_view', { page: 99 }, 20), /超出/);
+  assert(!toolsForVision(false).some(tool => tool.name === 'pdf_view'));
+});
+
+test('resource defaults migrate to five images and invalid stored values cannot bypass hard ceilings', () => {
+  assert.equal(DOCUMENT_LIMITS.images, 5); assert.equal(normalizeDocumentLimits().images, 5);
+  const limits = normalizeDocumentLimits({ images: 10000, pages: -5, characters: Infinity, calls: '999', rounds: NaN, searchPages: 501, searchMilliseconds: 900000, seedCharacters: 999999, path: 'secret' });
+  assert.equal(limits.images, 10); assert.equal(limits.pages, 1); assert.equal(limits.characters, 24000); assert.equal(limits.calls, 12);
+  assert.equal(limits.rounds, 3); assert.equal(limits.searchPages, 500); assert.equal(limits.searchMilliseconds, 30000); assert.equal(limits.seedCharacters, 8000); assert.equal(limits.path, undefined);
+});
+
+test('five default page images succeed; the sixth is rejected without rendering', async () => {
+  const rendered = [], service = new DocumentService(fixture(), {}, () => 1, async page => { rendered.push(page); return 'data:image/jpeg;base64,YQ=='; });
+  const seed = await service.begin('five-pages-test', 1, true);
+  assert.equal(seed.limits.images, 5);
+  for (let page = 1; page <= 5; page++) { const result = await service.tool('five-pages-test', 'pdf_view', { page }); assert.equal(result.remaining.images, 5 - page); }
+  await assert.rejects(service.tool('five-pages-test', 'pdf_view', { page: 6 }), /上限/);
+  assert.deepEqual(rendered, [1, 2, 3, 4, 5]); service.close();
+});
+
+test('per-question resource snapshots isolate custom limits, page caps and call caps', async () => {
+  const config = { images: 1, calls: 2, pages: 1 }, service = new DocumentService(fixture(), {}, () => 1, async () => 'data:image/jpeg;base64,YQ==');
+  const seed = await service.begin('limited-session', 1, true, undefined, config); config.images = 10; config.pages = 40;
+  assert.equal(seed.limits.images, 1); assert.equal(seed.limits.pages, 1);
+  await assert.rejects(service.tool('limited-session', 'pdf_view', { page: 2 }), /上限/);
+  const image = await service.tool('limited-session', 'pdf_view', { page: 1 }); assert.equal(image.remaining.images, 0);
+  await assert.rejects(service.tool('limited-session', 'pdf_info', {}), /次数上限/);
+  const other = await service.begin('another-session', 1, true); assert.equal(other.limits.images, 5);
+  service.close();
+});
+
+test('custom text and search limits bound seeds and nearby scanning', async () => {
+  const pdf = fixture(50), scanned = [];
+  pdf.getPage = async page => { scanned.push(page); return { getViewport: () => ({ width: 500 }), getTextContent: async () => ({ items: [item('definition '.repeat(800), 40, 600)] }) }; };
+  const service = new DocumentService(pdf, {}, () => 25, async () => '');
+  const seed = await service.begin('bounded-scan', 25, false, undefined, { characters: 1000, searchPages: 10 });
+  assert.equal(seed.seed.evidence.reduce((sum, item) => sum + item.text.length, 0), 1000); assert.equal(seed.remaining.characters, 0);
+  scanned.length = 0;
+  const result = await service.tool('bounded-scan', 'pdf_search', { query: 'definition' });
+  assert(scanned.length <= 10); assert(result.indexedPages <= 11); assert.deepEqual(result.evidence, []); service.close();
+});
+
+test('expanded searches retain early hits even after the fixed text cache evicts their pages', async () => {
+  const service = new DocumentService(fixture(300), {}, () => 300, async () => '');
+  await service.begin('expanded-search', 300, false, undefined, { searchPages: 300, searchMilliseconds: 30000 });
+  const result = await service.tool('expanded-search', 'pdf_search', { query: '(6.23)', start_page: 1, end_page: 300 });
+  assert.equal(result.complete, true); assert.equal(result.searchedPages, 300); assert.equal(result.next_page, null);
+  assert(result.evidence.some(item => item.page === 2)); assert(service.index.pages.size <= 256); assert.equal(service.index.get(2), undefined);
+  service.close();
 });
 
 test('PDF selection anchors seed text to the selected physical page and crop neighborhood', async () => {
@@ -114,6 +234,13 @@ test('adapted OpenAI document loop preserves tool results, source IDs and stream
     assert.match(payloads[0].instructions, /Markdown/);
     assert.ok(sources.some(source => deltas.join('').includes(source.sourceId)));
   } finally { session.close(); globalThis.fetch = original; }
+});
+
+test('API credentials cannot be sent to insecure remote endpoint or URL userinfo', () => {
+  assert.equal(apiOrigin('https://example.com/v1'), 'https://example.com/*');
+  assert.equal(apiOrigin('http://localhost:1234/v1'), 'http://localhost:1234/*');
+  assert.throws(() => apiOrigin('http://example.com/v1'), /HTTPS/);
+  assert.throws(() => apiOrigin('https://user:password@example.com'), /密码/);
 });
 
 test('adapted API transport redacts keys from errors and rejects incomplete streams', async () => {

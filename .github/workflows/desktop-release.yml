@@ -2,7 +2,6 @@
 # GitHub Release that the in-app updater reads. A push to main whose desktop version
 # has no tag yet creates that tag here first, so merging a version bump releases it. Tags with a pre-release suffix
 # (desktop-v0.3.0-beta.1) become GitHub pre-releases, offered only to testers.
-# Extension tags (vX.Y.Z) do not match and are never built here.
 name: Desktop release
 
 on:
@@ -74,9 +73,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            desktop/package-lock.json
+          cache-dependency-path: desktop/package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -96,8 +93,6 @@ jobs:
 
       - name: Build Windows Codex helper
         run: |
-          npm ci
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
           npm run build:host
           if ($LASTEXITCODE -ne 0) { throw 'Helper build failed' }
 

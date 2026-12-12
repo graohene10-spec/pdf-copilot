@@ -145,7 +145,7 @@ PDF 和 Markdown 的工具栏均提供框选与标记。Markdown 框选会同时
 
 ## 从源码开发
 
-桌面端使用 Tauri 2、Vue 3 / TypeScript、Rust 和 SQLite；浏览器扩展保留在仓库根目录的 `extension/`，两者分别使用版本号和发布标签。
+桌面端使用 Tauri 2、Vue 3 / TypeScript、Rust 和 SQLite。
 
 Windows 开发环境建议使用 Node.js 22.x 的最新补丁版，与 CI 的主版本一致。`pdfjs-dist` 要求 Node.js 至少为 22.13.0，`npm test` 还需要 Node.js 默认支持直接导入 `.ts` 文件。
 
@@ -154,8 +154,8 @@ Windows 开发环境建议使用 Node.js 22.x 的最新补丁版，与 CI 的主
 从仓库根目录开始：
 
 ```powershell
-npm ci
 npm run build:host
+npm test
 cd desktop
 npm ci
 node scripts/prepare-assets.mjs
