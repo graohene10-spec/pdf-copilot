@@ -1209,6 +1209,86 @@ test('指定章与外部文献、页码或推论连用时，不落到本章或�
   assert.equal(read([a, b]).links.size, 0)
 })
 
+const withCorollaries = n => ['Theorem ' + n + '. Both doors close.',
+  'Corollary 1. The inner bolt fits.', 'Corollary 2. The outer bolt fits.']
+const repeatedCorollaries = () => chapterRows(1, 'Chapter 1', ...withCorollaries(1), ...withCorollaries(2))
+
+test('同章推论在各定理下重新编号，两个标签分别指向定理和它自己的推论', () => {
+  const b = chapterRows(2, 'Use Theorem 1, Cor. 2. Then see Corollary 1 of Theorem 2.',
+    'Check Thm. 2, Cors. 1, 2.', 'Compare Cor. 2, Theorem 1.', 'Try Cor. 1 alone.',
+    'For the hinge use Theorem 1, Cor. 1 of Theorem 2.')
+  const { definitions, links } = read([b, repeatedCorollaries()])
+  assert.deepEqual(links.get(2).map(l => [l.label, definitions.indexOf(l.target)]), [
+    ['Theorem 1', 0], ['Cor. 2', 2], ['Corollary 1', 4], ['Theorem 2', 3],
+    ['Thm. 2', 3], ['Cors. 1', 4], ['2', 5], ['Cor. 2', 2], ['Theorem 1', 0],
+    ['Theorem 1', 0], ['Cor. 1', 4], ['Theorem 2', 3],
+  ])
+})
+
+test('推论跟随前置、后置和折行章号，随后独立的定理仍按本章查找', () => {
+  const b = page(2, ...['Chapter 2', ...withCorollaries(1), ...withCorollaries(2),
+    'Check Theorem 1,', 'Cor. 2, Chap. I. Use Theorem 1.', '见第一章定理２的推论１。',
+    'Use Cor. 1 of Theorem 1,', 'Chap. I.', 'Check Theorem 2, Cor. 1 and Theorem 1, Cor. 2, Chap. I.',
+  ].map((s, i) => item(s, 40, 700 - 18 * i)))
+  const { definitions, links } = read([repeatedCorollaries(), b])
+  assert.deepEqual(links.get(2).map(l => [l.segments[0].item, l.label, definitions.indexOf(l.target)]), [
+    [7, 'Theorem 1', 0], [8, 'Cor. 2', 2], [8, 'Theorem 1', 6], [9, '定理２', 3], [9, '推论１', 4],
+    [10, 'Cor. 1', 1], [10, 'Theorem 1', 0], [12, 'Theorem 2', 3], [12, 'Cor. 1', 4],
+    [12, 'Theorem 1', 0], [12, 'Cor. 2', 2],
+  ])
+})
+
+test('母定理或推论编号不唯一、缺号或分组被截断时，整串不猜', () => {
+  const [parent, one, two] = withCorollaries(3)
+  for (const rows of [[parent, one], [parent, one, two, one], [parent, one, 'Corollary 3. A nut fits.'],
+    [parent, one, two, parent], [parent, 'Section 4: Hinges', one, two], [parent, 'Exercises', one, two],
+    [parent, 'THEOREM ? A screw turns.', one, two], [parent, 'Lemma. The handle turns.', one, two]]) {
+    const b = chapterRows(2, ...rows, 'Fit the latch using Theorem 3, Cor. 1.')
+    assert.equal(read([repeatedCorollaries(), b]).links.size, 0, rows.join(' / '))
+  }
+  const missing = chapterRows(2, 'Check Theorem 1, Corollaries 1 and 3.', 'Use Cor. 2 of Theorem 4.')
+  assert.equal(read([repeatedCorollaries(), missing]).links.size, 0)
+  const section = chapterRows(1, 'Section 1', ...withCorollaries(1), ...withCorollaries(2), 'Test the latch with Theorem 1, Cor. 1.')
+  assert.equal(read([section]).links.size, 0)
+})
+
+test('同章有重起证据才补连，换页补入和替换推论后重新配对', () => {
+  const ix = createReferenceIndex()
+  const [parent, one, two] = withCorollaries(2)
+  ix.addPage(chapterRows(4, 'Chapter 2', ...withCorollaries(1), parent, one,
+    'Try Theorem 1, Cor. 1, Chap. I.', 'For the latch use Theorem 2, Cor. 2.'))
+  ix.addPage(chapterRows(1, 'Chapter 1', ...withCorollaries(1)))
+  assert.equal(ix.finish().links.size, 0)
+  ix.addPage(chapterRows(3, two))
+  ix.addPage(chapterRows(2, parent, one))
+  assert.deepEqual(ix.finish().links.get(4).map(l => l.target.page), [1, 1])
+  ix.addPage(chapterRows(3, 'Chapter 3', two))
+  assert.equal(ix.finish().links.size, 0)
+})
+
+test('逗号结尾的大写推论题头须有同组连号佐证，不能自己变成引用', () => {
+  const a = chapterRows(1, 'Chapter 1', ...withCorollaries(1), 'Theorem 2. Both keys fit.',
+    '• COROLLARY 1, The red key turns.', 'Corollary 2. The blue key turns.',
+    'COROLLARY 3, If both turn the lid opens.', 'THEOREM $ The handle turns.', 'COROLLARY 4, The lid closes.')
+  const b = chapterRows(2, 'Use Theorem 2, Cor, 3.', 'See Theorem 2, Cor. 4.',
+    'Compare Corollary 1.', 'Try Corollary 1, Chap. I.')
+  const { definitions, links } = read([a, b])
+  assert.equal(links.has(1), false)
+  assert.deepEqual(definitions.filter(d => d.label.startsWith('COROLLARY')).map(d => d.number), ['1', '3'])
+  assert.deepEqual(links.get(2).map(l => [l.label, l.target.label]), [['Theorem 2', 'Theorem 2'], ['Cor, 3', 'COROLLARY 3']])
+})
+
+test('文献、页码、混合章号和未读完的范围挡住两级补连，普通数量不扩成推论串', () => {
+  const b = chapterRows(2, 'See [7, Theorem 1, Cor. 2].', 'See Theorem 2, Cor. 1 of [8].',
+    'Page 8, Theorem 1, Cor. 1.', 'See Theorem 1, Cor. 1, Chap. I, p. 7.',
+    'See Vol. II, Corollary 1 of Theorem 1.', 'Use Chapter 1, Theorem 2, Cor. 2, Chap. II.',
+    'Use Theorem 1, Cor. 1–2, Chap. II.', 'See Theorem 1, Cor. 1, Chap. I and II.',
+    'Use Theorem 2, Cor. 1 and 2, Chap. II.', 'See Theorem 2, Cor. 1 and 2 rows of pins.',
+    'Use Theorem 1, Cors. 1 and 2 spare keys.')
+  const { links } = read([repeatedCorollaries(), b])
+  assert.deepEqual(links.get(2).map(l => [l.segments[0].item, l.label]), [[9, 'Theorem 2'], [9, 'Cor. 1']])
+})
+
 test('页末推论越过小字脚注和带页码的书眉，只拦页首所指的母定理', () => {
   const a = chapterRows(1, 'Chapter 1', ...resetEntries)
   const b = page(2, item('Chapter 2', 40, 670), item('The knot holds by the corollary of', 40, 160),
