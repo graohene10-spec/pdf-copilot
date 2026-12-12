@@ -4,13 +4,12 @@ import ModelCombo from './ModelCombo.vue'
 import { ref, reactive, computed, onBeforeUnmount } from 'vue'
 import { PROVIDERS, PROTOCOLS, getProvider } from '../ai/providers.mjs'
 import { nativeModelInventory, codexCheck, checkCodex, antigravityInventory, antigravityCheck, checkAntigravity, isNative } from '../ai/native-models'
-import { loadAiSettings, loadApiKey, saveAiSettings, saveCredential, supportsFast, TRANSLATION_DEFAULTS, EXPLAIN_DEFAULTS, VISUAL_DEFAULTS, ASK_DEFAULTS, PREDICT_DEFAULTS, REFSCAN_DEFAULTS, refscanSettings } from '../ai/settings.mjs'
+import { apiOrigin, loadAiSettings, loadApiKey, saveAiSettings, saveCredential, supportsFast, TRANSLATION_DEFAULTS, EXPLAIN_DEFAULTS, VISUAL_DEFAULTS, ASK_DEFAULTS, PREDICT_DEFAULTS, REFSCAN_DEFAULTS, refscanSettings } from '../ai/settings.mjs'
 import { concreteChoice } from '../ai/translate-model'
 import { ANTIGRAVITY_RISK, antigravityAccepted, confirmAntigravity } from '../ai/antigravity-consent'
 import { codexTimings } from '../ai/native.mjs'
-import { DOCUMENT_LIMIT_FIELDS } from '../../../extension/common/document-limits.mjs'
-import { apiOrigin } from '../../../extension/common/settings.js'
-import { normalizeRequestLimits } from '../../../extension/common/request-queue.mjs'
+import { DOCUMENT_LIMIT_FIELDS } from '../document/limits.mjs'
+import { normalizeRequestLimits } from '../ai/request-queue.mjs'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const emit = defineEmits<{ saved: [value: any]; close: [] }>()

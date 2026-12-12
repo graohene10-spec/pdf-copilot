@@ -1,4 +1,4 @@
-import { DocumentService, renderDocumentImage } from '../../../extension/reader/document-service.mjs';
+import { DocumentService, renderDocumentImage } from './pdf-service.mjs';
 import { MarkdownService, MARKDOWN_INSTRUCTIONS } from './markdown-service.mjs';
 
 export async function createDocumentSession(context, descriptor, limits, vision, onEvidence, signal) {

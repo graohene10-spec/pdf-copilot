@@ -1,4 +1,4 @@
-import { RequestQueue } from '../../../extension/common/request-queue.mjs';
+import { RequestQueue } from './request-queue.mjs';
 
 // One app-wide queue. Only identifiers and scheduling metadata live here.
 export class RequestScheduler {

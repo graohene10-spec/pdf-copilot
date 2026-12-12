@@ -1,7 +1,7 @@
 // Protocol handling is adapted from the original MIT-licensed browser extension.
 import { readSSE } from './sse.mjs';
 import { streamNative, rememberNativeModels } from './native.mjs';
-import { apiOrigin } from '../../../extension/common/settings.js';
+import { apiOrigin } from './settings.mjs';
 import { transportFetch } from './transport.mjs';
 export { getNativeModels, getNativeStatus } from './native.mjs';
 

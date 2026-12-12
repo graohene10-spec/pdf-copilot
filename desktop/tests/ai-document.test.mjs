@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { MarkdownService } from '../src/document/markdown-service.mjs';
 import { createDocumentSession } from '../src/document/session.mjs';
 import { streamDocumentChat } from '../src/ai/document-chat.mjs';
@@ -135,4 +136,35 @@ test('browser preview stores API keys only in memory and clearly rejects local C
   assert.ok([...map.values()].every(value => !value.includes('memory-secret') && !value.includes('should-not-save')));
   await assert.rejects(getNativeStatus(), /Windows 桌面版/);
   delete globalThis.localStorage;
+});
+
+test('legacy AI settings keep saved preferences and credentials while filling and clamping limits', async t => {
+  const stored = {
+    provider: 'custom', rememberKey: true, apiKey: 'obsolete', model: 'saved-model',
+    documentLimits: { pages: 100, characters: 10 }, requestLimits: { concurrent: 0, queued: 99 },
+  };
+  globalThis.localStorage = { getItem: key => key === 'paperdesk.ai.settings.v1' ? JSON.stringify(stored) : null };
+  globalThis.window = globalThis;
+  t.after(() => {
+    delete globalThis.localStorage;
+    delete globalThis.__TAURI_INTERNALS__;
+    delete globalThis.__TAURI_EVENT_PLUGIN_INTERNALS__;
+    delete globalThis.window;
+  });
+  mockIPC((command, args) => {
+    assert.equal(command, 'get_credential');
+    assert.deepEqual(args, { provider: 'custom' });
+    return 'saved-secret';
+  });
+
+  const settings = loadAiSettings();
+  assert.equal(settings.model, 'saved-model');
+  assert.equal(settings.rememberKey, true);
+  assert.equal(settings.effort, 'high');
+  assert.equal('apiKey' in settings, false);
+  assert.equal(settings.documentLimits.pages, 40);
+  assert.equal(settings.documentLimits.characters, 1000);
+  assert.equal(settings.documentLimits.calls, 12);
+  assert.deepEqual(settings.requestLimits, { concurrent: 1, codex: 1, queued: 16 });
+  assert.equal(await loadApiKey(settings.provider), 'saved-secret');
 });
