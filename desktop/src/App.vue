@@ -18,6 +18,7 @@ import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
 import type { Jump, Legacy, MdProps, PdfProps, Start } from './reader/contract'
 import { captureLabel } from './reader/format'
+import { isCaptureButton, isReaderScroller, isToolbarDragTarget, readerBodyPaneId } from './reader/hit-test'
 import { peekHostKey } from './reader/peek-host'
 import { createReaderRegistry } from './reader/registry'
 import { createReaderProgress } from './reader/progress'
@@ -1426,7 +1427,7 @@ function startPanelDrag(event: PointerEvent, key: string) {
 // 文档栏与助手窗口一样可拖：按住工具条空白处（不是按钮、输入框）即可拖动换位。
 function paneToolbarGrab(event: PointerEvent, id: string) {
   const target = event.target as Element
-  if (!multiPanel.value || !target.closest('.reader-tools') || target.closest('button,input,select,textarea,a,label,[role=slider],[contenteditable]')) return
+  if (!multiPanel.value || !isToolbarDragTarget(target)) return
   event.preventDefault()
   startPanelDrag(event, `doc:${id}`)
 }
@@ -1518,7 +1519,7 @@ async function openNotice(notice: Notice) {
 let rightGesture: { x: number; y: number; moved: boolean; pane?: string } | undefined
 function rightDown(event: PointerEvent) {
   const target = event.target as Element
-  rightGesture = event.button === 2 ? { x: event.clientX, y: event.clientY, moved: false, pane: target.closest('.page-slot, .markdown-paper') ? target.closest<HTMLElement>('.reader-pane[data-pane-id]')?.dataset.paneId : undefined } : undefined
+  rightGesture = event.button === 2 ? { x: event.clientX, y: event.clientY, moved: false, pane: readerBodyPaneId(target) } : undefined
 }
 function rightMove(event: PointerEvent) { if (rightGesture && !rightGesture.moved && event.buttons & 2 && Math.hypot(event.clientX - rightGesture.x, event.clientY - rightGesture.y) >= 6) rightGesture.moved = true }
 function appContextMenu(event: MouseEvent) {
@@ -1546,7 +1547,7 @@ function appContextMenu(event: MouseEvent) {
     // 右键「阅读助手」：开关助手，或者去管理全部对话和记忆。
     items.push({ label: aiOpen.value ? '关闭阅读助手' : '打开阅读助手', icon: 'sparkle', hint: shortcut('ai'), action: () => toggleAssistant() })
     items.push({ label: '管理对话…', icon: 'list', separator: true, action: () => { managerOpen.value = true } })
-  } else if (target.closest('.crop-toggle')) {
+  } else if (isCaptureButton(target)) {
     // 右键「框选」按钮：选择框选后要不要先弹出快捷提问。
     items.push(...captureMenuItems(target))
   } else if (text.trim()) {
@@ -1772,7 +1773,7 @@ const scrollingTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
 const SCROLLEND = 'onscrollend' in window
 function markScrolling(event: Event) {
   const element = event.target
-  if (!(element instanceof HTMLElement) || !element.matches('.pdf-scroll, .markdown-scroll')) return
+  if (!isReaderScroller(element)) return
   // 滚动中只做一件事：第一下打上标记。计时等浏览器报「滚动停了」（scrollend）再开始，不必每个滚动事件都重设一次定时器。
   if (event.type === 'scroll') {
     if (element.dataset.scrolling === undefined) element.dataset.scrolling = ''
