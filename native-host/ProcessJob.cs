@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace PdfCopilot {
-    // Closing the browser connection also closes the job, killing descendant processes.
+    // Closing the client connection also closes the job, killing descendant processes.
     internal sealed class ProcessJob : IDisposable {
         private IntPtr handle;
         [StructLayout(LayoutKind.Sequential)] private struct BasicLimit {

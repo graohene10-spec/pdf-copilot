@@ -32,7 +32,7 @@ namespace PdfCopilot {
         internal static string Encode(object value) { return Serializer().Serialize(value); }
     }
 
-    // Chromium native messaging uses an unsigned 32-bit little-endian byte count.
+    // The desktop bridge prefixes each frame with an unsigned 32-bit little-endian byte count.
     internal sealed class NativeFrames {
         internal const int MaxInput = 12 * 1024 * 1024;
         internal const int MaxOutput = 1024 * 1024;
@@ -71,7 +71,7 @@ namespace PdfCopilot {
         }
         internal void Write(object value) {
             byte[] bytes = Utf8.GetBytes(Json.Encode(value));
-            if (bytes.Length >= MaxOutput) throw new InvalidDataException("Native response exceeds the browser limit.");
+            if (bytes.Length >= MaxOutput) throw new InvalidDataException("Native response exceeds the output frame size limit.");
             byte[] header = { (byte)bytes.Length, (byte)(bytes.Length >> 8), (byte)(bytes.Length >> 16), (byte)(bytes.Length >> 24) };
             lock (outputLock) { output.Write(header, 0, 4); output.Write(bytes, 0, bytes.Length); output.Flush(); }
         }

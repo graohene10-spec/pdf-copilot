@@ -20,8 +20,8 @@ namespace PdfCopilot {
         }
         internal static string Error(string raw, string path) {
             Version parsed;
-            if (!TryParse(raw, out parsed)) return "Could not recognize the version reported by the configured Codex executable at " + path + ". PDF Copilot requires Codex CLI " + Required + " or newer. Update Codex or reinstall the helper with the correct -CodexPath.";
-            return "The configured Codex executable at " + path + " reports " + raw + ". PDF Copilot requires Codex CLI " + Required + " or newer for its verified restricted protocol. Update that executable or reinstall the helper with -CodexPath pointing to a supported version. This version check does not determine login status.";
+            if (!TryParse(raw, out parsed)) return "Could not recognize the version reported by the configured Codex executable at " + path + ". PDF Copilot requires Codex CLI " + Required + " or newer. Update Codex or correct codexPath in host-config.json next to the helper.";
+            return "The configured Codex executable at " + path + " reports " + raw + ". PDF Copilot requires Codex CLI " + Required + " or newer for its verified restricted protocol. Update that executable or set codexPath in host-config.json to a supported version. This version check does not determine login status.";
         }
     }
 }

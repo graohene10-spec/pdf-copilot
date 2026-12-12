@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 
 const exe = fileURLToPath(new URL('../native-host/bin/PdfCopilotHost.exe', import.meta.url));
 const realExe = process.env.PDF_COPILOT_REAL_HOST_PATH || exe;
@@ -21,7 +23,7 @@ function host(mode = 'normal', real = false) {
     bytes = Buffer.concat([bytes, chunk]);
     while (bytes.length >= 4 && bytes.length >= bytes.readUInt32LE(0) + 4) {
       const count = bytes.readUInt32LE(0);
-      assert.ok(count > 0 && count < 1024 * 1024, 'browser-safe native output frame');
+      assert.ok(count > 0 && count < 1024 * 1024, 'native output frame must be below 1 MiB');
       const message = JSON.parse(bytes.subarray(4, count + 4).toString('utf8'));
       bytes = bytes.subarray(count + 4); messages.push(message);
       for (const resolve of waiters.splice(0)) resolve();
@@ -42,20 +44,52 @@ function host(mode = 'normal', real = false) {
     async close() {
       child.stdin.end();
       if (child.exitCode !== null) return;
-      await Promise.race([new Promise(resolve => child.once('exit', resolve)), new Promise((_, reject) => setTimeout(() => { child.kill(); reject(Error('native host did not exit after browser disconnect')); }, 3000))]);
+      await Promise.race([new Promise(resolve => child.once('exit', resolve)), new Promise((_, reject) => setTimeout(() => { child.kill(); reject(Error('native host did not exit after client disconnect')); }, 3000))]);
       assert.equal(bytes.length, 0, 'native stdout contains framed JSON only');
     },
   };
 }
 
+test('native host rejects a previously allowed extension origin and exchanges frames without arguments', { skip: !supported }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kaizhi-host-'));
+  try {
+    const helper = join(dir, 'PdfCopilotHost.exe');
+    const origin = 'chrome-extension://' + 'a'.repeat(32) + '/';
+    copyFileSync(exe, helper);
+    // Pin a missing executable so startup never probes an installed Codex.
+    writeFileSync(join(dir, 'host-config.json'), JSON.stringify({ codexPath: join(dir, 'codex.exe'), allowedOrigins: [origin] }));
+    const options = { windowsHide: true, timeout: 5000 };
+    const rejected = spawnSync(helper, [origin], options);
+    assert.equal(rejected.status, 1);
+    assert.equal(rejected.stdout.length, 0);
+
+    const input = frame({ id: '取消', type: 'cancel', targetId: 'idle' });
+    const desktop = spawnSync(helper, [], { ...options, input });
+    assert.equal(desktop.status, 0, desktop.stderr.toString());
+    assert.equal(desktop.stdout.readUInt32LE(0), desktop.stdout.length - 4);
+    assert.deepEqual(JSON.parse(desktop.stdout.subarray(4).toString()), { id: '取消', ok: true, result: { cancelled: false } });
+  } finally {
+    assert.equal(dirname(resolve(dir)), resolve(tmpdir()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function readStatus(client) {
+  client.send({ id: 'status', type: 'status' });
+  const status = await client.until(m => m.id === 'status');
+  assert.equal(status.ok, true);
+  assert.equal(JSON.stringify(status).includes('credential_must_not_be_forwarded'), false);
+  assert.deepEqual(Object.keys(status.result).sort(), ['compatible', 'diagnostic', 'loggedIn', 'path', 'version']);
+  assert.equal(status.result.path, exe);
+  return status.result;
+}
+
 test('native host status and model metadata use sanitized responses', { skip: !supported }, async () => {
   const client = host();
   try {
-    client.send({ id: 'status', type: 'status' });
-    const status = await client.until(m => m.id === 'status');
-    assert.equal(status.ok, true); assert.equal(status.result.loggedIn, true); assert.equal(status.result.authType, 'chatgpt');
-    assert.deepEqual(Object.keys(status.result).sort(), ['authType', 'compatible', 'diagnostic', 'loggedIn', 'path', 'requiredVersion', 'version']);
-    assert.equal(status.result.path, exe); assert.equal(status.result.compatible, true); assert.equal(status.result.requiredVersion, '0.159.2'); assert.equal(status.result.diagnostic, null);
+    const status = await readStatus(client);
+    assert.equal(status.loggedIn, true); assert.equal(status.compatible, true); assert.equal(status.diagnostic, null);
+    assert.equal(status.version, 'codex-cli 0.159.2 (protocol fixture)');
     client.send({ id: 'models', type: 'models' });
     const models = await client.until(m => m.id === 'models');
     assert.equal(models.ok, true); assert.equal(models.result[0].id, 'fixture-model');
@@ -66,12 +100,10 @@ test('native host status and model metadata use sanitized responses', { skip: !s
 test('native host reports an old configured version without pretending to know login', { skip: !supported }, async () => {
   const client = host('version-old');
   try {
-    client.send({ id: 'status', type: 'status' });
-    const status = await client.until(m => m.id === 'status');
-    assert.equal(status.ok, true); assert.equal(status.result.compatible, false); assert.equal(status.result.version, 'codex-cli 0.149.1');
-    assert.equal(status.result.path, exe); assert.equal(status.result.requiredVersion, '0.159.2');
-    assert.equal(status.result.loggedIn, null); assert.equal(status.result.authType, null);
-    assert.ok(status.result.diagnostic.includes(exe)); assert.ok(status.result.diagnostic.includes('0.149.1')); assert.ok(status.result.diagnostic.includes('0.159.2'));
+    const status = await readStatus(client);
+    assert.equal(status.compatible, false); assert.equal(status.version, 'codex-cli 0.149.1');
+    assert.equal(status.loggedIn, null);
+    assert.ok(status.diagnostic.includes(exe)); assert.ok(status.diagnostic.includes('0.149.1')); assert.ok(status.diagnostic.includes('0.159.2'));
     client.send({ id: 'models', type: 'models' });
     const models = await client.until(m => m.id === 'models');
     assert.equal(models.ok, false); assert.ok(models.error.includes(exe)); assert.ok(models.error.includes('0.149.1'));
@@ -82,10 +114,9 @@ for (const mode of ['version-alpha', 'version-build']) {
   test(`native host accepts official semver suffix format for ${mode}`, { skip: !supported }, async () => {
     const client = host(mode);
     try {
-      client.send({ id: 'status', type: 'status' });
-      const status = await client.until(m => m.id === 'status');
-      assert.equal(status.ok, true); assert.equal(status.result.compatible, true); assert.equal(status.result.loggedIn, true); assert.equal(status.result.diagnostic, null);
-      assert.equal(status.result.version, mode === 'version-alpha' ? 'codex-cli 0.159.2-alpha.1' : 'codex-cli 0.160.0+build.windows.1');
+      const status = await readStatus(client);
+      assert.equal(status.compatible, true); assert.equal(status.loggedIn, true); assert.equal(status.diagnostic, null);
+      assert.equal(status.version, mode === 'version-alpha' ? 'codex-cli 0.159.2-alpha.1' : 'codex-cli 0.160.0+build.windows.1');
     } finally { await client.close(); }
   });
 }
@@ -94,12 +125,11 @@ for (const mode of ['version-invalid', 'version-missing', 'version-timeout', 'st
   test(`native host preserves safe diagnostics for ${mode}`, { skip: !supported }, async () => {
     const client = host(mode);
     try {
-      client.send({ id: 'status', type: 'status' });
-      const status = await client.until(m => m.id === 'status');
-      assert.equal(status.ok, true); assert.equal(status.result.loggedIn, null); assert.equal(status.result.path, exe); assert.equal(status.result.authType, null);
-      assert.equal(status.result.compatible, mode === 'status-failed' ? true : null);
-      if (mode !== 'status-failed') assert.equal(status.result.version, null);
-      assert.equal(typeof status.result.diagnostic, 'string'); assert.equal(JSON.stringify(status).includes('credential_must_not_be_forwarded'), false);
+      const status = await readStatus(client);
+      assert.equal(status.loggedIn, null);
+      assert.equal(status.compatible, mode === 'status-failed' ? true : null);
+      if (mode !== 'status-failed') assert.equal(status.version, null);
+      assert.equal(typeof status.diagnostic, 'string');
     } finally { await client.close(); }
   });
 }
@@ -226,7 +256,7 @@ test('native resource limits reject forged values and excess tool images', { ski
     assert.match(failure.error, /limit/);
   } finally { await client.close(); }
 });
-test('native host cancels while the browser is fulfilling a PDF tool call', { skip: !supported }, async () => {
+test('native host cancels while the client is fulfilling a PDF tool call', { skip: !supported }, async () => {
   const client = host('document-tool');
   try {
     client.send({ id: 'chat', type: 'chat', text: 'Explain', pdfTools: true });
