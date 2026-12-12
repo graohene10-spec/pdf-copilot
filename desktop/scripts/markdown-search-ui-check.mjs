@@ -8,7 +8,8 @@ import { viteOptions, vitePort, outDir, passed } from './ui-check/lib.mjs';
 
 const artifacts = outDir(), port = vitePort(1476), origin = `http://127.0.0.1:${port}`;
 const report = passed(artifacts), errors = [];
-const names = ['搜索验证-A.md', '搜索验证-B.md'];
+const names = ['搜索验证-A.md', '搜索验证-B.md', '首屏切换.md'];
+const longSource = Array.from({ length: 360 }, (_, i) => `第 ${i} 段 $x_{${i}}^2$ ${'首屏滚动后切换标签，回来应停在同一行。'.repeat(6)}\n\n`).join('') + '# 全文结束';
 const source = '# 搜索验证\n\nneedle first\n\nAlpha **beta** 跨节点。\n\n[NEEDLE](https://example.invalid)\n\nＮＥＥＤＬＥ\n\n$\\text{mathunique}$\n\n`<script>window.searchInjected=true</script>`\n\n'
   + Array.from({ length: 180 }, (_, index) => `段落 ${index + 1}：用于验证全文定位与排版安全。\n\n`).join('') + 'needle last\n';
 let server, browser, page;
@@ -37,6 +38,7 @@ try {
   await (await chooser).setFiles([
     { name: names[0], mimeType: 'text/markdown', buffer: Buffer.from(source) },
     { name: names[1], mimeType: 'text/markdown', buffer: Buffer.from('# Other 文档\n\nOther text.') },
+    { name: names[2], mimeType: 'text/markdown', buffer: Buffer.from(longSource) },
   ]);
   await page.locator('.markdown-paper .katex').waitFor();
   // 0.10.158 起长文按块排版，空闲时把每块量出的高度写回块上（src/components/MarkdownReader.vue measureBlocks() 的 containIntrinsicBlockSize），
@@ -111,9 +113,55 @@ try {
   assert.equal(await field.inputValue(), '');
   assert.equal(await field.evaluate(element => element === document.activeElement), false);
   assert.equal(await page.evaluate(() => [...CSS.highlights.keys()].filter(name => name.startsWith('kaizhi-md-search-')).length), 0);
-  assert.deepEqual(errors, []);
   await page.screenshot({ path: resolve(artifacts, 'markdown-search-ui.png'), animations: 'disabled' });
   report.push('First Esc returns focus to reading with results kept, a second Esc clears query/highlights, with no runtime errors');
+
+  // 首屏刚显示就滚动并同步切走，不给滚动事件或全文生成留一帧。先立即切回，再让它在后台生成完。
+  const shifts = await page.evaluate(async ([other, current]) => {
+    const loading = () => document.querySelector('.reader-overlay');
+    const switchTo = name => document.querySelector(`[role="tab"][aria-label="${name}"]`).click();
+    const deadline = performance.now() + 30000;
+    const frame = () => {
+      if (performance.now() > deadline) throw new Error('首屏切换位置检查超时');
+      return new Promise(requestAnimationFrame);
+    };
+    const previous = document.querySelector('.markdown-paper');
+    switchTo(current);
+    let paper;
+    do {
+      await frame();
+      paper = document.querySelector('.markdown-paper.heavy');
+    } while (!paper || paper === previous || loading());
+    const view = paper.closest('.markdown-scroll');
+    view.scrollTop = (view.scrollHeight - view.clientHeight) / 2;
+    const top = view.scrollTop;
+    if (!top || paper.querySelector('h1')) throw new Error('未覆盖首屏可滚动且全文尚未生成的时段');
+    const edge = view.getBoundingClientRect().top;
+    const block = [...paper.querySelectorAll('p')].find(p => p.getBoundingClientRect().bottom > edge);
+    const offset = () => block.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    const before = offset(), result = {};
+    for (const background of [false, true]) {
+      switchTo(other);
+      while (paper.isConnected || loading()) await frame();
+      if (background) while (!paper.querySelector('h1')) await frame();
+      switchTo(current);
+      while (!paper.isConnected || loading()) await frame();
+      if (!background && paper.querySelector('h1')) throw new Error('第一次切回时全文已经生成');
+      result[background ? '后台生成完毕切回' : '全文生成中切回'] = [view.scrollTop - top, offset() - before];
+    }
+    while (!paper.lastElementChild.style.containIntrinsicBlockSize) await frame();
+    result['全文量完高度'] = [view.scrollTop - top, offset() - before];
+    return result;
+  }, [names[0], names[2]]);
+  assert.deepEqual(shifts, {
+    '全文生成中切回': [0, 0],
+    '后台生成完毕切回': [0, 0],
+    '全文量完高度': [0, 0],
+  });
+  for (const [phase, delta] of Object.entries(shifts)) {
+    report.push(`${phase}，滚动位置差 ${delta[0]} px，正文位置差 ${delta[1]} px`);
+  }
+  assert.deepEqual(errors, []);
   await writeFile(resolve(artifacts, 'markdown-search-ui-report.json'), JSON.stringify({ passed: true, checks: report }, null, 2));
   console.log(JSON.stringify({ passed: true, checks: report }, null, 2));
 } catch (reason) {

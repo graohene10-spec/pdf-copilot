@@ -50,6 +50,7 @@ const headings = ref<{ title: string; id: string; level: number }[]>([])
 const displayFontSize = ref(clampMarkdownFontSize(props.initialView?.fontSize || props.fontSize))
 const raw = ref(props.initialView?.raw || false)
 let rendered = false
+let streaming = false // 首屏已交付，全文还在追加
 let urls: string[] = []
 let epoch = 0
 let totalLines = 1
@@ -502,16 +503,16 @@ function measureBlocks() {
 }
 // ---- 落位后守住那一行：长文的块高度还在一批批地量，屏外的估高换成真高时，眼前这一行会被挤走 ----
 // 再开一份、按行号回到原处时用：每量完一批就对回去，量完为止；读者自己滚、跳（glide 变了）就不再管。
-let holding: { position: MarkdownMark; run: number; since: number } | undefined
-function holdAt(position: MarkdownMark) {
-  glideTo(() => markTop(position), false)
-  holding = { position, run: glide, since: performance.now() }
+let holding: { goal: () => number; run: number; since: number } | undefined
+function holdAt(goal: () => number) {
+  glideTo(goal, false)
+  holding = { goal, run: glide, since: performance.now() }
 }
 function keepHolding() {
   const view = scroll.value
   if (!holding) return
   if (holding.run !== glide || !active || !view) { holding = undefined; return }
-  const target = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, markTop(holding.position)))
+  const target = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, holding.goal()))
   if (Math.abs(target - view.scrollTop) > .5) view.scrollTop = target
 }
 watch(raw, () => { keepLine = currentLine }, { flush: 'sync' })
@@ -658,7 +659,7 @@ function settleAt(position: MarkdownMark) {
   const view = scroll.value
   if (!active || !rendered || raw.value || !view) return
   const target = lineTarget(position)
-  if (target) holdAt(target)
+  if (target) holdAt(() => markTop(target))
   else glideTo(() => (position.progress || 0) * (view.scrollHeight - view.clientHeight), false)
 }
 function bookmarkRatio(position: MarkdownMark) {
@@ -708,6 +709,8 @@ async function renderDocument() {
   widthAnchor = undefined
   ++measureRun
   rendered = false
+  streaming = false
+  resumeTarget = undefined
   stopGlide()
   blockCache = undefined
   searchIndex = undefined
@@ -755,7 +758,6 @@ async function renderDocument() {
   if (epoch !== current) return
   // 公式和代码多的文档即使字数少，逐块排版也很重。
   heavy.value = !raw.value && (text.length > HEAVY_TEXT || blocks > 64)
-  let shownAt: number | undefined
   if (heavy.value) {
     // 从头新开才边生成边追加。恢复位置、切换源码和图解都先铺好全文，避免挪动眼前的段落。
     const stream = current === 1 && startLine <= 1 && !startPart && startOffset === undefined && !targetProgress && !text.includes('```ui')
@@ -773,17 +775,17 @@ async function renderDocument() {
       start = end
       // 首屏先试两组，铺满后再放大批次，减少首帧的公式排版。
       const pending = stream && active ? groups.length - sections.value.length : 0
-      const shown = shownAt === activation
-      if (end < tokens.length && (performance.now() - began > 6 || pending >= (shown ? Math.max(8, batch) : 2))) {
-        if (pending >= (shown ? batch : 1)) {
+      if (end < tokens.length && (performance.now() - began > 6 || pending >= (streaming ? Math.max(8, batch) : 2))) {
+        if (pending >= (streaming ? batch : 1)) {
           sections.value = groups.slice()
-          if (!shown) {
+          blockCache = undefined
+          if (!streaming) {
             await nextTick()
             if (current !== epoch) return
             const view = scroll.value!
             // 正文已越过视口底部、滚动条已占位再撤遮罩，避免露出临时页尾。
             if (active && body.value!.lastElementChild!.getBoundingClientRect().bottom >= view.getBoundingClientRect().bottom) {
-              shownAt = activation
+              streaming = true
               emit('ready', { text, headings: headings.value })
             }
           }
@@ -796,7 +798,7 @@ async function renderDocument() {
     sections.value = groups
   } else sections.value = [raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})]
   blockCache = undefined
-  const shown = shownAt === activation
+  const shown = streaming
   if (active) {
     if (!shown) emit('ready', { text, headings: headings.value })
     emit('text', text)
@@ -828,10 +830,11 @@ async function renderDocument() {
     cachedProgress = targetProgress
   }
   rendered = true
+  streaming = false
   blockCache = undefined
   peekEpoch.value++
   measureBlocks()
-  if (settle && active && scroll.value) holdAt(settle)
+  if (settle && active && scroll.value) holdAt(() => markTop(settle))
   if (body.value) restoreNotes(body.value, props.documentId)
   if (searchQuery.value.trim() && !searchTimer) runSearch(true, searchPending)
   // 首屏已可点击时，跳转目标可能还没挂载。
@@ -1069,6 +1072,7 @@ function readingAnchor() {
 }
 // 收起来时记下的那个字：之后再开一份也能按字落位。
 let cachedAnchor: ReturnType<typeof readingAnchor>
+let resumeTarget: (() => number) | undefined
 function getViewState() {
   // 再开一份要落在同一个字那一行：带上 offset、dy（排版变了也找得到那一行）。
   const anchor = active ? readingAnchor() : cachedAnchor
@@ -1078,7 +1082,16 @@ function suspend() {
   if (!active) return
   pendingJump = undefined
   widthDragging = false; widthAnchor = undefined
-  if (rendered) { cachedProgress = viewProgress(); cachedLine = currentLine; cachedPart = currentPart; cachedAnchor = readingAnchor() }
+  if (streaming || (rendered && measurePending && !raw.value)) {
+    // 全文高度还在变，切走时直接量当前行（滚动事件可能还没到），连段间留白一起记。
+    const top = scroll.value!.scrollTop
+    const at = anchorAt(top + MARK_LINE, true)
+    cachedLine = at.line || 1; cachedPart = at.part || 0
+    cachedAnchor = at.offset !== undefined ? at : undefined
+    cachedProgress = streaming ? 0 : viewProgress()
+    const y = anchorY(at)
+    resumeTarget = y === undefined ? () => top : () => top + anchorY(at)! - y
+  } else if (rendered) { cachedProgress = viewProgress(); cachedLine = currentLine; cachedPart = currentPart; cachedAnchor = readingAnchor() }
   // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
   outlineScroll = outlinePanel.value?.scrollTop || 0
   active = false; ++activation
@@ -1098,10 +1111,12 @@ async function resume() {
   await nextTick()
   if (!active || visible !== activation) return
   if (error.value) { emit('error', error.value); return }
-  if (!rendered || !scroll.value) return
+  if ((!rendered && !streaming) || !scroll.value) return
   // 块已量完且版心没变时，按原比例能连段间留白一起恢复。
-  if (heavy.value && !raw.value && cachedLine > 0 && cachedProgress > 0 && (measurePending || layoutKey() !== measuredKey)) scrollToLine(cachedLine, cachedPart)
+  if (resumeTarget) { holdAt(resumeTarget); resumeTarget = undefined }
+  else if (heavy.value && !raw.value && cachedLine > 0 && cachedProgress > 0 && (measurePending || layoutKey() !== measuredKey)) scrollToLine(cachedLine, cachedPart)
   else scroll.value.scrollTop = Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * cachedProgress
+  if (streaming) { emit('ready', { text: sourceText, headings: headings.value }); return }
   if (measurePending) measureBlocks()
   if (searchPending) runSearch(true, false)
   else searchHighlighter.apply(searchRanges, searchCurrent.value - 1)
