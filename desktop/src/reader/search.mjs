@@ -10,6 +10,11 @@ function foldCase(value) { return value.toLowerCase().replace(/\u03c2/gu, '\u03c
 
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 function normalizedOffsets(value) {
+  // ASCII case folding and single whitespace replacements preserve offsets.
+  // Keep the original mapping for collapsed runs (including CRLF) and Unicode.
+  if (!/[^\x00-\x7f]|\s\s/.test(value)) {
+    return { text: value.toLowerCase().replace(/[\t-\r]/g, ' '), starts: null, ends: null };
+  }
   let text = '', whitespace = false;
   const starts = [], ends = [];
   // Normalizing a code point at a time misses decomposed accents and Hangul
@@ -41,8 +46,10 @@ export function createTextSearchIndex(value) {
       for (let from = 0; matches.length < limit;) {
         const index = source.text.indexOf(needle, from);
         if (index < 0) break;
-        matches.push({ start: source.starts[index], end: source.ends[index + needle.length - 1] });
         from = index + needle.length;
+        matches.push(source.starts
+          ? { start: source.starts[index], end: source.ends[from - 1] }
+          : { start: index, end: from });
       }
       return matches;
     },
