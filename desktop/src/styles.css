@@ -25,13 +25,6 @@
   font-size: 14px;
 }
 
-/* 面板按最终宽度布局，动效只作用于玻璃表面，不逐帧压缩阅读区。 */
-.ai-pane.pane-shell,
-.document-details.pane-shell {
-  flex: 0 0 auto;
-  overflow: hidden;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -329,7 +322,7 @@ kbd {
 .app-shell > .chrome-tag:is(:hover, :focus-visible) svg { opacity: 1; translate: 0 0; }
 
 /* 图片保持原有光色；只在文字边缘加很薄的对比度，而不蒙住整个底板。 */
-:root[data-background='custom'] :is(.app-sidebar, .app-topbar, .library-heading, .library-toolbar, .library-search, .library-summary, .document-card, .reader-tools, .document-outline, .reading-pill, .document-details, .ai-pane, .settings-dialog) {
+:root[data-background='custom'] :is(.app-sidebar, .app-topbar, .library-heading, .library-search, .library-summary, .document-card, .reader-tools, .document-outline, .reading-pill, .document-details, .ai-pane, .settings-dialog) {
   text-shadow: var(--glass-label-shadow);
 }
 
@@ -425,7 +418,6 @@ kbd {
   height: 38px;
   /* 应用徽记：黑底白字的打开的书与一颗星火，与应用图标一致，不随底板预设变色。 */
   background: linear-gradient(180deg, #2a2a2a, #0a0a0a);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
   border: 0;
   border-radius: 11px;
   color: var(--brand-ink);
@@ -436,15 +428,6 @@ kbd {
 .brand:hover .brand-symbol {
   scale: 1.06;
   rotate: -4deg;
-}
-
-.brand small {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 1.4px;
 }
 
 /* 侧栏控件用 12px 圆角矩形（与面板 28px 圆角同心），比胶囊更稳重、易于纵向排列。 */
@@ -526,7 +509,6 @@ kbd {
   font-size: 11px;
   font-weight: 500;
   color: inherit;
-  opacity: .62;
   font-variant-numeric: tabular-nums;
 }
 
@@ -573,16 +555,6 @@ kbd {
 .tag-nav button {
   padding-top: 8px;
   padding-bottom: 8px;
-}
-
-.tag-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent-muted);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
-  margin: 0 3px;
-  flex-shrink: 0;
 }
 
 /* 分组：侧栏里的一栏，样子跟标签一致；标题右边是新建按钮，新建 / 改名时原地出现一个输入框。 */
@@ -714,16 +686,6 @@ kbd {
   min-height: 20px;
 }
 
-.status-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  flex-shrink: 0;
-  background: var(--accent-muted);
-  border-radius: 50%;
-  margin-top: 5px;
-}
-
 .sidebar-bottom {
   display: flex;
   align-items: center;
@@ -851,11 +813,6 @@ kbd {
 .breadcrumb-toggle:not(.open) { color: var(--muted); }
 .breadcrumb-toggle:hover { background: color-mix(in srgb, var(--surface-ink) 7%, transparent); color: var(--secondary); }
 
-.breadcrumb > span {
-  color: var(--muted);
-  padding: 0 12px;
-}
-
 /* iOS 工具栏分组：多颗按钮共享一枚胶囊，按钮自身只有悬停与选中的灰度。 */
 .topbar-actions {
   display: flex;
@@ -955,23 +912,6 @@ kbd {
 .is-starred svg {
   fill: color-mix(in srgb, var(--warning) 70%, transparent);
   stroke: currentColor;
-}
-
-/* ---- 视图容器：文档库 ↔ 阅读 的交叉淡入 --------------------------------- */
-
-/* 两个视图共用同一块区域，切换时叠放淡入淡出，避免出现空白帧。 */
-.app-view {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-
-.app-view > .library-view,
-.app-view > .reading-workspace {
-  position: absolute;
-  inset: 0;
 }
 
 /* ---- 文档库 ---------------------------------------------------------- */
@@ -1213,14 +1153,12 @@ kbd {
   border: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--control-ink);
   border-radius: calc(var(--r-control) - 3px);
 }
 
 .view-switch button.selected {
   background: var(--control-selected);
   box-shadow: var(--glass-control-shadow);
-  color: var(--control-ink);
 }
 
 .view-switch button:hover:not(:disabled) {
@@ -1342,14 +1280,6 @@ kbd {
   box-shadow: 0 8px 20px -8px rgb(20 30 50 / .28), inset 0 1px 0 rgb(255 255 255 / .9);
   position: relative;
   z-index: 1;
-}
-
-.cover-format {
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 1.9px;
-  z-index: 1;
-  opacity: .8;
 }
 
 .cover-lines {
@@ -1628,7 +1558,6 @@ kbd {
   color: currentColor;
 }
 
-.list .cover-format,
 .list .cover-lines {
   display: none;
 }
@@ -1884,15 +1813,6 @@ kbd {
   overflow: hidden;
 }
 
-/* 右侧面板与左侧导航同为独立的玻璃岛；内部输入区继续提供清晰底色。 */
-.reading-workspace > .ai-pane.pane-shell,
-.reading-workspace > .document-details.pane-shell {
-  background-color: var(--glass-2);
-  border: 1px solid var(--glass-outline);
-  border-radius: var(--r-xl);
-  box-shadow: var(--shadow-pane), var(--glass-edge);
-}
-
 /* 槽本身不占一栏：大纲直接排在工作区里，滑进滑出时用它自己的外边距连同间距一起收放（见 AiPane 的 outline-col），不会一下子挤开阅读区。 */
 .learn-outline-slot { display: contents; }
 
@@ -1983,7 +1903,6 @@ kbd {
 .quiet-button:hover:not(:disabled) {
   background-color: var(--control-hover);
   border-color: transparent;
-  box-shadow: none;
   color: var(--control-ink);
 }
 
@@ -2555,45 +2474,6 @@ kbd {
   transform: none;
 }
 
-/* 每个窗口顶部中央的一枚「· · ·」把手，按住拖动换位置（同 iPad 多任务）。 */
-.panel-handle {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 44px;
-  height: 14px;
-  margin-left: -22px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  box-shadow: none;
-  cursor: grab;
-  touch-action: none;
-}
-
-.panel-handle i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--control-ink) 45%, transparent);
-  transition: background var(--dur-1) var(--ease-soft), transform var(--dur-press) var(--spring-press);
-}
-
-.panel-handle:hover:not(:disabled) {
-  background: none;
-}
-
-.panel-handle:hover i {
-  background: var(--control-ink);
-  transform: scale(1.15);
-}
-
 .ai-panel {
   position: relative;
   flex: 0 0 auto;
@@ -2601,10 +2481,6 @@ kbd {
   max-width: 60vw;
   min-height: 0;
   display: flex;
-}
-
-.reader-panes.multi > .ai-panel > .panel-handle {
-  display: none;
 }
 
 /* 热区：整条边都能抓，宽 20px，一半在助手和阅读区之间的空隙里，一半在助手边缘以内（不压阅读区的滚动条）。
@@ -2726,7 +2602,7 @@ kbd {
 }
 
 /* ---- 阅读位置：悬浮在阅读区右下角的一颗进度环 ------------------------
-   平时只露出一枚小环，翻页、保存或悬停时像灵动岛一样展开显示页码。 */
+   并排阅读、悬停或内部控件获得焦点时展开，显示页码或阅读百分比。 */
 .reading-pill {
   position: absolute;
   right: 18px;
@@ -2801,13 +2677,6 @@ kbd {
   opacity: 1;
 }
 
-.pill-name {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-
 .pill-page {
   display: inline-flex;
   align-items: baseline;
@@ -2823,19 +2692,6 @@ kbd {
   font-style: normal;
   color: var(--surface-muted);
   margin: 0 2px;
-}
-
-.pill-saved {
-  display: none;
-  align-items: center;
-  gap: 3px;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.reading-pill.saved .pill-saved {
-  display: inline-flex;
-  animation: zg-rise-in var(--dur-3) var(--spring-snappy) both;
 }
 
 .pill-close {
@@ -2855,26 +2711,6 @@ kbd {
   background: var(--fill-2);
   border: 0;
   opacity: 1;
-}
-
-.split-toggle {
-  position: relative;
-}
-
-.split-count {
-  position: absolute;
-  top: 3px;
-  right: 2px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: var(--accent-on);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 14px;
-  animation: zg-pop-in var(--dur-bounce) var(--spring-bouncy) both;
 }
 
 .selection-context {
@@ -3155,7 +2991,7 @@ kbd {
   color: var(--muted);
 }
 
-/* ---- 文档详情：厚玻璃侧板 -------------------------------------------- */
+/* ---- 文档详情：居中弹窗 -------------------------------------------- */
 
 .document-details {
   position: relative;
@@ -3188,8 +3024,6 @@ kbd {
   background-color: var(--popup-glass, var(--glass-3));
   box-shadow: var(--shadow-3, var(--shadow-pane)), var(--glass-edge);
 }
-
-/* 顶栏按钮组里的一道细分隔：设置和前面几枚隔开。 */
 
 .details-heading {
   display: flex;
@@ -3575,39 +3409,6 @@ kbd {
   color: #2a0f0c;
 }
 
-.error-message {
-  color: var(--danger);
-}
-
-/* ---- 划词提问气泡 ---------------------------------------------------- */
-
-.selection-ask {
-  position: fixed;
-  z-index: var(--z-popover);
-  height: 34px;
-  background-color: var(--accent-glass);
-  background-image: var(--glass-tint-sheen);
-  --lens-blur: var(--glass-3-blur);
-  --lens-saturate: var(--glass-sat);
-  -webkit-backdrop-filter: var(--refraction, var(--glass-filter-3));
-  backdrop-filter: var(--refraction, var(--glass-filter-3));
-  border: 1px solid transparent;
-  color: var(--accent-on);
-  box-shadow: var(--shadow-2), var(--glass-control-edge);
-  padding: 6px 14px 6px 11px;
-  gap: 6px;
-  border-radius: var(--r-control);
-  font-size: 12px;
-  font-weight: 600;
-  animation: zg-pop-in var(--dur-bounce) var(--spring-bouncy) both;
-  transform-origin: 50% 0;
-}
-
-.selection-ask:hover:not(:disabled) {
-  background-color: var(--accent-glass-hover);
-  border-color: transparent;
-}
-
 /* ---- 滚动条 ---------------------------------------------------------- */
 
 /* 颜色、粗细、形状走变量，各界面风格在 themes.css 里换；默认很淡，指上去才加深。
@@ -3766,10 +3567,6 @@ kbd {
 
 :root[data-theme=dark] .markdown-paper {
   box-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 18px 44px -18px rgb(0 0 0 / .6);
-}
-
-:is(.icon-button, .ai-toggle, .import-button, .primary-button):active:not(:disabled) {
-  box-shadow: var(--glass-pressed-shadow);
 }
 
 /* ---- 响应式 ---------------------------------------------------------- */
@@ -4090,20 +3887,8 @@ kbd {
   border-radius: 8px;
 }
 
-.ai-pane .selection-context {
-  display: block;
-  border: 0;
-}
-
 .ai-pane .send-button {
   color: var(--accent-on);
-}
-
-.ai-selection-context .context-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
 }
 
 .pdf-preview .textLayer,
