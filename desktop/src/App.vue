@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, provide, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type ComponentPublicInstance, type Directive, type VNodeProps } from 'vue'
+import { ref, shallowRef, computed, watch, provide, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type ComponentPublicInstance, type Directive } from 'vue'
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
 import { groups, members, groupFilter, currentGroup, loadGroups, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
@@ -16,7 +16,8 @@ import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
 import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
-import type { Jump, Legacy, MdProps, PdfProps, Start } from './reader/contract'
+import type { Jump, ReaderInstance, Start } from './reader/contract'
+import { createReaderBindings } from './reader/bindings'
 import { captureLabel } from './reader/format'
 import { isCaptureButton, isReaderScroller, isToolbarDragTarget, readerBodyPaneId } from './reader/hit-test'
 import { peekHostKey } from './reader/peek-host'
@@ -55,11 +56,8 @@ import { covers, loadCovers, setCover, imageCover, pageCover, type Cover } from 
 import { referenceCacheKey } from './reader/reference-cache'
 import { starBurst } from './ui/constructivist'
 import { backdropScene } from './background/visibility'
-// 动态组件共用一包输入，Markdown 冷启动也会收到只有字符锚的 initialView。
-type ReaderInputs = Omit<PdfProps & MdProps, 'initialView'> & { initialView?: Start }
-type ReaderComponent = new () => { $props: ReaderInputs & VNodeProps }
-const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue')) as ReaderComponent
-const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue')) as ReaderComponent
+const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue'))
+const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue'))
 const AiPane = defineAsyncComponent(() => import('./components/AiPane.vue'))
 const SummaryDraft = defineAsyncComponent(() => import('./components/SummaryDraft.vue'))
 const SettingsDialog = defineAsyncComponent(() => import('./components/SettingsDialog.vue'))
@@ -199,7 +197,7 @@ function supportsShortcut(action: 'fitWidth' | 'togglePresenting') {
   return !!active.value && (reader.value ? !!reader.value[action] : active.value.kind === 'pdf')
 }
 function bindReader(id: string, value: Element | ComponentPublicInstance | null) {
-  readerInstances.bind(id, value as Legacy | null)
+  readerInstances.bind(id, value as ReaderInstance | null)
 }
 const pendingReads = new Map<string, Promise<Uint8Array>>()
 const selectionAction = ref<{ left: number; top: number }>()
@@ -667,17 +665,25 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
   const present = () => readerCache.value.includes(entry) && tabs.value.some(tab => tab.doc.id === entry.id)
   const focused = () => present() && active.value?.id === entry.id
   const shown = () => present() && paneVisible(entry.id)
-  const events: ReaderEntry['events'] = {
-    ready: () => { if (focused()) opening.value = false },
-    progress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
-    selection: value => { if (focused()) selectedContext(value) },
-    text: value => { if (shown()) indexText(entry.id, value) },
-    error: message => { if (shown()) { if (focused()) opening.value = false; notify(message) } },
-    'font-size-change': value => { if (focused()) setMarkdownFontSize(value) },
+  const bindings = createReaderBindings(doc, bytes, view, {
+    get preferences() { return preferences.value },
+    get fitRequest() { return fitRequest.value },
+    get findShortcut() { return preferences.value.shortcuts.find ? shortcut('find') : '' },
+    get shortcuts() { return tipKeys.value },
+    get rightCapture() { return rightCaptureDocs.value.has(sourceId(entry.id)) },
+    get assistantOpen() { return aiOpen.value },
+  }, {
+    onReady: () => { if (focused()) opening.value = false },
+    onProgress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
+    onSelection: value => { if (focused()) selectedContext(value) },
+    onText: value => { if (shown()) indexText(entry.id, value) },
+    onError: message => { if (shown()) { if (focused()) opening.value = false; notify(message) } },
+    onFontSizeChange: value => { if (focused()) setMarkdownFontSize(value) },
     // 阅读器要知道这一个「跳转前」真的留下了没有（这本书没在显示、书签已满就没留）：直接回它一声。
-    leave: (position: BookmarkPosition, kept: (done: boolean) => void) => { const done = shown() && !!addReturnMark(sourceId(entry.id), position); if (done) bookmarkTick.value++; kept(done) },
-  }
-  const entry: ReaderEntry = { id: doc.id, doc, bytes, size: bytes.byteLength, view, events }
+    keepReturn: position => { const done = shown() && !!addReturnMark(sourceId(entry.id), position); if (done) bookmarkTick.value++; return done },
+    onPageLayout: setPageLayout, onZoomStep: setZoomStep, onPresent, onAssistant: toggleAssistant,
+  })
+  const entry: ReaderEntry = { id: doc.id, doc, size: bytes.byteLength, bindings }
   return entry
 }
 // 旧版 WebView 可能没有视图过渡 API。
@@ -2449,7 +2455,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <TransitionGroup tag="div" name="pane" class="reader-panes" :class="{ split: splitView, multi: multiPanel, dragging: draggingPanel }" @before-enter="panelResizeStart($event, true)" @before-leave="panelResizeStart($event, false)" @after-enter="panelResizeEnd($event)" @after-leave="panelResizeEnd($event)" @enter-cancelled="panelResizeEnd($event, true)" @leave-cancelled="panelResizeEnd($event, true)">
             <section v-for="entry in readerCache" v-show="paneVisible(entry.id)" :key="entry.id" class="reader-pane" :class="{ focused: splitView && stageDoc!.id === entry.id, entering: enteringPane === entry.id, lifted: draggingPanel === `doc:${entry.id}` }" :style="{ order: panelOrder(`doc:${entry.id}`) }" :data-pane-id="entry.id" :data-panel-key="`doc:${entry.id}`" :aria-label="splitView ? `并排阅读：${entry.doc.name}` : undefined" @pointerdown.capture="pointerFocusPane($event, entry.id)" @pointerdown="paneToolbarGrab($event, entry.id)" @focusin="focusPane(entry.id)">
               <KeepAlive>
-                <component v-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" :data="entry.bytes" :document-id="sourceId(entry.id)" :initial-page="entry.doc.page || 1" :initial-progress="entry.doc.progress || 0" :sidebar-fit-enabled="preferences.pdf.fitOnPanelOverflow" :initial-zoom="preferences.pdf.initialZoom === 'fit-width' ? 'fit' : preferences.pdf.initialZoom / 100" :zoom-step="preferences.pdf.zoomStep / 100" :fit-request="fitRequest" :font-size="preferences.markdown.fontSize" :content-width="preferences.markdown.contentWidth" :find-shortcut="preferences.shortcuts.find ? shortcut('find') : ''" :shortcuts="tipKeys" :initial-view="entry.view" :page-layout="preferences.pdf.pageLayout" :cover-alone="preferences.pdf.coverAlone" :right-capture="rightCaptureDocs.has(sourceId(entry.id))" v-on="entry.events" @page-layout="setPageLayout" @zoom-step="setZoomStep" @present="onPresent" :assistant-open="aiOpen" @assistant="toggleAssistant" />
+                <component v-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" v-bind="entry.bindings()" />
               </KeepAlive>
               <BookmarkRail v-if="paneVisible(entry.id)" :marks="paneBookmarks(entry.id)" :editing="editingBookmark" :place="markId => bookmarkPlace(entry.id, markId)" @jump="markId => jumpBookmark(entry.id, markId)" @menu="(markId, event) => bookmarkMenu(entry.id, markId, event)" @batch="(ids, event) => bookmarkBatchMenu(entry.id, ids, event)" @remove-many="ids => deleteBookmarks(entry.id, ids)" @rename="(markId, name) => finishRename(entry.id, markId, name)" @remove="markId => deleteBookmark(entry.id, markId)" @move="(markId, to) => moveBookmark(entry.id, markId, to)" @cancel="editingBookmark = null" />
               <div v-if="tabDoc(entry.id)" class="reading-pill" :class="{ awake: splitView }" :data-tip="splitView ? entry.doc.name : undefined" role="status" :aria-label="`阅读位置：${tabDoc(entry.id)!.kind === 'pdf' ? `第 ${tabDoc(entry.id)!.page || 1} / ${tabDoc(entry.id)!.pageCount || '—'} 页 · ` : ''}已读 ${progressPercent(tabDoc(entry.id)!)}%`">

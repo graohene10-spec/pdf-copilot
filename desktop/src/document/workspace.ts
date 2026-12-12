@@ -1,16 +1,12 @@
 import type { Doc } from '../sdk/types'
-import type { MdEvents, PdfEvents, Start, View } from '../reader/contract'
+import type { View } from '../reader/contract'
+import type { createReaderBindings } from '../reader/bindings'
 
 export type CaptureFrame = { left: number; top: number; width: number; height: number }
 export type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame }
 export type SelectionPayload = { documentId: string; selection: DocumentSelection }
 export type OpenTab = { doc: Doc; view?: View; selection?: DocumentSelection }
-type ReaderEvents = {
-  [K in 'ready' | 'progress' | 'selection' | 'text' | 'error' | 'leave']: (...args: PdfEvents[K] | MdEvents[K]) => void
-} & {
-  'font-size-change': (...args: MdEvents['fontSizeChange']) => void
-}
-export type ReaderEntry = { id: string; doc: Doc; size: number; bytes: Uint8Array; view?: Start; events: ReaderEvents }
+export type ReaderEntry = { id: string; doc: Doc; size: number; bindings: ReturnType<typeof createReaderBindings> }
 export type AiPanel = { key: string; doc: string | null; conversation?: string; width: number; side?: number }
 
 export const MAX_PANES = 3
