@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
+import { activityNote, seconds, count } from '../ai/message-format'
+import { noteLabel, excerptLabel, plainText, type QuotePop, type Mark } from '../ai/message-preview'
+import { answerLabel, type Filled } from '../ai/quiz-answer'
+import { shotKey, imageFiles, type Shot, type Viewing } from '../ai/composer-images'
+import { MEMORY_MODES, EFFORT_LABELS } from '../ai/pane-options'
+import { COMMANDS, type Btw } from '../ai/commands'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
 import { nativeModelInventory, registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
 import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, pendingImages, setPendingImages, keepImage, type Message, type ChatState, type PendingImage, type Stroke } from '../ai/workspace'
 import { renderMarkdown, renderDiagrams } from '../ai/render'
-import { memoryMode, type MemoryMode } from '../ai/memory'
+import { memoryMode } from '../ai/memory'
 import { summaryChat, summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
 import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
@@ -316,7 +322,6 @@ function endSideDrag() {
   sideDrag = undefined; document.documentElement.classList.remove('resizing-panels')
   try { localStorage.setItem(SIDE_KEY, String(sideWidth.value)) } catch { /* 存不下就只在这次有效 */ }
 }
-type QuotePop = { from: 'main' | 'side'; text: string; left: number; top: number; rect: DOMRect }
 const quotePop = ref<QuotePop | null>(null)
 function readQuote(): QuotePop | null {
   const selection = window.getSelection()
@@ -388,8 +393,6 @@ function quoteKeys(event: KeyboardEvent) {
   void quoteAction(action)
 }
 // 摘录只占一行：图标表示来处，悬停看全文。
-const noteLabel = (message: Message) => message.note === 'main' ? '来自主对话' : message.note === 'side' ? '来自附属对话' : '摘录'
-const excerptLabel = (from: string) => from === 'main' ? '来自主对话' : from === 'side' ? '来自附属对话' : '摘录'
 const excerpts = computed(() => state.value.excerpts || [])
 // arrivedNote 在外层窗口里设置；附属对话里的摘录由外层带着 id 落进来，这里也要认得。
 const arrivedExcerpt = computed(() => props.arrived || arrivedNote.value)
@@ -485,14 +488,8 @@ watch(busy, value => {
 }, { immediate: true })
 // 每段回答随机用一种转动符号（按回答的 id 选，重绘时不会换）。
 function spinner(message: Message) { const frames = spinnerFor(message.id); return frames[Math.floor(now.value / 120) % frames.length] }
-// 进度里只保留有信息量的状态（排队、读文档、查原文）；「思考中 / 正在回答」由英文动词表达。
-const GENERIC_ACTIVITY = /^(思考中|正在回答|准备上下文|AI 思考中)$/
-function activityNote(message: Message) { const text = message.activity || ''; return GENERIC_ACTIVITY.test(text) ? '' : text }
 // 正在写的那条通常是最后一条；重新生成中间某一条时，是那条还没写完、正有进度的回答。
 const live = (message: Message) => Boolean(busy.value && message.role === 'assistant' && !message.finishedAt && (message === messages.value.at(-1) || (message.startedAt && message.activity)))
-// 用时按整秒走，小数位跳得太快反而分心。
-function seconds(ms: number) { return ms < 60000 ? `${Math.max(0, Math.floor(ms / 1000))}s` : `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s` }
-function count(value?: number) { return !value ? '0' : value < 1000 ? String(value) : `${(value / 1000).toFixed(value < 10000 ? 1 : 0)}k` }
 function elapsed(message: Message) { return seconds((message.finishedAt || now.value) - (message.startedAt || now.value)) }
 // 回答的时刻：当天只显示几点几分，隔天起带上日期，跨年带上年份。
 function clock(message: Message) {
@@ -501,12 +498,6 @@ function clock(message: Message) {
   return `${at.getFullYear() === today.getFullYear() ? '' : `${at.getFullYear()}年`}${at.getMonth() + 1}月${at.getDate()}日 ${time}`
 }
 function thinkingTime(message: Message) { return seconds((message.firstTokenAt || message.finishedAt || now.value) - (message.startedAt || now.value)) }
-// 记忆的三种用法。说明里把「读」和「记」都说到，免得只知道一半。
-const MEMORY_MODES: { id: MemoryMode; label: string; note: string }[] = [
-  { id: 'book', label: '本书', note: '只用这本书里记下的' },
-  { id: 'all', label: '全局', note: '用所有书里记下的' },
-  { id: 'off', label: '不用', note: '不读记忆，这段对话也不记' },
-]
 const memoryNow = computed(() => memoryMode(state.value))
 const expanded = ref(new Set<string>())
 function toggleReasoning(id: string) { const next = new Set(expanded.value); if (next.has(id)) next.delete(id); else next.add(id); expanded.value = next }
@@ -631,7 +622,6 @@ function onScroll() {
   if (scrollFrame) return
   scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; follow = nearBottom(); rememberScroll(); updateThumb() })
 }
-type Mark = { id: string; top: number; text: string; answer: string; current: boolean; pinned: boolean }
 const marks = ref<Mark[]>([])
 const hoverMark = ref<Mark | null>(null)
 // Codex 式的提问刻度：全部排在右侧中间，指针靠近时像程序坞一样逐个放大，指着的那一条最长最深。
@@ -719,10 +709,6 @@ function updateRail() {
   })
   updateThumb()
 }
-// 预览里不显示 Markdown、公式与引用标记的源码。
-function plainText(source: string) {
-  return source.replace(/```[\s\S]*?```/g, ' ').replace(/\$\$[\s\S]*?\$\$/g, ' [公式] ').replace(/\$([^$\n]+)\$/g, '$1').replace(/\[S[\w-]+\]/g, '').replace(/[#>*_`|~]+/g, '').replace(/\s+/g, ' ').trim()
-}
 function goToMark(mark: Mark) {
   follow = false
   hoverMark.value = null
@@ -767,7 +753,6 @@ function resize(event: PointerEvent) {
 }
 function endResize() { if (!resizeStart) return; resizeStart = undefined; try { localStorage.setItem(COMPOSER_KEY, String(composerHeight.value)) } catch {} }
 function resetResize() { composerHeight.value = 76; try { localStorage.removeItem(COMPOSER_KEY) } catch {} }
-const EFFORT_LABELS: Record<string, string> = { '': '默认', none: '不思考', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高', ultra: '极致' }
 const pickerOpen = ref(false)
 // 模型与强度抽屉第一次拉开后保持挂载，收起时才有回弹动画。
 const drawerMounted = ref(false)
@@ -962,8 +947,6 @@ watch(() => [Boolean(props.context?.selection?.image), Boolean(props.context?.se
 const freshShot = computed(() => { const image = (selected.value.image || (selected.value.imagePending ? heldShot.value : '')) as string; return image && !attachments.value.some(item => item.image === image) ? image : '' })
 // 显示次序就是发出去的次序：留住的、粘贴的在前，刚截的在最后。
 // 刚截的那张留住后沿用同一个 key（shotKey），缩略图原地变红框，不重新进场。
-type Shot = { key: string; image: string; kept: boolean; item?: PendingImage }
-const shotKey = (image: string) => `${image.length}:${image.slice(-40)}`
 const shots = computed<Shot[]>(() => [...attachments.value.map(item => ({ key: item.id, image: item.image, kept: true, item })), ...(freshShot.value ? [{ key: shotKey(freshShot.value), image: freshShot.value, kept: false }] : [])])
 function keepShot(image = freshShot.value) {
   if (!image) return
@@ -978,7 +961,6 @@ function tapShot(shot: Shot) { if (shot.kept) return; clearTimeout(keepTimer); k
 onBeforeUnmount(() => clearTimeout(keepTimer))
 function dropShot(shot: Shot) { if (shot.kept) attachments.value = attachments.value.filter(item => item.id !== shot.key); else emit('clearSelection') }
 // ---- 看大图：双击输入框里的缩略图或问题里的图片。输入框里还没发的可以标注，问题里已发出的只能看 ----
-type Viewing = { src: string; entry?: PendingImage; fresh?: boolean; origin: () => Element | null | undefined }
 const viewing = shallowRef<Viewing>()
 function viewShot(shot: Shot) {
   clearTimeout(keepTimer)
@@ -1001,7 +983,6 @@ async function drawOn(strokes: Stroke[]) {
   if (entry.strokes === strokes) entry.image = image
 }
 const attachInput = ref<HTMLInputElement>()
-const imageFiles = (files?: FileList | null) => [...(files || [])].filter(file => file.type.startsWith('image/'))
 async function imageToDataUrl(file: Blob) {
   const bitmap = await createImageBitmap(file)
   const canvas = document.createElement('canvas')
@@ -1056,14 +1037,6 @@ function pickImages(event: Event) {
   void addImages(files)
 }
 // ---- 斜杠命令：/btw 顺便问、/compress 压缩对话、/usage 用量 ------------------------------
-const COMMANDS = [
-  { name: '/btw', args: '问题', label: '顺便问一句', hint: '问一个旁支问题，不写入对话记录' },
-  { name: '/compress', args: '要求（可选）', label: '压缩对话', hint: '立即压缩对话，腾出上下文' },
-  { name: '/usage', args: '', label: '查看用量', hint: '本次会话的 token 用量与上下文占用' },
-  { name: '/summary', args: '', label: '总结文档', hint: '为这份文档写一份总结，可存入文档库' },
-  { name: '/learn', args: '', label: '学习', hint: '一步步带你读懂一段内容' },
-  { name: '/outline', args: '', label: '调整大纲', hint: '拖动换次序，右键安排每个节点' },
-]
 const commandIndex = ref(0)
 // 只有还在输入命令名（以 / 开头、还没有空格）时才弹出命令列表。
 const commandMatches = computed(() => {
@@ -1080,8 +1053,6 @@ function pickCommand(item = commandMatches.value[commandIndex.value]) {
 }
 const usageOpen = ref(false)
 const compressing = computed(() => compacting.get(state.value.id) || null)
-type BtwTurn = { id: string; question: string; answer: string; startedAt: number; finishedAt?: number }
-type Btw = { turns: BtwTurn[]; running: boolean; error: string; controller: AbortController }
 const btw = ref<Btw | null>(null)
 const btwLast = computed(() => btw.value?.turns.at(-1))
 const btwDone = computed(() => btw.value?.turns.filter(turn => turn.answer) || [])
@@ -1186,7 +1157,6 @@ function quizzesOf(message: Message): Quiz[] {
   return list
 }
 const answerOf = (message: Message, quiz: Quiz) => messages.value.flatMap(item => item.learn || []).find(item => item.quizOf === message.id && item.index === quiz.index)
-type Filled = { quiz: Quiz; answer: QuizAnswer; correct?: boolean }
 function submitQuiz(message: Message, items: Filled[]) {
   follow = true
   void answerQuiz({ ...props.document }, { ...props.context }, askSettings, state.value.id, message.id, items)
@@ -1209,9 +1179,6 @@ function toggleAdjust() {
   if (!state.value.learning?.plan) { attachNote('还没有大纲。'); return }
   outlineHidden.value = false; adjusting.value = !adjusting.value
 }
-const SURE = ['蒙的', '不太确定', '比较确定', '确定']
-const answerLabel = (list: NonNullable<Message['learn']>) => list.length > 1 ? `答了 ${list.length} 题` : oneLabel(list[0]!)
-const oneLabel = (learn: NonNullable<Message['learn']>[number]) => [learn.skipped ? '跳过' : learn.dontKnow ? '不知道' : learn.correct === true ? '答对' : learn.correct === false ? '答错' : '已作答', learn.sure === undefined ? '' : SURE[learn.sure]].filter(Boolean).join(' · ')
 // ---- 总结模式 ----
 /** 开一段总结对话，停在设置表格上。extra 是跟在 /summary 后面写的要求，放进输入框里等读者确认。 */
 function summarize(extra = '') {

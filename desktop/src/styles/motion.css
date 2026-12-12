@@ -198,7 +198,8 @@
 /* ---- 侧栏：宽度弹簧收放，阅读区跟着平滑变宽 / 变窄 ------------------ */
 
 /* 侧栏的宽度（连同与主区之间的间距）随弹簧动画收放，主区每一帧都跟着让位，不再在开头或结尾一下子跳开；
-   PDF 在动画期间停在原位，结束后带着新尺寸的位图从旧大小弹性缩放到新位置（见 PdfReader）。 */
+   PDF 每一帧跟着阅读区缩放（整叠页面做 transform），动画结束后在原位换成真正的排版、重画清晰的页面
+   （见 PdfReader 的 holdPanelResize / startFollow）。 */
 .sidebar-enter-active {
   overflow: hidden;
   transition: opacity var(--dur-2) var(--ease-out),

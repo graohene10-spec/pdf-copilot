@@ -22,7 +22,7 @@ import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
 import PresentRail from './PresentRail.vue'
-import type { PeekDock } from '../reader/peek-follow'
+import { LAND, LINKS, tidy, type OutlineEntry, type Peek, type SearchMatch, type Spot } from '../reader/pdf-navigation'
 import GeoLoader from './GeoLoader.vue'
 import { buildReferenceIndex, drawReferenceLinks, type RefLink, type RefDefinition } from '../reader/ref-links'
 import { deserializeReferences, packReferences, referenceCacheKey, referenceIdentity, serializeReferences, unpackReferences } from '../reader/reference-cache'
@@ -101,8 +101,6 @@ const outline = ref<{ title: string; dest: any; depth: number; page?: number; at
 const detected = shallowRef<{ items: DetectedHeading[]; textless: boolean; at?: number[] }>()
 // 自带目录取到了、本地存的识别结果也读过了：这之前目录栏不放「识别目录」，有目录的书不会先闪一下按钮。
 const outlineKnown = ref(false)
-/** at：这一条在页里的高度比例（0 是页顶），和 land 的落点同一个算法；不知道页内位置的条目没有。 */
-type OutlineEntry = { title: string; depth: number; page?: number; dest?: any; spot?: Spot; at?: number }
 // 目录栏显示的：自带的不空就用自带的，否则用认出来的（跳到那一页标题那一行）。
 const shownOutline = computed<OutlineEntry[]>(() => outline.value.length || !detected.value ? outline.value
   : detected.value.items.map(({ title, page, y, depth }, index) => ({ title, depth, page, spot: { page, y }, at: detected.value!.at?.[index] })))
@@ -150,7 +148,6 @@ const transientMarkers = new Set<() => void>()
 let active = true
 let activation = 0
 let cachedView: { page: number; fraction: number; scale: number | null; outlineOpen: boolean; search?: { query: string; current: number } } | undefined
-type SearchMatch = { page: number; segments: { item: number; start: number; end: number }[] }
 const searchControl = ref<InstanceType<typeof ReaderSearch>>()
 const searchQuery = ref(props.initialView?.search?.query || '')
 const searchMatches = shallowRef<SearchMatch[]>([])
@@ -486,8 +483,6 @@ async function destination(dest: any) {
   if (spot) await land(spot)
 }
 // ---- 书内跳转：落到目标那一行；目标不在屏幕上时，原处留一个「跳转前」书签 ----
-/** kind、column：认出来的引用目标是哪一类、在哪一栏（式子编号落点时亮这一栏里的整行式子）。 */
-type Spot = { page: number; x?: number; y?: number; label?: string; kind?: RefDefinition['kind']; column?: [number, number] }
 /** 原书链接、目录项的目标（PDF 的 dest）换成「第几页、页面坐标里的哪一处」。 */
 async function spotOf(dest: any): Promise<Spot | null> {
   if (!pdf) return null
@@ -532,8 +527,6 @@ function topSpot() {
   while (index > 0 && viewer.offsets[index - 1] === viewer.offsets[index]) index--
   return { page: index + 1, fraction: Math.max(-0.5, Math.min(1.5, (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]))) }
 }
-// 落点离视口上沿留一段：目标那一行上面还看得到一点上文。
-const LAND = 56
 /** 跳到书里的一处：那一行停在视口上方，亮一下。 */
 async function land(spot: Spot) {
   if (!active || !viewer?.pdf || !container.value) return
@@ -694,9 +687,6 @@ function underlineSoon(view: any, index: Map<number, RefLink[]>) {
   const layer = view.links
   requestIdleCallback(() => { if (!view.disposed && view.links === layer && references === index) drawReferenceLinks(view, index.get(view.number)) }, { timeout: 300 })
 }
-/** fraction：目标那一处在页面里的高度比例；原书链接只给了页码时没有，卡片从这页第一行字开始。
- *  anchor：链接所在的那一页（不是目标页）；dock：钉住后跟着这一页走还是停在屏幕上、在这一页的什么位置（见 peek-follow）。 */
-type Peek = { id: number; page: number; fraction?: number; label?: string; spot: Spot; left: number; top: number; width: number; height: number; pinned: boolean; anchor?: HTMLElement; dock: PeekDock }
 const peeks = ref<Peek[]>([])
 // 阅读器切走（缓存起来）时把小窗一起卸掉（画好的页随之释放），切回来重新挂上。
 const awake = ref(true)
@@ -711,7 +701,6 @@ const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer')
 // 放映时藏着的不留在里面：藏着也会把滚动范围撑大。
 const peekHost = (item: Peek) => item.pinned && item.dock.follow === 'page' && item.anchor && !presenting.value ? container.value : undefined
 let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
-const LINKS = '.ref-link, button.pdf-link'
 function linkOver(event: PointerEvent) {
   // 放映时不弹预览。
   if (presenting.value) return
@@ -1043,8 +1032,6 @@ async function load() {
     }
     const entries = await pdf.getOutline()
     const flat: any[] = []
-    // Many PDFs space out CJK titles ("经 典 力 学"); join them back for a clean table of contents.
-    const tidy = (title: string) => String(title || '').replace(/\s+/g, ' ').trim().replace(/(?<=[\u3400-\u9fff\u3000-\u303f\uff00-\uffef])\s+(?=[\u3400-\u9fff\u3000-\u303f\uff00-\uffef])/g, '')
     function flatten(items: any[], depth = 0) { for (const item of items || []) { if (flat.length >= 1000 || depth > 20) break; flat.push({ title: tidy(item.title), dest: item.dest, depth }); flatten(item.items, depth + 1) } }
     flatten(entries); if (epoch === current) outline.value = flat
     // 本地存的识别结果（含认出来的目录）先读回来，目录栏再决定放不放「识别目录」。

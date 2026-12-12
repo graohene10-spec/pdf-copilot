@@ -2,6 +2,8 @@
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type Directive } from 'vue'
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
 import { groups, members, groupFilter, currentGroup, loadGroups, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
+import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
+import { size, progressPercent, stemOf } from './library/document-display'
 import type { Doc } from './sdk/types'
 import AppIcon from './components/AppIcon.vue'
 import ClockChip from './components/ClockChip.vue'
@@ -11,6 +13,7 @@ import CaptureQuickPrompt from './components/CaptureQuickPrompt.vue'
 import { bookProgress, sessions, sessionsReady } from './ai/learning-map'
 import { allConversations, chatPhase, chatState, sendChat, closeChat, closeAllChats, configureRequests, stopChat, notices, dismissNotice, selectConversation, keepImage, pendingImages, setPendingImages, type Notice } from './ai/workspace'
 import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
+import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
 import { retainReaderEntries } from './reader/cache-policy.mjs'
@@ -70,9 +73,6 @@ const documents = ref<Doc[]>([])
 // 学习对话的名册是后来才有的：第一次用时把已有的对话读一遍补上，文档库和学习进度页才看得到以前的学习。
 let backfilled = false
 watch(documents, list => { if (backfilled || !list.length) return; backfilled = true; void sessionsReady.then(existed => { if (!existed) void allConversations(list.map(doc => doc.id)) }) })
-type CaptureFrame = { left: number; top: number; width: number; height: number }
-type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame }
-type OpenTab = { doc: Doc; view?: any; selection?: DocumentSelection }
 const tabs = ref<OpenTab[]>([])
 const active = ref<Doc | null>(null)
 const currentTab = computed(() => tabs.value.find(tab => tab.doc.id === active.value?.id))
@@ -82,9 +82,6 @@ const fileTabs = computed(() => tabs.value.map(tab => ({ id: tab.doc.id, name: i
      点组内任一标签就整组显示，点组外标签单独显示那一份。
    - aiPanels：阅读助手窗口，可以开多个。doc 为空的跟随焦点文档，否则固定在某份文档上。
    - order：工作区里所有窗口（文档栏与助手）的左右顺序，用户拖动调整。 */
-const MAX_PANES = 3
-const MAX_AI_PANELS = 3
-type AiPanel = { key: string; doc: string | null; conversation?: string; width: number; side?: number }
 const group = ref<string[]>([])
 const aiPanels = ref<AiPanel[]>([])
 const order = ref<string[]>([])
@@ -149,7 +146,7 @@ let enteringTimer: ReturnType<typeof setTimeout> | undefined
 const splitCandidates = computed(() => {
   const shown = new Set(paneIds.value)
   const open = tabs.value.filter(tab => !shown.has(tab.doc.id)).map(tab => ({ id: tab.doc.id, name: tab.doc.name, kind: tab.doc.kind, open: true }))
-  const library = [...documents.value].filter(doc => !shown.has(doc.id) && !tabs.value.some(tab => tab.doc.id === doc.id)).sort((a, b) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt)).map(doc => ({ id: doc.id, name: doc.name, kind: doc.kind, open: false }))
+  const library = [...documents.value].filter(doc => !shown.has(doc.id) && !tabs.value.some(tab => tab.doc.id === doc.id)).sort(byRecent).map(doc => ({ id: doc.id, name: doc.name, kind: doc.kind, open: false }))
   return [...open, ...library]
 })
 // Tabs of the group sit next to each other in display order, so the strip can frame them.
@@ -163,10 +160,6 @@ watch(group, value => {
 }, { flush: 'sync' })
 /* 阅读位置胶囊：平时是一颗进度环，滚动、翻页时不再弹开；鼠标移上去（或并排阅读时）才展开页码 / 百分比。 */
 function tabDoc(id: string) { return tabs.value.find(tab => tab.doc.id === id)?.doc }
-// 同一本书再开一份时，标签用 `原编号~序号`：文件、对话、标记都按原编号共用，阅读位置各自独立、不写回文档库。
-function sourceId(id: string): string; function sourceId(id: string | undefined): string | undefined
-function sourceId(id: string | undefined) { return id?.split('~')[0] }
-function isCopy(id: string) { return id.includes('~') }
 function openCopy(id: string) {
   contextMenu.value = undefined
   const doc = tabDoc(id)
@@ -184,7 +177,6 @@ function openCopy(id: string) {
   if (active.value?.id !== id) { void openDocument(doc).then(() => openBeside(copy.id, 'right')).then(align); return }
   void openBeside(copy.id, 'right').then(align)
 }
-type ReaderEntry = { id: string; doc: Doc; size: number; bytes: Uint8Array; view?: any; events: Record<string, (...args: any[]) => void> }
 const readerCache = shallowRef<ReaderEntry[]>([])
 const readerInstances = new Map<string, any>()
 const pendingReads = new Map<string, Promise<Uint8Array>>()
@@ -272,24 +264,9 @@ const starredCount = computed(() => documents.value.filter(doc => doc.starred).l
 // 文档库排列：默认按最近阅读；用户拖动过后按自己排好的位置固定，新加入的文档排在最前。
 const LIBRARY_ORDER_KEY = 'library.order.v1'
 const libraryOrder = ref<string[]>([])
-const byRecent = (a: Doc, b: Doc) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt)
-// 排序方式：默认是最近阅读或自己拖好的顺序；也可以按加入时间、大小、名称、类别、阅读时间排，再点一次切换升降序。
-type SortKey = 'default' | 'added' | 'size' | 'name' | 'kind' | 'read'
-const SORTS: { key: SortKey; label: string }[] = [{ key: 'default', label: '默认排列' }, { key: 'added', label: '加入时间' }, { key: 'read', label: '阅读时间' }, { key: 'name', label: '文件名称' }, { key: 'size', label: '文件大小' }, { key: 'kind', label: '文件类别' }]
 const readSort = () => { try { const value = JSON.parse(localStorage.getItem('kaizhi.librarySort.v1') || '{}'); return { key: SORTS.some(item => item.key === value.key) ? value.key as SortKey : 'default', descending: value.descending !== false } } catch { return { key: 'default' as SortKey, descending: true } } }
 const librarySort = ref(readSort())
 watch(librarySort, value => { try { localStorage.setItem('kaizhi.librarySort.v1', JSON.stringify(value)) } catch { /* 无法保存时只在本次生效 */ } }, { deep: true })
-const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
-function sortValue(a: Doc, b: Doc, key: SortKey) {
-  switch (key) {
-    case 'added': return a.addedAt - b.addedAt
-    case 'read': return (a.lastOpenedAt || 0) - (b.lastOpenedAt || 0)
-    case 'size': return a.size - b.size
-    case 'name': return collator.compare(a.name, b.name)
-    case 'kind': return collator.compare(a.kind, b.kind) || collator.compare(a.name.split('.').pop() || '', b.name.split('.').pop() || '') || collator.compare(a.name, b.name)
-    default: return 0
-  }
-}
 // 排序菜单用应用自己的液态玻璃菜单，不用系统下拉框；当前那一项标出方向。
 // 点按钮弹出来的菜单：再点同一个按钮是收起。菜单自己在按下的那一刻就关了（点在它外面），紧跟着的这一下点击
 // 如果照常处理，就成了「关了又开」，看起来像点不掉。所以记下菜单是哪个按钮弹的；按下时它还开着，这一下点击就不再打开。
@@ -496,7 +473,6 @@ function reallyRemove(id: string) {
   void library.remove(id).catch(() => { /* 下次打开它还在，不算丢 */ })
 }
 window.addEventListener('pagehide', () => { for (const id of [...leaving.keys()]) reallyRemove(id) })
-function size(bytes: number) { return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB` }
 function date(value: number) {
   if (!value) return '尚未阅读'
   const timestamp = value < 100000000000 ? value * 1000 : value
@@ -505,7 +481,6 @@ function date(value: number) {
   if (day.toDateString() === now.toDateString()) return '今天'
   return `${day.getMonth() + 1} 月 ${day.getDate()} 日`
 }
-function progressPercent(doc: Doc) { return Math.round(Math.min(1, Math.max(0, doc.progress || 0)) * 100) }
 function updateLocal(doc: Doc) {
   const open = tabs.value.find(tab => tab.doc.id === doc.id)?.doc
   const pending = pendingProgress.get(doc.id)
@@ -1347,7 +1322,6 @@ async function summaryName(documentId: string, text: string) {
 }
 // 在文档库里改文件名：卡片上的名字变成输入框，回车或点到别处生效，Esc 取消。
 const renamingDoc = ref(''), renameText = ref('')
-const stemOf = (name: string) => name.replace(/\.(pdf|md|markdown|mdown)$/i, '')
 function startRename(doc: Doc) { renamingDoc.value = doc.id; renameText.value = stemOf(doc.name) }
 // 从右键菜单进来时，菜单关掉会把焦点还给卡片：稍后再拿一次。
 function grabRename(el: HTMLInputElement) { const take = () => { if (el.isConnected) { el.focus(); el.select() } }; take(); window.setTimeout(take, 60) }
