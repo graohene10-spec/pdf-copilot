@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type ComponentPublicInstance, type Directive, type VNodeProps } from 'vue'
+import { ref, shallowRef, computed, watch, provide, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type ComponentPublicInstance, type Directive, type VNodeProps } from 'vue'
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
 import { groups, members, groupFilter, currentGroup, loadGroups, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
@@ -16,7 +16,9 @@ import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
 import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
-import type { Legacy, MdProps, PdfProps, Start } from './reader/contract'
+import type { Jump, Legacy, MdProps, PdfProps, Start } from './reader/contract'
+import { captureLabel } from './reader/format'
+import { peekHostKey } from './reader/peek-host'
 import { createReaderRegistry } from './reader/registry'
 import { createReaderProgress } from './reader/progress'
 import { installGlassContrast } from './ui/glass-contrast'
@@ -96,7 +98,12 @@ function inGroup(id?: string | null) { return !!id && group.value.length > 1 && 
 const paneIds = computed(() => !active.value ? [] : inGroup(active.value.id) ? group.value : [active.value.id])
 const splitView = computed(() => paneIds.value.length > 1)
 function paneVisible(id: string) { return paneIds.value.includes(id) }
-function pdfOnScreen() { return paneIds.value.some(id => tabs.value.find(tab => tab.doc.id === id)?.doc.kind === 'pdf') }
+function hasPanelFit() {
+  return paneIds.value.some(id => {
+    const instance = readerInstances.get(id)
+    return instance ? !!instance.holdPanelResize : tabDoc(id)?.kind === 'pdf'
+  })
+}
 const visibleAi = computed(() => !active.value ? [] : aiPanels.value.filter(panel => !panel.doc || paneVisible(panel.doc)))
 // 去文档库时阅读工作区只是藏起来：文档栏与阅读助手原样留着，回来时不必重新加载。
 const lastActive = ref<Doc | null>(null)
@@ -185,6 +192,11 @@ function openCopy(id: string) {
 }
 const readerInstances = createReaderRegistry(() => active.value?.id, () => paneIds.value)
 const { reader, readerCache, retainReaders, evictReader, visibleReaders, getReaderCacheStats } = readerInstances
+const peekHost = ref<HTMLElement>()
+provide(peekHostKey, peekHost)
+function supportsShortcut(action: 'fitWidth' | 'togglePresenting') {
+  return !!active.value && (reader.value ? !!reader.value[action] : active.value.kind === 'pdf')
+}
 function bindReader(id: string, value: Element | ComponentPublicInstance | null) {
   readerInstances.bind(id, value as Legacy | null)
 }
@@ -195,8 +207,7 @@ type CaptureQuick = SelectionPayload & { frame: CaptureFrame; pending: boolean; 
 const captureQuick = shallowRef<CaptureQuick>()
 let captureQuickFrame = 0
 let captureQuickMissing = 0
-let captureQuickResize: ResizeObserver | undefined
-let captureQuickMutation: MutationObserver | undefined
+let stopCaptureWatch: (() => void) | undefined
 const captureQuickBusy = computed(() => Boolean(captureQuick.value && (captureQuick.value.pending || chatState(sourceId(captureQuick.value.documentId)).request)))
 const captureQuickStatus = computed(() => captureQuick.value?.status || (captureQuick.value && chatState(sourceId(captureQuick.value.documentId)).request ? '阅读助手正在回答这份文档的上一个问题，点「自己提问」查看。' : ''))
 const settingsOpen = ref(false)
@@ -1367,7 +1378,7 @@ const { aiWidth, startWidthDrag, moveWidthDrag, endWidthDrag, resetPanelWidth } 
     onWidthDrag(dragging)
   },
   holdResize() {
-    if (pdfOnScreen()) for (const instance of visibleReaders()) instance.holdPanelResize?.(true)
+    if (hasPanelFit()) for (const instance of visibleReaders()) instance.holdPanelResize?.(true)
   },
   releaseResize(fit) {
     if (!resizingPanels.size) for (const instance of visibleReaders()) instance.holdPanelResize?.(false, fit)
@@ -1407,7 +1418,7 @@ function setPanelSide(key: string, width: number) {
     sideAnimating.value = new Set([...sideAnimating.value, key])
     // 和助手栏开合一样（见 paneResizeStart）：阅读区每帧都在让位，玻璃先停掉背景模糊、Markdown 正文先定住宽度，免得每帧整片重算模糊、重新断行。
     document.documentElement.dataset.paneMotion = ''; freezeArticles(true)
-    if (pdfOnScreen()) for (const instance of visibleReaders()) instance.holdPanelResize?.(true, width > 0)
+    if (hasPanelFit()) for (const instance of visibleReaders()) instance.holdPanelResize?.(true, width > 0)
     setTimeout(() => {
       const next = new Set(sideAnimating.value); next.delete(key); sideAnimating.value = next
       if (!next.size && !resizingPanels.size) { delete document.documentElement.dataset.paneMotion; freezeArticles(false); for (const instance of visibleReaders()) instance.holdPanelResize?.(false, true) }
@@ -1736,8 +1747,7 @@ function dismissCaptureQuick(clear = false) {
   captureQuick.value = undefined
   if (captureQuickFrame) cancelAnimationFrame(captureQuickFrame)
   captureQuickFrame = 0
-  captureQuickResize?.disconnect(); captureQuickResize = undefined
-  captureQuickMutation?.disconnect(); captureQuickMutation = undefined
+  stopCaptureWatch?.(); stopCaptureWatch = undefined
   if (current?.pending && current.ownedRequest && chatState(sourceId(current.documentId)).request === current.ownedRequest) stopChat(sourceId(current.documentId))
   if (clear && current && active.value?.id === current.documentId && toRaw(selection.value) === toRaw(current.selection)) clearSelection()
 }
@@ -1764,15 +1774,12 @@ function monitorCaptureQuick() {
   captureQuickMissing = 0
   if (captureQuickFrame) cancelAnimationFrame(captureQuickFrame)
   captureQuickFrame = 0
-  captureQuickResize?.disconnect(); captureQuickMutation?.disconnect()
-  captureQuickResize = new ResizeObserver(scheduleCaptureCheck)
-  const elements: HTMLElement[] = reader.value?.getCaptureElements?.(captureQuick.value?.selection!) || []
-  const slot = elements.find(element => element.matches('.page-slot'))
-  for (const element of [document.querySelector('.reading-main'), ...elements]) if (element) captureQuickResize.observe(element)
-  if (slot) {
-    captureQuickMutation = new MutationObserver(scheduleCaptureCheck)
-    captureQuickMutation.observe(slot, { childList: true, attributes: true, subtree: true, attributeFilter: ['style', 'class', 'width', 'height'] })
-  }
+  stopCaptureWatch?.()
+  const resize = new ResizeObserver(scheduleCaptureCheck)
+  const main = document.querySelector('.reading-main')
+  if (main) resize.observe(main)
+  const stop = reader.value?.watchCapture?.(captureQuick.value!.selection, scheduleCaptureCheck)
+  stopCaptureWatch = () => { resize.disconnect(); stop?.() }
   scheduleCaptureCheck()
 }
 // 窗口尺寸变化（包括全屏切换）、正文滚动（包括重新排版时程序设置的滚动位置）：都只重新定位卡片，
@@ -1885,11 +1892,11 @@ function consumeSelection(value: SelectionPayload) {
 }
 /** 阅读助手里的引用、参考原文、大纲节点：跳的是助手所属那一栏（并排时不一定是焦点那栏），「跳转前」也记在那一栏上。
  *  和点书签一样，焦点随之移到那一栏，紧接着按 Alt + ← 就回到这本书跳转前的地方。 */
-function jump(value: { page?: number; rect?: any; line?: number }, id = active.value?.id) {
+function jump(value: Jump, id = active.value?.id) {
   if (!id) return
   if (active.value?.id !== id && paneVisible(id)) focusPane(id)
   const target = active.value?.id === id ? reader.value : readerInstances.get(id)
-  if (tabDoc(id)?.kind === 'markdown') target?.goToPage?.(value.line || value.page || 1); else if (value.page) target?.goToPage?.(value.page, value.rect, true)
+  void target?.jump?.(value)
 }
 async function addTag() {
   const value = tagInput.value.trim().slice(0, 40)
@@ -2016,7 +2023,7 @@ async function setMarkdownFontSize(value: number) {
 const resizingPanels = new Map<Element, boolean>()
 let fitAfterPanelResize = false
 watch([sidebarOpen, aiOpen, chromeCollapsed], () => {
-  if (pdfOnScreen() && !window.matchMedia('(max-width: 720px)').matches) for (const instance of visibleReaders()) instance.holdPanelResize?.(true)
+  if (hasPanelFit() && !window.matchMedia('(max-width: 720px)').matches) for (const instance of visibleReaders()) instance.holdPanelResize?.(true)
 }, { flush: 'sync' })
 // Windows inside the workspace: only assistant windows change the documents' width when they come and go.
 function panelResizeStart(element: Element, entering: boolean) { if (element.classList.contains('ai-panel')) paneResizeStart(element, entering) }
@@ -2042,7 +2049,7 @@ function paneResizeStart(element: Element, entering: boolean) {
   // 收放期间整个窗口的玻璃先不做背景模糊（见 motion.css）：面板每一帧都在变宽，模糊跟着重算是掉帧的主要来源。
   document.documentElement.dataset.paneMotion = ''
   freezeArticles(true)
-  if (pdfOnScreen() && !window.matchMedia('(max-width: 720px)').matches) for (const instance of visibleReaders()) instance.holdPanelResize?.(true, entering)
+  if (hasPanelFit() && !window.matchMedia('(max-width: 720px)').matches) for (const instance of visibleReaders()) instance.holdPanelResize?.(true, entering)
   // 关闭时面板留在原位做完收拢动画，阅读区在动画结束后才一次性展开，PDF 只重新适配一次。
   if (entering) restoreLeavingPanel(element)
 }
@@ -2061,7 +2068,7 @@ function paneResizeEnd(element: Element, cancelled = false) {
   if (!resizingPanels.size) {
     delete document.documentElement.dataset.paneMotion
     freezeArticles(false)
-    if (pdfOnScreen()) {
+    if (hasPanelFit()) {
       const targets = visibleReaders().filter(instance => instance.holdPanelResize)
       for (const target of targets) target.holdPanelResize!(false, fitAfterPanelResize)
       if (!targets.length && fitAfterPanelResize) fitRequest.value++
@@ -2092,7 +2099,7 @@ function applyAppearance() {
 watch(effectiveAppearance, () => { applyAppearance(); display.value = effectiveAppearance.value.libraryView }, { immediate: true })
 // A tab may mount its reader while several panels are still transitioning.
 watch(reader, value => {
-  if (active.value?.kind === 'pdf' && resizingPanels.size && !window.matchMedia('(max-width: 720px)').matches) value?.holdPanelResize?.(true)
+  if (value?.holdPanelResize && resizingPanels.size && !window.matchMedia('(max-width: 720px)').matches) value.holdPanelResize(true)
   if (!value) splitPicker.value = undefined
   if (value && active.value?.id === findPendingDocument) { value.focusSearch?.(); findPendingDocument = undefined }
 })
@@ -2189,7 +2196,7 @@ function keydown(event: KeyboardEvent) {
   // F5 和演示软件一样：开始 / 退出放映（只对 PDF）；在别处也拦下，不让它刷新整个界面。
   if (event.key === 'F5' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
     event.preventDefault()
-    if (!event.repeat && active.value?.kind === 'pdf' && !settingsOpen.value) void reader.value?.togglePresenting?.()
+    if (!event.repeat && supportsShortcut('togglePresenting') && !settingsOpen.value) void reader.value?.togglePresenting?.()
     return
   }
   const binding = shortcutFromEvent(event)
@@ -2217,7 +2224,7 @@ function keydown(event: KeyboardEvent) {
   }
   if (event.repeat && !['zoomIn', 'zoomOut', 'previousPage', 'nextPage'].includes(action)) { event.preventDefault(); return }
   if (['outline', 'fitWidth', 'zoomOut', 'zoomIn', 'previousPage', 'nextPage', 'capture', 'split', 'inkPen', 'inkHighlighter', 'inkUnderline', 'bookmark', 'bookmarkPrev', 'bookmarkNext', 'jumpBack'].includes(action) && !active.value) return
-  if (action === 'fitWidth' && active.value?.kind !== 'pdf') return
+  if (action === 'fitWidth' && !supportsShortcut('fitWidth')) return
   event.preventDefault()
   switch (action) {
     case 'import': void importDocuments(); break
@@ -2527,7 +2534,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
             </section>
             <SummaryDraft v-if="draft && paneIds.some(id => sourceId(id) === draft!.documentId)" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documents.find(item => item.id === draft!.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
           </TransitionGroup>
-          <div v-if="selection && !captureQuick && !aiOpen && selection.image" class="selection-context"><AppIcon name="crop" :size="16" /><span>{{ selection.image ? `已框选第 ${selection.page} ${selection.rect?.space === 'markdown' ? '行' : '页'}的图表或公式` : `已选择 ${selection.text.length} 个字符` }}</span><button @click="openAssistant(true)"><AppIcon name="sparkle" :size="15" />问阅读助手</button><button class="icon-button" @click="clearSelection" data-tip="清除选区" aria-label="清除选区"><AppIcon name="close" :size="14" /></button></div>
+          <div v-if="selection && !captureQuick && !aiOpen && selection.image" class="selection-context"><AppIcon name="crop" :size="16" /><span>{{ captureLabel(selection) }}</span><button @click="openAssistant(true)"><AppIcon name="sparkle" :size="15" />问阅读助手</button><button class="icon-button" @click="clearSelection" data-tip="清除选区" aria-label="清除选区"><AppIcon name="close" :size="14" /></button></div>
         </section>
         <Transition name="pane" @before-enter="paneResizeStart($event, true)" @before-leave="paneResizeStart($event, false)" @after-enter="paneResizeEnd" @after-leave="paneResizeEnd" @enter-cancelled="paneResizeEnd($event, true)" @leave-cancelled="paneResizeEnd($event, true)">
 
@@ -2536,7 +2543,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
       </Transition>
       <!-- 书页预览小窗（PdfReader 用 Teleport 送来）的落点。单独一层，不跟阅读区并列在 main 里：
            Teleport 的占位节点若紧跟在阅读区后面，一次关掉几份文档时 Vue 会拿它当插入位置，可它已随阅读器一起拆掉，阅读区从此再挂不上。 -->
-      <div class="peek-layer"></div>
+      <div class="peek-layer" ref="peekHost"></div>
     </main>
 
     <ContextMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y" :items="contextMenu.items" @close="contextMenu = undefined" />
