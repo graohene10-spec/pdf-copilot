@@ -7,7 +7,7 @@ import { createMarkdownAnchor, MARK_LINE, type MarkdownMark } from '../reader/ma
 import { documentMarkdown } from '../reader/markdown-document'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 import { clampMarkdownFontSize, clampMarkdownContentWidth, clampMarkdownZoom, readingScrollTarget } from '../reader/layout.mjs'
-import { markdownTextIndex, markdownSearchRanges, markdownSearchHighlighter } from '../reader/markdown-search'
+import { createMarkdownFind } from '../reader/markdown-find'
 import { rectangleSelector } from '../../../extension/reader/selection.mjs'
 import { regionText, captureRegion } from '../reader/markdown-capture'
 import { usePdfInk } from '../reader/ink/use-ink'
@@ -72,18 +72,15 @@ let startLine = props.initialView ? props.initialView.line || 0 : props.initialP
 let startOffset = props.initialView?.offset, startDy = props.initialView?.dy
 let cachedLine = 0, cachedPart = 0
 const searchControl = ref<InstanceType<typeof ReaderSearch>>()
-const searchQuery = ref(props.initialView?.search?.query || '')
-const searchCurrent = ref(Math.max(0, props.initialView?.search?.current || 0))
-const searchTotal = ref(0)
-const searchBusy = ref(false)
-const searchStatus = ref('')
-const searchHighlighter = markdownSearchHighlighter()
-let searchRanges: Range[] = []
-let searchTimer: ReturnType<typeof setTimeout> | undefined
-// 这一轮搜索已经留过「跳转前」：在结果之间来回跳不再一个个留，清空搜索后重新算。
-let searchLeft = false
-let searchPending = false
-let searchIndex: ReturnType<typeof markdownTextIndex> | undefined
+const find = createMarkdownFind({
+  get initialSearch() { return props.initialView?.search },
+  get active() { return active },
+  get rendered() { return rendered },
+  get body() { return body.value },
+  get scroll() { return scroll.value },
+  stopGlide, leaveFor, glideTo, topAt, progress,
+})
+const { searchQuery, searchCurrent, searchTotal, searchBusy, searchStatus, moveSearch, clearSearch } = find
 const transientMarkers = new Set<() => void>()
 const markdown = documentMarkdown()
 function selectedText() {
@@ -313,62 +310,6 @@ function goToPage(line: number) {
   const clear = () => { clearTimeout(timer); target.classList.remove('source-highlight'); transientMarkers.delete(clear) }
   transientMarkers.add(clear)
 }
-function revealSearchMatch() {
-  const range = searchRanges[searchCurrent.value - 1]
-  if (!active || !range || !scroll.value) return
-  const rectangle = range.getClientRects()[0] || range.getBoundingClientRect()
-  const viewport = scroll.value.getBoundingClientRect()
-  stopGlide()
-  // 第一个结果就在眼前时没留「跳转前」：这一轮的那一个留给之后真正远跳的那一下。
-  if (!searchLeft) searchLeft = leaveFor(rectangle.top)
-  // 结果停在视口 38% 高处：一下跳到，再按排好的版对准。
-  if (rectangle.top < viewport.top + 24 || rectangle.bottom > viewport.bottom - 24) glideTo(() => topAt((range.getClientRects()[0] || range.getBoundingClientRect()).top, viewport.height * .38), false)
-  progress()
-}
-function runSearch(preserveCurrent = false, reveal = true) {
-  searchTimer = undefined
-  if (!active || !body.value || !rendered) { searchPending = true; searchBusy.value = false; return }
-  searchPending = false
-  searchIndex ||= markdownTextIndex(body.value)
-  const matches = markdownSearchRanges(searchIndex, searchQuery.value)
-  searchRanges = matches.ranges
-  searchTotal.value = searchRanges.length
-  searchCurrent.value = searchRanges.length ? Math.max(1, Math.min(searchRanges.length, preserveCurrent ? searchCurrent.value : 1)) : 0
-  searchStatus.value = matches.limited ? '仅显示前 5000 处匹配' : ''
-  searchBusy.value = false
-  searchHighlighter.apply(searchRanges, searchCurrent.value - 1)
-  if (reveal) revealSearchMatch()
-}
-function scheduleSearch(preserveCurrent = false, reveal = true) {
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = undefined
-  searchPending = true
-  searchHighlighter.clear()
-  if (!searchQuery.value.trim()) {
-    searchRanges = []; searchTotal.value = 0; searchCurrent.value = 0; searchBusy.value = false; searchStatus.value = ''; searchPending = false
-    return
-  }
-  searchBusy.value = active
-  if (active) searchTimer = setTimeout(() => runSearch(preserveCurrent, reveal), 130)
-}
-function moveSearch(direction: number) {
-  if (!active) return
-  if (searchTimer || searchPending) { if (searchTimer) clearTimeout(searchTimer); runSearch(true, false) }
-  if (!searchRanges.length) return
-  searchCurrent.value = ((searchCurrent.value - 1 + direction + searchRanges.length) % searchRanges.length) + 1
-  searchHighlighter.apply(searchRanges, searchCurrent.value - 1)
-  revealSearchMatch()
-}
-function clearSearch() {
-  const focused = document.activeElement instanceof HTMLElement && Boolean(document.activeElement.closest('.markdown-reader .reader-search'))
-  const handled = Boolean(searchQuery.value || searchTotal.value || focused)
-  searchQuery.value = ''; searchLeft = false
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = undefined; searchPending = false; searchBusy.value = false; searchRanges = []; searchTotal.value = 0; searchCurrent.value = 0; searchStatus.value = ''
-  searchHighlighter.clear()
-  if (focused && document.activeElement instanceof HTMLElement) document.activeElement.blur()
-  return handled
-}
 // ---- 框选提问 ----------------------------------------------------------------
 let selector: ReturnType<typeof rectangleSelector> | undefined
 let selectionBox: HTMLElement | undefined
@@ -585,9 +526,7 @@ async function renderDocument() {
   resumeTarget = undefined
   stopGlide()
   blockCache = undefined
-  searchIndex = undefined
-  searchRanges = []
-  searchHighlighter.clear()
+  find.beginRender()
   error.value = ''
   urls.forEach(url => URL.revokeObjectURL(url)); urls = []
   const text = new TextDecoder().decode(props.data)
@@ -710,7 +649,7 @@ async function renderDocument() {
   measureBlocks()
   if (settle && active && scroll.value) holdAt(() => markTop(settle))
   if (body.value) restoreNotes(body.value, props.documentId)
-  if (searchQuery.value.trim() && !searchTimer) runSearch(true, searchPending)
+  find.finishRender()
   // 首屏已可点击时，跳转目标可能还没挂载。
   pendingJump?.()
   pendingJump = undefined
@@ -772,8 +711,7 @@ function layReferences() {
   refBlocks = collected.elements
   refState.value = { ...refIdle, phase: 'done', count: layReferenceLinks(collected) }
   // 文字节点拆开了：搜索按新的节点重建。
-  searchIndex = undefined
-  if (rendered && searchQuery.value.trim()) runSearch(true, false)
+  find.referencesChanged()
 }
 function startReferences() {
   if (raw.value) return
@@ -909,7 +847,7 @@ watch(() => props.data, () => { forgetHover(); peeks.value = [] })
 watch(raw, forgetHover)
 onBeforeUnmount(() => { clearTimeout(hoverTimer); clearTimeout(hideTimer) })
 watch([() => props.data, raw], render)
-watch(searchQuery, () => scheduleSearch())
+watch(searchQuery, () => find.scheduleSearch())
 watch(() => props.fontSize, value => { displayFontSize.value = clampMarkdownFontSize(value); void nextTick(progress) })
 watch(() => props.contentWidth, () => { void nextTick(progress) })
 onMounted(render)
@@ -931,7 +869,7 @@ onMounted(() => {
   })
   resize.observe(body.value)
 })
-onBeforeUnmount(() => { cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; if (searchTimer) clearTimeout(searchTimer); searchIndex = undefined; searchRanges = []; searchHighlighter.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
+onBeforeUnmount(() => { cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; find.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
 function viewProgress() { return active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress }
 /** 标记线那一行的第一个字（行号、块里的几分之几、第几个字、dy）。页面还挂着才量得出来。 */
 function readingAnchor() {
@@ -965,9 +903,7 @@ function suspend() {
   // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
   outlineScroll = outlinePanel.value?.scrollTop || 0
   active = false; ++activation
-  if (searchTimer) { clearTimeout(searchTimer); searchTimer = undefined; searchPending = true }
-  searchBusy.value = false
-  searchHighlighter.clear()
+  find.suspend()
   for (const clear of transientMarkers) clear()
   cancelCapture()
   // 预览：悬停的收掉，钉住的随阅读器一起收起来，切回来原样挂回去。
@@ -988,8 +924,7 @@ async function resume() {
   else scroll.value.scrollTop = Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * cachedProgress
   if (streaming) { emit('ready', { text: sourceText, headings: headings.value }); return }
   if (measurePending) measureBlocks()
-  if (searchPending) runSearch(true, false)
-  else searchHighlighter.apply(searchRanges, searchCurrent.value - 1)
+  find.resume()
   emit('ready', { text: sourceText, headings: headings.value })
   emit('text', sourceText)
   progress()
