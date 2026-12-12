@@ -4,29 +4,27 @@ import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { activityNote, seconds, count } from '../ai/message-format'
 import { noteLabel, excerptLabel, type QuotePop } from '../ai/message-preview'
 import { answerLabel, type Filled } from '../ai/quiz-answer'
-import { shotKey, imageFiles, type Shot, type Viewing } from '../ai/composer-images'
 import { MEMORY_MODES, EFFORT_LABELS } from '../ai/pane-options'
 import { COMMANDS, type Btw } from '../ai/commands'
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
 import { registerNativeModelInventory, inventoryOf, isNative, loadInventory } from '../ai/native-models'
-import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, pendingImages, setPendingImages, keepImage, type Message, type ChatState, type PendingImage, type Stroke } from '../ai/workspace'
-import { renderMarkdown, renderDiagrams } from '../ai/render'
+import { editPlan, newLearningConversation, cancelLearning, startLearning, answerQuiz, acceptPlan, newSummaryConversation, cancelSummary, setConversationMemory, adoptTurns, addExcerpt, removeExcerpt, removeMessage, compressConversation, compacting, sideConversation, chatState, sendChat, stopChat, configureRequests, taskSummary, conversations, activeConversationId, selectConversation, newConversation, deleteConversation, loadConversations, conversationTokens, contextWindow, branchConversation, resendQuestion, watchConversation, allConversations, revealTarget, pinMessage, MAX_ATTACHMENTS, type Message, type ChatState } from '../ai/workspace'
+import { renderMarkdown } from '../ai/render'
 import { memoryMode } from '../ai/memory'
-import { summaryChat, summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
+import { summaryRequest, parseSummaryRequest, requestExtra, rememberSummaryOptions, type SummaryOptions } from '../ai/summary'
 import SummarySetup from './SummarySetup.vue'
 import LearningSetup from './LearningSetup.vue'
 import LearningPlan from './LearningPlan.vue'
 import { rangeText } from '../reader/selection-text'
 import type { SelectionPayload } from '../document/workspace'
 import QuizCard from './QuizCard.vue'
-import { parseLearning, readableLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
+import { parseLearning, type PlanNode, type Quiz, type QuizAnswer } from '../ai/learning'
 import { normalizeLearning } from '../ai/learning-normalize'
 import { radioKeys } from '../ui/radio-keys'
 import { hintLearned } from '../ui/hints'
-import { mountIntelligentUi } from '../ai/intelligent-ui'
-import { nudgeGlassMotion } from '../ui/glass-motion'
+import { useAnswerRendering } from '../ai/use-answer-rendering'
 import { vMarquee } from '../ui/marquee'
 import { loadAiSettings, saveModelChoice, supportsFast } from '../ai/settings.mjs'
 import { warmNative } from '../ai/native.mjs'
@@ -42,7 +40,7 @@ import AssistantMark from './AssistantMark.vue'
 import { greetingFor, placeholderFor, thinkingVerb, thinkingTitle, spinnerFor } from '../ai/greeting'
 import { useQuestionPrediction } from '../ai/use-question-prediction'
 import { useMessageScroll } from '../ai/use-message-scroll'
-import { cropImageAsync } from '../reader/crop'
+import { useComposerImages } from '../ai/use-composer-images'
 const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
 const ImageViewer = defineAsyncComponent(() => import('./ImageViewer.vue'))
@@ -151,7 +149,6 @@ const avatar = computed(() => preferences.value.assistant.avatar)
 const seed = (text: string) => { let hash = 0; for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0; return (hash % 9973) / 9973 }
 const greeting = computed(() => greetingFor(new Date(), seed(state.value.id), preferences.value.assistant.greeting.style, preferences.value.assistant.greeting.custom))
 const placeholder = computed(() => placeholderFor(seed(`${state.value.id}:${messages.value.length}`)))
-const dark = computed(() => document.documentElement.dataset.theme === 'dark' || effectiveAppearance.value.theme === 'dark')
 
 // ---- Conversations -------------------------------------------------------
 const historyOpen = ref(false)
@@ -510,94 +507,10 @@ const contextRatio = computed(() => fullness(state.value.messages, compactAt.val
 
 // ---- Answer rendering ----------------------------------------------------
 function jump(source: any) { emit('jump', { page: source.page, rect: source.rect, ...(source.line ? { line: source.line } : {}) }) }
-const renderTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
-// 滚动、导航条刷新等也会触发指令更新；只有回答本身变了才重绘，图示不会反复重画。
-const renderedKeys = new WeakMap<HTMLElement, string>()
-const uiStyle = computed(() => effectiveAppearance.value.style === 'crystal' ? 'glass' : effectiveAppearance.value.style)
-const answerKey = (message: Message) => `${message.content.length}:${message.content.slice(-24)}:${message.finishedAt || 0}:${message.sources.length}:${dark.value}:${uiStyle.value}`
-function renderAnswer(element: HTMLElement, message: Message) {
-  // 读者正在这条还在写的回答里划选：先不重画（重画会把选区冲掉），选完或答完再补上。
-  const picking = window.getSelection()
-  if (!message.finishedAt && renderedKeys.has(element) && picking && !picking.isCollapsed && picking.anchorNode && element.contains(picking.anchorNode)) return
-  renderedKeys.set(element, answerKey(message))
-  // 读者点开的折叠段落：回答重画（还在写、换主题）后保持原样。
-  const unfolded = [...element.querySelectorAll('details')].map(item => item.open)
-  // 总结对话：文档正文在草稿面板里，这里只留一枚小牌子。
-  // 学习对话还在写时，最后一行若是刚起头的围栏（``` 或 ```learn-q），先不画：不然会闪出一个空代码框。
-  element.innerHTML = renderMarkdown(state.value.summary ? summaryChat(message.content) : state.value.learning ? normalizeLearning(message.finishedAt ? message.content : message.content.replace(/(^|\n) {0,3}`{1,3}[\w-]*$/, '$1')) : message.content, message.finishedAt ? message : undefined)
-  // 读者让它调整大纲时，回答可能只有一张路线图：补一句，免得大纲收起时什么回应都看不到。
-  if (state.value.learning && message.finishedAt && !element.textContent?.trim() && /```learn-plan/i.test(message.content)) element.textContent = '大纲已更新。'
-  if (unfolded.includes(true)) element.querySelectorAll('details').forEach((item, index) => { if (unfolded[index]) item.open = true })
-  // 模型有时引用前几轮回答里的来源，甚至写出不存在的编号：先在整场对话的来源里找，找不到就把编号去掉，绝不把 [S…] 原样留在正文里。
-  if (/[[【]\s*S[a-zA-Z0-9]+-/.test(element.textContent || '')) {
-    const sourceMap = new Map([...messages.value.flatMap(item => item.sources || []), ...message.sources].map(source => [source.sourceId, source]))
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), nodes: Node[] = []
-    while (walker.nextNode()) if (!(walker.currentNode.parentElement?.closest('pre,code,.katex,button'))) nodes.push(walker.currentNode)
-    for (const node of nodes) {
-      // 一对方括号里可以有一个或多个编号：[S12ab-3]、[S12ab-3, S12ab-4]。
-      const text = node.textContent || '', pattern = /\s?[\[【]\s*(S[a-zA-Z0-9]+-\d+(?:\s*[,，、;；]\s*S[a-zA-Z0-9]+-\d+)*)\s*[\]】]/g, fragment = document.createDocumentFragment()
-      let match: RegExpExecArray | null, last = 0
-      while ((match = pattern.exec(text))) {
-        fragment.append(document.createTextNode(text.slice(last, match.index)))
-        for (const id of match[1].split(/[,，、;；]/).map(item => item.trim())) {
-          const source: any = sourceMap.get(id); if (!source) continue
-          const button = document.createElement('button')
-          button.className = 'inline-citation'; button.textContent = source.line ? `第 ${source.line} 行` : `第 ${source.page} 页`; button.dataset.tip = source.text
-          button.onclick = () => jump(source); fragment.append(button)
-        }
-        last = pattern.lastIndex
-      }
-      if (last) { fragment.append(document.createTextNode(text.slice(last))); node.parentNode?.replaceChild(fragment, node) }
-    }
-  }
-  if (message.finishedAt) void renderDiagrams(element, dark.value, uiStyle.value)
-  // 回答里的 ```ui 块画成可操作的界面；表单的按钮把填好的内容当作下一个问题发出去。
-  mountIntelligentUi(element, { streaming: !message.finishedAt, onAction: text => { if (!busy.value) void send(text) } })
-}
-// Streaming answers re-render at most every 90ms; markdown and KaTeX stay cheap.
-function scheduleRender(element: HTMLElement, message: Message) {
-  // 流式输出时对话区每 90ms 重排一次：图片底板上的玻璃先撤掉折射透镜，停下再装回。
-  if (!message.finishedAt) nudgeGlassMotion()
-  if (message.finishedAt || !renderTimers.has(element)) {
-    clearTimeout(renderTimers.get(element)); renderTimers.delete(element)
-    renderAnswer(element, message)
-    // 每次重画都要把整篇回答再解析一遍：超过四千字的长回答隔得久一点，滚动和输入不被拖住。
-    if (!message.finishedAt) renderTimers.set(element, setTimeout(() => { renderTimers.delete(element); renderAnswer(element, message) }, message.content.length > 4000 ? 180 : 90))
-    return
-  }
-}
-const vAnswer = {
-  mounted: (el: HTMLElement, binding: any) => renderAnswer(el, binding.value),
-  updated: (el: HTMLElement, binding: any) => { if (renderedKeys.get(el) !== answerKey(binding.value)) scheduleRender(el, binding.value) },
-  beforeUnmount: (el: HTMLElement) => { clearTimeout(renderTimers.get(el)); renderTimers.delete(el) },
-}
-function answerClick(event: MouseEvent) {
-  // 草稿牌子：点一下打开草稿，再点一下收起。
-  if ((event.target as Element).closest('[data-draft]')) { emit('draft', { conversationId: state.value.id }); return }
-  const button = (event.target as Element).closest<HTMLButtonElement>('[data-copy]')
-  if (!button) return
-  const code = button.closest('.answer-code-block')?.querySelector('code')?.textContent || ''
-  void copy(code).then(ok => {
-    if (!ok) return
-    button.classList.add('copied'); button.setAttribute('aria-label', '已复制'); button.dataset.tip = '已复制'
-    setTimeout(() => { button.classList.remove('copied'); button.setAttribute('aria-label', '复制代码'); button.dataset.tip = '复制代码' }, 1400)
-  })
-}
-// 复制问题、复制回答：图标换成对勾一会儿，知道已经复制了。
-const copiedId = ref('')
-let copiedTimer = 0
-function copyMessage(message: Message) {
-  // 学习对话里给应用看的块（题目的 JSON 连同答案、路线图、结论）不复制出去，题目只留题干和选项。
-  void copy(message.role === 'assistant' ? readableLearning(normalizeLearning(message.content)) : message.content).then(ok => {
-    if (!ok) return
-    copiedId.value = message.id; clearTimeout(copiedTimer)
-    copiedTimer = window.setTimeout(() => { copiedId.value = '' }, 1400)
-  })
-}
-onBeforeUnmount(() => clearTimeout(copiedTimer))
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); return true } catch { state.value.status = '复制失败，请手动选择文字。'; state.value.error = true; return false }
-}
+const { vAnswer, answerClick, copiedId, copyMessage } = useAnswerRendering({
+  state, messages, effectiveAppearance, busy, jump, send,
+  toggleDraft: conversationId => emit('draft', { conversationId }),
+})
 
 // ---- Scrolling and the question navigator ---------------------------------
 const {
@@ -811,63 +724,11 @@ function keydown(event: KeyboardEvent) {
     void nextTick(() => { field.selectionStart = field.selectionEnd = start + 1 })
   }
 }
-// ---- 输入框附图：Ctrl+V 粘贴、拖进输入框，或点「添加图片」；随问题一起发出，发出后清空 ----
-// 这些图片按文档记在外面（workspace）：按住 Shift 截图时，上一张截图也是存到这里。
-const imageKey = computed(() => props.document.id + (props.side ? '#side' : ''))
-const attachments = computed<PendingImage[]>({ get: () => pendingImages(imageKey.value), set: value => setPendingImages(imageKey.value, value) })
-// 刚截的图还没确认，只是临时的：再截一张、粘贴或添加图片都会把它换掉。点一下就留住（加上红框），之后再截图是新增一张。
-// 换一张截图时，新图要等编码好才有：这期间先留着上一张，不让输入栏空一下再回来。
-const heldShot = ref('')
-watch(() => selected.value.image, image => { if (image) heldShot.value = image }, { immediate: true })
-watch(() => [Boolean(props.context?.selection?.image), Boolean(props.context?.selection?.imagePending)], ([image, pending]) => { if (!image && !pending) heldShot.value = '' })
-const freshShot = computed(() => { const image = (selected.value.image || (selected.value.imagePending ? heldShot.value : '')) as string; return image && !attachments.value.some(item => item.image === image) ? image : '' })
-// 显示次序就是发出去的次序：留住的、粘贴的在前，刚截的在最后。
-// 刚截的那张留住后沿用同一个 key（shotKey），缩略图原地变红框，不重新进场。
-const shots = computed<Shot[]>(() => [...attachments.value.map(item => ({ key: item.id, image: item.image, kept: true, item })), ...(freshShot.value ? [{ key: shotKey(freshShot.value), image: freshShot.value, kept: false }] : [])])
-function keepShot(image = freshShot.value) {
-  if (!image) return
-  const kept = keepImage(imageKey.value, image, shotKey(image))
-  if (!kept) { attachNote(`一次最多附 ${MAX_ATTACHMENTS} 张图片。`); return }
-  emit('clearSelection')
-  return kept
-}
-// 单击留住要等一下：双击是放大看，不该顺手把它留住。
-let keepTimer = 0
-function tapShot(shot: Shot) { if (shot.kept) return; clearTimeout(keepTimer); keepTimer = window.setTimeout(() => { if (freshShot.value === shot.image) keepShot() }, 220) }
-onBeforeUnmount(() => clearTimeout(keepTimer))
-function dropShot(shot: Shot) { if (shot.kept) attachments.value = attachments.value.filter(item => item.id !== shot.key); else emit('clearSelection') }
-// ---- 看大图：双击输入框里的缩略图或问题里的图片。输入框里还没发的可以标注，问题里已发出的只能看 ----
-const viewing = shallowRef<Viewing>()
-function viewShot(shot: Shot) {
-  clearTimeout(keepTimer)
-  viewing.value = { src: shot.image, entry: shot.item, fresh: !shot.kept, origin: () => [...composerField.value?.querySelectorAll<HTMLElement>('.shot') || []].find(element => element.dataset.key === shot.key)?.querySelector('img') }
-}
-function viewSent(image: string, event: MouseEvent) {
-  const element = event.currentTarget as HTMLElement
-  viewing.value = { src: image, origin: () => element }
-}
-// 画了一笔或撤回：刚截的那张先自动留住（之后粘贴就不会把它换掉），记下原图和笔画，再在后台压成成品图给缩略图和发送用。
-async function drawOn(strokes: Stroke[]) {
-  const view = viewing.value!
-  const entry = view.entry || keepShot(view.src)
-  if (!entry) return
-  if (!view.entry) viewing.value = { ...view, entry }
-  entry.base ||= entry.image
-  entry.strokes = markRaw(strokes)
-  const image = strokes.length ? await (await import('./ImageViewer.vue')).flattenStrokes(entry.base, strokes) : entry.base
-  // 编码期间又画了一笔：这张作废，等下一次。
-  if (entry.strokes === strokes) entry.image = image
-}
+const {
+  attachments, snapshotImages, shots, tapShot, dropShot, viewing, viewShot, viewSent, drawOn,
+  pasteImages, dragImages, dropImages, pickImages,
+} = useComposerImages({ props, selected, composerField, emit, attachNote })
 const attachInput = ref<HTMLInputElement>()
-async function imageToDataUrl(file: Blob) {
-  const bitmap = await createImageBitmap(file)
-  const canvas = document.createElement('canvas')
-  canvas.width = bitmap.width; canvas.height = bitmap.height
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0); bitmap.close()
-  // 与框选截图同一套处理：长边压到 1600 像素以内，后台编码成 PNG。
-  try { return await cropImageAsync(canvas, { x: 0, y: 0, width: canvas.width, height: canvas.height }, canvas.width, canvas.height) }
-  finally { canvas.width = canvas.height = 0 }
-}
 // 这类提醒几秒后自己收起，读者接着打字时也收起；收起前若已换成别的错误就不动它。
 let noteTimer = 0, note: { target: ChatState; text: string } | null = null
 function attachNote(text: string) {
@@ -882,36 +743,6 @@ function clearNote() {
   note = null
 }
 onBeforeUnmount(() => clearTimeout(noteTimer))
-async function addImages(files: File[]) {
-  for (const file of files) {
-    if (attachments.value.length >= MAX_ATTACHMENTS) { attachNote(`一次最多附 ${MAX_ATTACHMENTS} 张图片。`); return }
-    try {
-      attachments.value = [...attachments.value, { id: crypto.randomUUID(), image: await imageToDataUrl(file) }]
-      // 刚截、还没留住的那张是临时的：贴进或添加了图片就把它换掉。
-      if (freshShot.value) emit('clearSelection')
-    }
-    catch { attachNote(`无法读取图片「${file.name || '粘贴的图片'}」。`) }
-  }
-}
-function pasteImages(event: ClipboardEvent) {
-  const files = imageFiles(event.clipboardData?.files)
-  if (files.length) { event.preventDefault(); void addImages(files) }
-}
-function dragImages(event: DragEvent) {
-  if (![...(event.dataTransfer?.types || [])].includes('Files')) return
-  event.preventDefault(); event.stopPropagation()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
-}
-function dropImages(event: DragEvent) {
-  const files = imageFiles(event.dataTransfer?.files)
-  if (!files.length) return
-  event.preventDefault(); event.stopPropagation(); void addImages(files)
-}
-function pickImages(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = imageFiles(input.files); input.value = ''
-  void addImages(files)
-}
 // ---- 斜杠命令：/btw 顺便问、/compress 压缩对话、/usage 用量 ------------------------------
 const commandIndex = ref(0)
 // 只有还在输入命令名（以 / 开头、还没有空格）时才弹出命令列表。
@@ -1111,12 +942,12 @@ function send(question?: string) {
   // 发出去的选区就算交给了 AI：输入框上方的选区随之清空，改在问题气泡下面显示。
   const usesSelection = includeSelection.value && Boolean(selection?.image || selection?.text)
   const consumeCapture = props.consumeCapture
-  const sentImages = [...attachments.value], sentKey = imageKey.value
+  const { sentImages, removeSentImages } = snapshotImages()
   setFollow(true)
   return sendChat({ ...props.document }, { ...props.context }, () => { if (id === props.document.id) emit('settings') }, () => {
     // The request can be accepted after this pane closes or switches files.
     if (usesSelection) consumeCapture?.({ documentId: id, selection })
-    if (sentImages.length) setPendingImages(sentKey, pendingImages(sentKey).filter(item => !sentImages.includes(item)))
+    removeSentImages()
     if (typed) sentHistory.add(typed)
   }, question, { conversationId: state.value.id, attachments: sentImages })
 }
