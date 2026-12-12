@@ -7,6 +7,7 @@ import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { hintLearned, offerHint } from '../ui/hints'
 import { usePeekFollow, type PeekDock, type PeekEvents } from '../reader/peek-follow'
+import { insidePeek, type PeekBounds } from '../reader/peek-session'
 
 /** title：标题栏上的字；goLabel：滚动区（整块是一个链接）读屏时念的字。
  *  hidden：暂时藏起来，里面的东西、滚到的位置、窗口位置都留着，露出来时原样回来。
@@ -14,7 +15,7 @@ import { usePeekFollow, type PeekDock, type PeekEvents } from '../reader/peek-fo
  *  dock：钉住后跟着书页走还是停在屏幕上、相对锚的位置（见 peek-follow）；anchor：它的锚（PDF：链接所在的那一页；Markdown：链接所在的那一块）；
  *  layer：跟着书页走时它被送进去的那个滚动层，没在里面就不给；em：Markdown 正文一个字现在的大小。
  *  followName：切换按钮上「跟着走」那一种的叫法（PDF「跟随书页」，Markdown「跟随正文」）。 */
-const props = defineProps<{ title: string; goLabel: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; restored?: boolean; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number; followName?: string }>()
+const props = defineProps<{ title: string; goLabel: string } & PeekBounds & { pinned: boolean; hidden?: boolean; restored?: boolean; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number; followName?: string }>()
 const emit = defineEmits<PeekEvents>()
 const scroller = ref<HTMLElement>(), followButton = ref<HTMLElement>()
 const { docked, style: place, scale, toggle, grab, dragTo, drop } = usePeekFollow(props)
@@ -45,7 +46,7 @@ function setContent(content: HTMLElement[], top: number) {
 watch(() => props.layer, () => { const top = scroller.value?.scrollTop; if (top) void nextTick(() => { if (scroller.value) scroller.value.scrollTop = top }) }, { flush: 'sync' })
 
 // 停在屏幕上的小窗按住标题栏拖动，不拖出窗口：总留一截标题栏在窗口里。
-const inside = (left: number, top: number) => [Math.max(8 - props.width + 60, Math.min(window.innerWidth - 60, left)), Math.max(8, Math.min(window.innerHeight - 40, top))] as const
+const inside = (left: number, top: number) => insidePeek(left, top, props.width, window)
 function dragStart(event: PointerEvent) {
   if (!props.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button')) return
   const bar = event.currentTarget as HTMLElement, onPage = docked.value
