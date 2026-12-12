@@ -12,6 +12,9 @@ import {
   type InkMode, type InkStroke, type InkTool,
 } from './model.ts'
 import type { InkStore } from './store.ts'
+import type { GetInkViewer } from './surface.ts'
+
+export type { InkView } from './surface.ts'
 
 const SVG = 'http://www.w3.org/2000/svg'
 const ERASER_RADIUS = 9 // screen pixels
@@ -22,13 +25,6 @@ interface Gesture {
   /** Select tool: the dashed box being dragged and how it combines with the current selection. */
   box?: HTMLElement; combine?: 'replace' | 'add' | 'toggle'; from?: [number, number]; to?: [number, number]
 }
-export interface InkView { number: number; slot: HTMLElement }
-interface InkSize { width: number; height: number }
-export type GetInkViewer = () => {
-  views: ReadonlyMap<number, InkView>
-  sizes?: { get(page: number): InkSize | undefined }
-  defaultSize?: InkSize
-} | undefined
 
 interface InkLayerOptions {
   container: HTMLElement
