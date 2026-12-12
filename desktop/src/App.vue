@@ -197,7 +197,6 @@ const settingsTab = ref<'appearance' | 'reading' | 'shortcuts' | 'ai' | 'updates
 const fitRequest = ref(0)
 const query = ref('')
 const category = ref('all')
-const tagFilter = ref('')
 const display = ref<'grid' | 'list'>('grid')
 const loading = ref(true)
 const importing = ref(false)
@@ -259,7 +258,6 @@ const pendingProgress = new Map<string, Partial<Doc>>()
 const progressWrites = new Map<string, Promise<void>>()
 const indexTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
-const tags = computed(() => [...new Set(documents.value.flatMap(doc => doc.tags))].sort())
 const starredCount = computed(() => documents.value.filter(doc => doc.starred).length)
 // 文档库排列：默认按最近阅读；用户拖动过后按自己排好的位置固定，新加入的文档排在最前。
 const LIBRARY_ORDER_KEY = 'library.order.v1'
@@ -305,7 +303,6 @@ const visibleDocuments = computed(() => {
   let list = [...documents.value]
   if (category.value === 'starred') list = list.filter(doc => doc.starred)
   if (category.value === 'recent') list = list.filter(doc => doc.lastOpenedAt)
-  if (tagFilter.value) list = list.filter(doc => doc.tags.includes(tagFilter.value))
   if (groupFilter.value) list = list.filter(doc => members.value[doc.id] === groupFilter.value)
   list = arranged(list)
   // 同一分组的书挨在一起（排在组里第一本的位置）；搜索结果、最近阅读的顺序是算出来的，不动。
@@ -415,7 +412,7 @@ const reorderLibrary = useReorder({
 })
 watch(visibleDocuments, docs => { if (!picked.value.size) return; const ids = new Set(docs.map(doc => doc.id)); if ([...picked.value].some(id => !ids.has(id))) picked.value = new Set([...picked.value].filter(id => ids.has(id))) })
 watch(active, value => { if (value) { clearPicked(); batchTag.value = null } })
-const currentTitle = computed(() => currentGroup.value?.name || tagFilter.value || (category.value === 'starred' ? '我的收藏' : category.value === 'recent' ? '最近阅读' : category.value === 'learn' ? '学习进度' : '文档库'))
+const currentTitle = computed(() => currentGroup.value?.name || (category.value === 'starred' ? '我的收藏' : category.value === 'recent' ? '最近阅读' : category.value === 'learn' ? '学习进度' : '文档库'))
 const totalPages = computed(() => documents.value.filter(doc => doc.kind === 'pdf' && doc.lastOpenedAt).reduce((sum, doc) => sum + (doc.pageCount || 0), 0))
 
 /** 提示条；带 action 时右边多一个按钮（点了就做、提示收起）。 */
@@ -499,10 +496,9 @@ async function refresh() {
   finally { loading.value = false }
 }
 function searchDocuments() { clearTimeout(queryTimer); queryTimer = setTimeout(refresh, 180) }
-function chooseCategory(value: string) { category.value = value; tagFilter.value = ''; groupFilter.value = ''; closeReader() }
-function chooseTag(value: string) { tagFilter.value = value; groupFilter.value = ''; category.value = 'all'; closeReader() }
+function chooseCategory(value: string) { category.value = value; groupFilter.value = ''; closeReader() }
 // ---- 分组：侧栏里新建、改名、删除；书通过右键菜单或多选后的「分组」放进去 ----
-function chooseGroup(id: string) { groupFilter.value = id; tagFilter.value = ''; category.value = 'all'; closeReader() }
+function chooseGroup(id: string) { groupFilter.value = id; category.value = 'all'; closeReader() }
 /** 正在输入名字的分组：'new' 是新建，其余是改名的那一个。 */
 const groupEditing = ref('')
 const groupName = ref('')
@@ -738,7 +734,7 @@ async function openDocument(doc: Doc, reload = false) {
   if (!active.value && !reload && document.querySelector('.library-view:not(.view-leave-active)')) return switchView(() => showDocument(doc))
   // 同一组里已经在屏幕上的文档：只移交焦点。
   if (!reload && inGroup(active.value?.id) && inGroup(doc.id) && readerCache.value.some(entry => entry.id === doc.id)) { focusPane(doc.id); return }
-  return showDocument(doc, reload)
+  return showDocument(doc)
 }
 /** Suspend readers that are about to leave the screen while their DOM can still report a scroll position. */
 function suspendLeaving(next: string[]) {
@@ -749,7 +745,7 @@ function suspendLeaving(next: string[]) {
     if (tab) tab.view = instance?.getViewState?.() || tab.view
   }
 }
-async function showDocument(doc: Doc, reload = false) {
+async function showDocument(doc: Doc) {
   const previous = active.value?.id
   const nextVisible = inGroup(doc.id) ? group.value : [doc.id]
   suspendLeaving(nextVisible)
@@ -2512,7 +2508,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
       <button class="brand" @click="chooseCategory('all')" aria-label="返回文档库"><span class="brand-symbol"><svg width="26" height="26" viewBox="200 130 624 700" aria-hidden="true"><path d="M220 418c118-52 214-44 278 22v372c-66-56-162-66-278-24z" fill="#fff" /><path d="M804 418c-118-52-214-44-278 22v372c66-56 162-66 278-24z" fill="#fff" fill-opacity=".62" /><path d="M512 150c11 92 41 122 133 133-92 11-122 41-133 133-11-92-41-122-133-133 92-11 122-41 133-133z" fill="#fff" /></svg></span><span>开智</span></button>
       <button class="import-button" data-tip="加入 PDF / Markdown 文档" :data-tip-key="tipKey('import')" @click="importDocuments" :disabled="importing" aria-label="加入文档"><AppIcon name="plus" :size="18" />{{ importing ? '正在加入…' : '加入文档' }}<kbd v-if="preferences.shortcuts.import">{{ shortcut('import') }}</kbd></button>
       <nav v-liquid-selection="{ radius: 'var(--r-control)' }" class="workspace-nav" aria-label="文档分类">
-        <button :class="{ selected: category === 'all' && !tagFilter && !groupFilter }" @click="chooseCategory('all')"><AppIcon name="library" :size="18" />全部文档<span>{{ documents.length }}</span></button>
+        <button :class="{ selected: category === 'all' && !groupFilter }" @click="chooseCategory('all')"><AppIcon name="library" :size="18" />全部文档<span>{{ documents.length }}</span></button>
         <button :class="{ selected: category === 'recent' }" @click="chooseCategory('recent')"><AppIcon name="clock" :size="18" />最近阅读</button>
         <button :class="{ selected: category === 'starred' }" @click="chooseCategory('starred')"><AppIcon name="star" :size="18" />我的收藏<span>{{ starredCount }}</span></button>
         <button :class="{ selected: category === 'learn' }" @click="chooseCategory('learn')"><AppIcon name="sparkle" :size="18" />学习进度<span>{{ Object.keys(sessions).length }}</span></button>
@@ -2576,7 +2572,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         <template v-else>
         <div v-if="query || category === 'recent'" class="library-list-heading"><span>{{ query ? `搜索「${query}」` : '按最近阅读排列' }}</span></div>
         <div v-if="loading" class="library-empty"><span class="spinner"></span><p>正在读取文档库…</p></div>
-        <div v-else-if="!visibleDocuments.length" class="library-empty"><div class="empty-art"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="ea-shade" d="M14 80c16-5 30-5 45 1 16-6 30-6 47-1l1 6c-17-4-31-4-47 2-16-6-30-6-45-2z" /><path class="ea-page" d="M15 22c14-6 29-6 44 2v56c-15-7-30-7-45-2z" /><path class="ea-page ea-right" d="M59 24c15-8 30-8 46-3l1 57c-16-5-31-5-47 2z" /><path class="ea-line" d="M15 22c14-6 29-6 44 2 15-8 30-8 46-3l1 57c-16-5-31-5-47 2-15-7-30-7-45-2z M59 24.500c.4 18 .2 37 .1 55.300 M24 35c8-2.500 17-2 26 1 M24 46.500c8-2.400 17-2 26 1.200 M24.500 58c7-2 14-2 21 .300 M69 36c9-3.200 18-3.400 27-1.400 M69 47.500c9-3 18-3.300 27-1.300 M69.500 59c6-2 12-2.400 18-1.500" /><path class="ea-star" d="M97 6.500c1 5 3 7.200 8 8.500-5 1.200-7 3.400-8.200 8.500-1-5-3.200-7.300-8.300-8.500 5-1.300 7.300-3.500 8.500-8.500z" /><path class="ea-line" d="M112 21.500l.4 5 M109.500 24l5.400.200 M83 4.500l.300 3.600 M81.200 6.300l3.900.100" /></svg></div><h2>{{ query ? '没有匹配的文档' : category === 'starred' ? '暂无收藏' : groupFilter ? '这个分组还是空的' : tagFilter ? '此标签下暂无文档' : '暂无文档' }}</h2><button v-if="query" @click="query = ''; refresh()">查看全部文档</button><template v-else-if="!documents.length"><button @click="importDocuments" :disabled="importing">加入文档</button><small>加入不会移动或修改原文件</small></template></div>
+        <div v-else-if="!visibleDocuments.length" class="library-empty"><div class="empty-art"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="ea-shade" d="M14 80c16-5 30-5 45 1 16-6 30-6 47-1l1 6c-17-4-31-4-47 2-16-6-30-6-45-2z" /><path class="ea-page" d="M15 22c14-6 29-6 44 2v56c-15-7-30-7-45-2z" /><path class="ea-page ea-right" d="M59 24c15-8 30-8 46-3l1 57c-16-5-31-5-47 2z" /><path class="ea-line" d="M15 22c14-6 29-6 44 2 15-8 30-8 46-3l1 57c-16-5-31-5-47 2-15-7-30-7-45-2z M59 24.500c.4 18 .2 37 .1 55.300 M24 35c8-2.500 17-2 26 1 M24 46.500c8-2.400 17-2 26 1.200 M24.500 58c7-2 14-2 21 .300 M69 36c9-3.200 18-3.400 27-1.400 M69 47.500c9-3 18-3.300 27-1.300 M69.500 59c6-2 12-2.400 18-1.500" /><path class="ea-star" d="M97 6.500c1 5 3 7.200 8 8.500-5 1.200-7 3.400-8.200 8.500-1-5-3.200-7.300-8.300-8.500 5-1.300 7.300-3.500 8.500-8.500z" /><path class="ea-line" d="M112 21.500l.4 5 M109.500 24l5.400.200 M83 4.500l.300 3.600 M81.200 6.300l3.900.100" /></svg></div><h2>{{ query ? '没有匹配的文档' : category === 'starred' ? '暂无收藏' : groupFilter ? '这个分组还是空的' : '暂无文档' }}</h2><button v-if="query" @click="query = ''; refresh()">查看全部文档</button><template v-else-if="!documents.length"><button @click="importDocuments" :disabled="importing">加入文档</button><small>加入不会移动或修改原文件</small></template></div>
         <div v-else ref="collection" class="document-collection" :class="[display, { arrangeable: canArrange }]" :aria-description="canArrange ? '拖动卡片或按 Alt+方向键调整位置' : undefined">
           <article v-for="doc in visibleDocuments" :key="doc.id" class="document-card" :class="[doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === doc.id, picked: picked.has(doc.id), grouped: groupMarks.has(doc.id), 'group-start': groupMarks.get(doc.id)?.start, 'group-end': groupMarks.get(doc.id)?.end }]" :data-reorder-id="doc.id" tabindex="0" role="button" :aria-label="`打开 ${doc.name}`" :aria-selected="picked.size ? picked.has(doc.id) : undefined" @click="cardClick($event, doc)" @keydown.enter.self="openDocument(doc)" @keydown.space.self.prevent="openDocument(doc)" @keydown.f2.self.prevent="startRename(doc)" @keydown="reorderLibrary.keydown($event, doc.id)" @pointerdown="reorderLibrary.pointerdown($event, doc.id)">
             <i v-if="groupMarks.has(doc.id)" class="group-thread" aria-hidden="true"></i><span v-if="groupMarks.get(doc.id)?.start" class="group-chip">{{ groupMarks.get(doc.id)!.name }}</span>
