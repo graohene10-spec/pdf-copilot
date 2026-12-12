@@ -1,7 +1,8 @@
 // Vue glue for hand-drawn markup on PDF pages and Markdown blocks: mode, tools, persistence and keys.
 import { reactive, watch, onMounted, onDeactivated, onBeforeUnmount, type Ref } from 'vue'
 import { library } from '../../sdk'
-import { InkLayers, type GetInkViewer } from './layers.ts'
+import { InkLayers } from './layers.ts'
+import type { GetInkViewer } from './surface.ts'
 import { acquireInkStore, releaseInkStore, type InkStore } from './store.ts'
 import { DEFAULT_COLORS, type InkMode, type InkTool } from './model.ts'
 
