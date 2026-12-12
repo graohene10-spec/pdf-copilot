@@ -1,14 +1,14 @@
 import { ref, shallowRef } from 'vue'
 import type { ReaderEntry } from '../document/workspace'
 import { retainReaderEntries } from './cache-policy.mjs'
-import type { Legacy } from './contract'
+import type { ReaderInstance } from './contract'
 
 export function createReaderRegistry(activeId: () => string | undefined, paneIds: () => string[]) {
-  const reader = ref<Legacy>()
+  const reader = ref<ReaderInstance>()
   const readerCache = shallowRef<ReaderEntry[]>([])
-  const instances = new Map<string, Legacy>()
+  const instances = new Map<string, ReaderInstance>()
 
-  function bind(id: string, value: Legacy | null) {
+  function bind(id: string, value: ReaderInstance | null) {
     // KeepAlive 切走时 ref 会清空，缓存中的实例仍要留到淘汰。
     if (value) instances.set(id, value)
     if (activeId() === id) reader.value = value || undefined
@@ -23,7 +23,7 @@ export function createReaderRegistry(activeId: () => string | undefined, paneIds
     instances.delete(id)
   }
   function visibleReaders() {
-    return paneIds().map(id => instances.get(id)).filter((instance): instance is Legacy => Boolean(instance))
+    return paneIds().map(id => instances.get(id)).filter((instance): instance is ReaderInstance => Boolean(instance))
   }
   function getReaderCacheStats() {
     return readerCache.value.map(entry => ({ id: entry.id, bytes: entry.size, active: activeId() === entry.id, ...instances.get(entry.id)?.getCacheStats?.() }))

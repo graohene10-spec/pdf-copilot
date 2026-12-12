@@ -126,6 +126,9 @@ export interface ReaderDiagnostics {
   getPdf?(): PDFDocumentProxy | null | undefined
 }
 
+export type ReaderInstance = ReaderPort & ReaderDiagnostics
+
+// 两端仍平铺公开这些旧方法，外壳不再依赖它们。
 export interface LegacyMethods {
   goToPage(pageOrLine: number, rect?: Jump['rect'], leave?: boolean): void | Promise<void>
   getCaptureElements(selection: DocumentSelection): HTMLElement[]
@@ -140,6 +143,3 @@ export interface LegacyMethods {
   getZoom?(): number
   getFontSize?(): number
 }
-
-// 过渡期保留两端 defineExpose 的平铺接口，格式专有的方法只在对应实例上存在。
-export type Legacy = ReaderPort & ReaderDiagnostics & LegacyMethods
