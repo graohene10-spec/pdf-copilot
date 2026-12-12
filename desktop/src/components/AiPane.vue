@@ -6,6 +6,7 @@ import { noteLabel, excerptLabel, plainText, type QuotePop, type Mark } from '..
 import { answerLabel, type Filled } from '../ai/quiz-answer'
 import { shotKey, imageFiles, type Shot, type Viewing } from '../ai/composer-images'
 import { MEMORY_MODES, EFFORT_LABELS } from '../ai/pane-options'
+import { COMMANDS, type Btw } from '../ai/commands'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
@@ -1036,14 +1037,6 @@ function pickImages(event: Event) {
   void addImages(files)
 }
 // ---- 斜杠命令：/btw 顺便问、/compress 压缩对话、/usage 用量 ------------------------------
-const COMMANDS = [
-  { name: '/btw', args: '问题', label: '顺便问一句', hint: '问一个旁支问题，不写入对话记录' },
-  { name: '/compress', args: '要求（可选）', label: '压缩对话', hint: '立即压缩对话，腾出上下文' },
-  { name: '/usage', args: '', label: '查看用量', hint: '本次会话的 token 用量与上下文占用' },
-  { name: '/summary', args: '', label: '总结文档', hint: '为这份文档写一份总结，可存入文档库' },
-  { name: '/learn', args: '', label: '学习', hint: '一步步带你读懂一段内容' },
-  { name: '/outline', args: '', label: '调整大纲', hint: '拖动换次序，右键安排每个节点' },
-]
 const commandIndex = ref(0)
 // 只有还在输入命令名（以 / 开头、还没有空格）时才弹出命令列表。
 const commandMatches = computed(() => {
@@ -1060,8 +1053,6 @@ function pickCommand(item = commandMatches.value[commandIndex.value]) {
 }
 const usageOpen = ref(false)
 const compressing = computed(() => compacting.get(state.value.id) || null)
-type BtwTurn = { id: string; question: string; answer: string; startedAt: number; finishedAt?: number }
-type Btw = { turns: BtwTurn[]; running: boolean; error: string; controller: AbortController }
 const btw = ref<Btw | null>(null)
 const btwLast = computed(() => btw.value?.turns.at(-1))
 const btwDone = computed(() => btw.value?.turns.filter(turn => turn.answer) || [])
