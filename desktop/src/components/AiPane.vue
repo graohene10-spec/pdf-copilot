@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
+import { activityNote, seconds, count } from '../ai/message-format'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
@@ -485,14 +486,8 @@ watch(busy, value => {
 }, { immediate: true })
 // 每段回答随机用一种转动符号（按回答的 id 选，重绘时不会换）。
 function spinner(message: Message) { const frames = spinnerFor(message.id); return frames[Math.floor(now.value / 120) % frames.length] }
-// 进度里只保留有信息量的状态（排队、读文档、查原文）；「思考中 / 正在回答」由英文动词表达。
-const GENERIC_ACTIVITY = /^(思考中|正在回答|准备上下文|AI 思考中)$/
-function activityNote(message: Message) { const text = message.activity || ''; return GENERIC_ACTIVITY.test(text) ? '' : text }
 // 正在写的那条通常是最后一条；重新生成中间某一条时，是那条还没写完、正有进度的回答。
 const live = (message: Message) => Boolean(busy.value && message.role === 'assistant' && !message.finishedAt && (message === messages.value.at(-1) || (message.startedAt && message.activity)))
-// 用时按整秒走，小数位跳得太快反而分心。
-function seconds(ms: number) { return ms < 60000 ? `${Math.max(0, Math.floor(ms / 1000))}s` : `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s` }
-function count(value?: number) { return !value ? '0' : value < 1000 ? String(value) : `${(value / 1000).toFixed(value < 10000 ? 1 : 0)}k` }
 function elapsed(message: Message) { return seconds((message.finishedAt || now.value) - (message.startedAt || now.value)) }
 // 回答的时刻：当天只显示几点几分，隔天起带上日期，跨年带上年份。
 function clock(message: Message) {
