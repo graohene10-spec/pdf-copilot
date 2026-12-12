@@ -8,6 +8,7 @@ import { documentMarkdown } from '../reader/markdown-document'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 import { clampMarkdownFontSize, clampMarkdownContentWidth, clampMarkdownZoom, readingScrollTarget } from '../reader/layout.mjs'
 import { createMarkdownFind } from '../reader/markdown-find'
+import { createMarkdownPort } from '../reader/markdown-port'
 import { rectangleSelector } from '../../../extension/reader/selection.mjs'
 import { regionText, captureRegion } from '../reader/markdown-capture'
 import { usePdfInk } from '../reader/ink/use-ink'
@@ -933,7 +934,12 @@ async function resume() {
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title: item.title, level: item.level - 1 })), bookmarkPlace, bookmarkAt, bookmarkAnchor, goToPage, goToHeading, isSuspended: () => !active, zoomIn, zoomOut, resetZoom, getZoom: () => zoom.value, toggleOutline, nextPage, previousPage, focusSearch, clearSearch, toggleCapture, cancelCapture, dismissPeek, getCaptureFrame, getCaptureElements, clearSelection, toggleInk, exitInk: ink.exit, pickInk: ink.pick, getPage: () => currentLine, getFontSize: () => displayFontSize.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, settleAt, suspend, resume, getCacheStats: () => ({ suspended: !active, pages: 0, pixels: 0 }) })
+const { jump, watchCapture, freezePaper, dispose } = createMarkdownPort({
+  goToPage, getCaptureElements,
+  get body() { return body.value },
+})
+onBeforeUnmount(dispose)
+defineExpose({ dragWidth, getOutline: () => headings.value.map(item => ({ title: item.title, level: item.level - 1 })), bookmarkPlace, bookmarkAt, bookmarkAnchor, goToPage, goToHeading, isSuspended: () => !active, zoomIn, zoomOut, resetZoom, getZoom: () => zoom.value, toggleOutline, nextPage, previousPage, focusSearch, clearSearch, toggleCapture, cancelCapture, dismissPeek, getCaptureFrame, getCaptureElements, clearSelection, toggleInk, exitInk: ink.exit, pickInk: ink.pick, getPage: () => currentLine, getFontSize: () => displayFontSize.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, settleAt, suspend, resume, getCacheStats: () => ({ suspended: !active, pages: 0, pixels: 0 }), jump, watchCapture, freezePaper })
 </script>
 
 <template>
