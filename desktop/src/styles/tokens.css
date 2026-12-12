@@ -14,18 +14,13 @@
 
   /* ---- 冷灰中性色阶：不带色相，任何底板配色都能落在上面 ---- */
   --n-0: #ffffff;
-  --n-25: #fbfcfd;
   --n-50: #f6f7f9;
   --n-100: #eef0f3;
-  --n-200: #e2e5ea;
   --n-300: #cfd4dc;
   --n-400: #a9b0bb;
   --n-500: #7d8592;
   --n-600: #5e6673;
-  --n-700: #454c58;
-  --n-800: #2d323b;
   --n-900: #1b1f26;
-  --n-950: #101318;
 
   /* ---- 语义层 ---- */
   --canvas: #f6f8f8;
@@ -53,8 +48,6 @@
   /* 徽记：同一预设的两端色做成一块着色玻璃，前景固定白色。 */
   --brand-gradient: linear-gradient(145deg, var(--brand-a), var(--brand-b));
   --brand-ink: #ffffff;
-  /* 扁平徽记：两端色的中间色，一块纯色。 */
-  --brand-solid: color-mix(in srgb, var(--brand-a) 45%, var(--brand-b));
   /* 文字较多的面板（阅读助手、菜单）：接近实底，任何底板图片上都看得清。 */
   --panel-solid: color-mix(in srgb, var(--surface) calc(96% - var(--glass-transparency) * 10%), transparent);
   /* 字体：界面与阅读正文可在设置中分别选择。 */
@@ -157,8 +150,6 @@
   --shadow-2: 0 2px 6px rgb(16 26 34 / .045), 0 14px 32px -12px rgb(16 26 34 / .2);
   --shadow-3: 0 4px 12px rgb(16 26 34 / .06), 0 28px 64px -16px rgb(16 26 34 / .3);
   --shadow-pane: 0 2px 8px rgb(16 26 34 / .045), 0 20px 46px -18px rgb(16 26 34 / .24);
-  --folder-shadow: drop-shadow(0 2px 2px rgb(25 34 42 / .1)) drop-shadow(0 5px 4px rgb(25 34 42 / .075));
-  --shadow: var(--shadow-2);
 
   /* 同心圆角：外层面板 18，内嵌元素按内边距递减；工具条 14，按钮与标签 10。小圆点与进度条仍是胶囊。 */
   --r-xs: 6px;
@@ -170,13 +161,6 @@
   --r-bar: 14px;
   --r-control: 10px;
   --r-full: 999px;
-
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 24px;
-  --sp-6: 32px;
 
   --dur-1: 120ms;
   --dur-2: 180ms;
@@ -291,7 +275,6 @@
   --shadow-2: 0 2px 6px rgb(0 0 0 / .24), 0 16px 34px -12px rgb(0 0 0 / .55);
   --shadow-3: 0 4px 12px rgb(0 0 0 / .28), 0 30px 66px -16px rgb(0 0 0 / .66);
   --shadow-pane: 0 2px 8px rgb(0 0 0 / .22), 0 22px 48px -18px rgb(0 0 0 / .6);
-  --folder-shadow: drop-shadow(0 2px 2px rgb(0 0 0 / .25)) drop-shadow(0 5px 4px rgb(0 0 0 / .2));
 }
 
 /* 上传图片替换默认底板；系统无障碍兜底排在其后，始终可以隐藏图片。 */
@@ -447,8 +430,4 @@
   /* 明确可见的悬停底，保证图标按钮永远找得到。 */
   background: var(--control-hover);
   border-color: transparent;
-}
-
-.numeric {
-  font-variant-numeric: tabular-nums;
 }

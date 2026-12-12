@@ -136,25 +136,6 @@
   opacity: 0;
 }
 
-/* ---- 通用入场 -------------------------------------------------------- */
-
-.rise-in {
-  animation: zg-rise-in var(--dur-3) var(--ease-out) both;
-}
-
-.enter-stagger > * {
-  animation: zg-rise-in var(--dur-3) var(--ease-out) both;
-}
-
-.enter-stagger > *:nth-child(1) { animation-delay: 0ms; }
-.enter-stagger > *:nth-child(2) { animation-delay: 28ms; }
-.enter-stagger > *:nth-child(3) { animation-delay: 56ms; }
-.enter-stagger > *:nth-child(n + 4) { animation-delay: 84ms; }
-
-.fade-in {
-  animation: zg-fade-in var(--dur-2) var(--ease-out) both;
-}
-
 /* ---- 对话框与遮罩 ---------------------------------------------------- */
 
 .dialog-enter-active,
@@ -434,9 +415,6 @@
     transition: none !important;
   }
 
-  .rise-in,
-  .enter-stagger > *,
-  .fade-in,
   .app-sidebar :is(.workspace-nav, .tag-nav) > button,
   .settings-content > *,
   [class] > svg {

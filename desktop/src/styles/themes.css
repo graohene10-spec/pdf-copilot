@@ -42,7 +42,6 @@
   --accent-ring: rgb(201 100 66 / .28);
   --brand-a: #d4a27f;
   --brand-b: #c96442;
-  --brand-solid: #c96442;
   --workspace-background: #f5f4ed;
   --workspace-texture: none;
   --workspace-texture-opacity: 0;
@@ -70,7 +69,6 @@
   --shadow-2: 0 1px 2px rgb(61 46 30 / .04), 0 6px 18px -8px rgb(61 46 30 / .12);
   --shadow-3: 0 2px 6px rgb(61 46 30 / .05), 0 18px 48px -18px rgb(61 46 30 / .22);
   --shadow-pane: 0 1px 2px rgb(61 46 30 / .04);
-  --folder-shadow: drop-shadow(0 1px 1px rgb(61 46 30 / .08));
 
   --r-xs: 4px;
   --r-sm: 6px;
@@ -178,7 +176,7 @@
 }
 
 :root[data-style='warm'] .brand,
-:root[data-style='warm'] :is(.library-heading h1, .library-header h1, .details-heading h2, .settings-content > h3, .section-heading, .dialog-header h2) {
+:root[data-style='warm'] :is(.library-heading h1, .library-header h1, .settings-content > h3, .section-heading, .dialog-header h2) {
   font-family: var(--font-display);
   font-weight: 500;
   letter-spacing: -.01em;
@@ -362,8 +360,6 @@
   box-shadow: none;
 }
 
-:root[data-style='warm'] .ai-header :is(h2, .ai-title, strong) { font-family: var(--font-display); font-weight: 500; }
-
 :root[data-style='warm'] .user-question {
   background: var(--warm-sidebar);
   color: var(--surface-ink);
@@ -532,7 +528,6 @@
   --accent-ring: rgb(200 85 61 / .3);
   --brand-a: var(--pencil);
   --brand-b: var(--pencil);
-  --brand-solid: var(--pencil);
   --workspace-background:
     linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 24px 24px,
     linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 24px 24px,
@@ -564,7 +559,6 @@
   --shadow-2: 2px 3px 0 rgb(60 50 30 / .12), 4px 8px 18px -6px rgb(60 50 30 / .34);
   --shadow-3: 3px 4px 0 rgb(60 50 30 / .12), 6px 14px 30px -8px rgb(60 50 30 / .4);
   --shadow-pane: 2px 3px 0 rgb(60 50 30 / .1), 4px 8px 18px -6px rgb(60 50 30 / .32);
-  --folder-shadow: drop-shadow(1.5px 2px 0 rgb(60 50 30 / .16));
 
   /* 手画的圆角：四个角各不一样，看起来像随手描的框。 */
   --r-xs: 3px 5px 3px 6px / 5px 3px 6px 3px;
@@ -954,7 +948,6 @@
   animation-timing-function: var(--spring-bouncy);
 }
 
-:root[data-style='sketch'] :is(h1, h2).rise-in,
 :root[data-style='sketch'] .library-heading h1 {
   animation: sketch-write 700ms var(--ease-soft) both;
 }
@@ -1247,25 +1240,19 @@
 :root[data-style='sketch'] .ai-header > * { position: relative; z-index: 1; }
 
 /* 框里的按钮不再各自画圈；指上去时才用黄色荧光笔涂一下。 */
-:root[data-style='sketch'] .ai-header :is(.header-button, .drag-grip) {
+:root[data-style='sketch'] .ai-header .header-button {
   border-color: transparent;
   background: transparent;
   border-radius: 40% 46% 42% 48%;
 }
 
-:root[data-style='sketch'] .ai-header :is(.header-button, .drag-grip):hover:not(:disabled) {
+:root[data-style='sketch'] .ai-header .header-button:hover:not(:disabled) {
   background: rgb(255 226 120 / .6);
   border-color: transparent;
 }
 
 :root[data-style='sketch'] .ai-header .close-assistant { margin-left: 2px; }
 :root[data-style='sketch'] .ai-header .conversation-title { background: transparent; }
-
-:root[data-style='sketch'] .ai-header :is(h2, strong, .ai-title) {
-  font-family: 'Long Cang', 'Caveat', cursive;
-  font-size: 22px;
-  background-image: linear-gradient(transparent 84%, var(--pencil-soft) 84%, var(--pencil-soft) 90%, transparent 90%);
-}
 
 /* 用户的问题：一张歪着贴上去的黄色便利贴，手写。 */
 :root[data-style='sketch'] .user-question {
@@ -1707,7 +1694,6 @@
 :root[data-style='sketch'] .usage-bar.daily i { background: repeating-linear-gradient(-55deg, color-mix(in srgb, var(--pencil) 70%, transparent) 0 2px, transparent 2px 5px); }
 :root[data-style='sketch'] .usage-bar.calm i { background: repeating-linear-gradient(-55deg, color-mix(in srgb, var(--pencil) 70%, transparent) 0 2px, transparent 2px 5px); }
 :root[data-style='sketch'] :is(.usage-grid div, .usage-breakdown .usage-row) { border-bottom: 1px dashed color-mix(in srgb, var(--pencil) 35%, transparent); }
-:root[data-style='sketch'] .summary-card { border: 1.5px dashed var(--pencil-soft); background: color-mix(in srgb, var(--sticky) 35%, transparent); border-radius: 4px 8px 5px 9px; }
 :root[data-style='sketch'] .btw-card { background: var(--sticky); border: 0; border-radius: 2px; box-shadow: 2px 3px 6px rgb(60 50 30 / .22); }
 :root[data-style='sketch'][data-theme='dark'] .btw-card { background: var(--sticky); }
 :root[data-style='sketch'] .usage-bar:is(.warm) i { background: repeating-linear-gradient(-55deg, rgb(214 150 40 / .9) 0 2px, transparent 2px 5px); }

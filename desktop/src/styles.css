@@ -322,7 +322,7 @@ kbd {
 .app-shell > .chrome-tag:is(:hover, :focus-visible) svg { opacity: 1; translate: 0 0; }
 
 /* 图片保持原有光色；只在文字边缘加很薄的对比度，而不蒙住整个底板。 */
-:root[data-background='custom'] :is(.app-sidebar, .app-topbar, .library-heading, .library-toolbar, .library-search, .library-summary, .document-card, .reader-tools, .document-outline, .reading-pill, .document-details, .ai-pane, .settings-dialog) {
+:root[data-background='custom'] :is(.app-sidebar, .app-topbar, .library-heading, .library-search, .library-summary, .document-card, .reader-tools, .document-outline, .reading-pill, .document-details, .ai-pane, .settings-dialog) {
   text-shadow: var(--glass-label-shadow);
 }
 
@@ -428,15 +428,6 @@ kbd {
 .brand:hover .brand-symbol {
   scale: 1.06;
   rotate: -4deg;
-}
-
-.brand small {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 1.4px;
 }
 
 /* 侧栏控件用 12px 圆角矩形（与面板 28px 圆角同心），比胶囊更稳重、易于纵向排列。 */
@@ -822,11 +813,6 @@ kbd {
 .breadcrumb-toggle b { font-weight: inherit; }
 .breadcrumb-toggle:not(.open) { color: var(--muted); }
 .breadcrumb-toggle:hover { background: color-mix(in srgb, var(--surface-ink) 7%, transparent); color: var(--secondary); }
-
-.breadcrumb > span {
-  color: var(--muted);
-  padding: 0 12px;
-}
 
 /* iOS 工具栏分组：多颗按钮共享一枚胶囊，按钮自身只有悬停与选中的灰度。 */
 .topbar-actions {
@@ -3009,7 +2995,7 @@ kbd {
   color: var(--muted);
 }
 
-/* ---- 文档详情：厚玻璃侧板 -------------------------------------------- */
+/* ---- 文档详情：居中弹窗 -------------------------------------------- */
 
 .document-details {
   position: relative;
@@ -3042,8 +3028,6 @@ kbd {
   background-color: var(--popup-glass, var(--glass-3));
   box-shadow: var(--shadow-3, var(--shadow-pane)), var(--glass-edge);
 }
-
-/* 顶栏按钮组里的一道细分隔：设置和前面几枚隔开。 */
 
 .details-heading {
   display: flex;
@@ -3427,39 +3411,6 @@ kbd {
 
 :root[data-theme='dark'] .danger-button {
   color: #2a0f0c;
-}
-
-.error-message {
-  color: var(--danger);
-}
-
-/* ---- 划词提问气泡 ---------------------------------------------------- */
-
-.selection-ask {
-  position: fixed;
-  z-index: var(--z-popover);
-  height: 34px;
-  background-color: var(--accent-glass);
-  background-image: var(--glass-tint-sheen);
-  --lens-blur: var(--glass-3-blur);
-  --lens-saturate: var(--glass-sat);
-  -webkit-backdrop-filter: var(--refraction, var(--glass-filter-3));
-  backdrop-filter: var(--refraction, var(--glass-filter-3));
-  border: 1px solid transparent;
-  color: var(--accent-on);
-  box-shadow: var(--shadow-2), var(--glass-control-edge);
-  padding: 6px 14px 6px 11px;
-  gap: 6px;
-  border-radius: var(--r-control);
-  font-size: 12px;
-  font-weight: 600;
-  animation: zg-pop-in var(--dur-bounce) var(--spring-bouncy) both;
-  transform-origin: 50% 0;
-}
-
-.selection-ask:hover:not(:disabled) {
-  background-color: var(--accent-glass-hover);
-  border-color: transparent;
 }
 
 /* ---- 滚动条 ---------------------------------------------------------- */
@@ -3942,11 +3893,6 @@ kbd {
   background: var(--surface-2);
   padding: 5px 9px;
   border-radius: 8px;
-}
-
-.ai-pane .selection-context {
-  display: block;
-  border: 0;
 }
 
 .ai-pane .send-button {
