@@ -1,6 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sourceId, isCopy } from '../src/document/workspace.ts'
+import { sourceId, isCopy, readerPaneStyle } from '../src/document/workspace.ts'
+
+test('连续切换时缓存栏立即让出宽度，回文档库时全部隐藏', () => {
+  const cached = ['a', 'b', 'c']
+  for (const active of ['a', 'b', 'a', 'b', null]) {
+    const panels = active ? [`doc:${active}`] : []
+    const visible = cached.filter(id => readerPaneStyle(panels, id).display !== 'none')
+    assert.deepEqual(visible, active ? [active] : [])
+  }
+})
+
+test('并排时原件和副本各占一栏，顺序包含中间的助手', () => {
+  const panels = ['doc:a~1', 'assistant', 'doc:a']
+  assert.deepEqual(readerPaneStyle(panels, 'a~1'), { order: 0 })
+  assert.deepEqual(readerPaneStyle(panels, 'a'), { order: 2 })
+  assert.deepEqual(readerPaneStyle(panels, 'b'), { display: 'none' })
+})
 
 test('原始标签沿用文档编号，没有当前标签时保留 undefined', () => {
   assert.equal(sourceId('book-1'), 'book-1')

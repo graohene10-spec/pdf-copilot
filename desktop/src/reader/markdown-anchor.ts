@@ -85,9 +85,9 @@ export function createMarkdownAnchor(reader: AnchorReader) {
     const view = reader.scroll
     if (!view) return {}
     const top = view.getBoundingClientRect().top + y - view.scrollTop
-    // 初次打开停在文首留白里，别为了二分找行把屏外的公式也强制排一遍。
+    // 初次打开停在文首留白里，只查第一块，先不遍历整篇建行号索引或二分量屏外公式。
     if (!view.scrollTop) {
-      const first = reader.sourceBlocks()[0]
+      const first = reader.body?.querySelector('[data-source-line]')
       if (first && first.getBoundingClientRect().top > top) return {}
     }
     const found = blockAtTop(top), first = found?.getBoundingClientRect()

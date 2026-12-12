@@ -4,7 +4,9 @@ import { computed, inject, ref, watch, onMounted, onActivated, onDeactivated, on
 import 'katex/dist/katex.min.css'
 import { library } from '../sdk'
 import { createMarkdownAnchor, MARK_LINE, type MarkdownMark } from '../reader/markdown-anchor'
+import { rememberBlockHeights } from '../reader/markdown-blocks'
 import { documentMarkdown } from '../reader/markdown-document'
+import { pacer } from '../reader/pace.mjs'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 import { clampMarkdownFontSize, clampMarkdownContentWidth, clampMarkdownZoom, readingScrollTarget } from '../reader/layout.mjs'
 import { createMarkdownFind } from '../reader/markdown-find'
@@ -56,7 +58,8 @@ const headings = ref<{ title: string; id: string; level: number }[]>([])
 const displayFontSize = ref(clampMarkdownFontSize(props.initialView?.fontSize || props.fontSize))
 const raw = ref(props.initialView?.raw || false)
 let rendered = false
-let streaming = false // 首屏已交付，全文还在追加
+// 第一组从估高变成真高后可能已经能滚动，早于下一次追加时的首屏检查。
+let streaming: 'partial' | 'ready' | undefined
 let urls: string[] = []
 let epoch = 0
 let totalLines = 1
@@ -141,7 +144,7 @@ function markCrowded() {
     if (!article || !active) return
     const headings = [...article.querySelectorAll<HTMLElement>('h2')]
     if (!isConstructivist.value) { for (const heading of headings) heading.removeAttribute('data-sec-crowded'); return }
-    const scale = zoom.value || 1
+    const scale = zoom.value
     let last = -Infinity
     for (const heading of headings) {
       if (heading.checkVisibility && !heading.checkVisibility({ contentVisibilityAuto: true } as any)) { last = -Infinity; continue }
@@ -405,12 +408,14 @@ const layoutKey = () => `${body.value?.clientWidth || 0}:${displayFontSize.value
 function measureBlocks() {
   const run = ++measureRun, article = body.value
   pausedBatch = undefined
-  // 停稳之后过了一阵才开始的这一轮（改宽度、字号）和那次落位无关。
-  if (holding && performance.now() - holding.since > 1000) holding = undefined
+  // 追加结束后的首次测高仍属同一次落位，不能因为后台生成耗时长就丢掉切回的锚点。
+  if (!streaming && holding && performance.now() - holding.since > 1000) holding = undefined
   if (!heavy.value || raw.value || !article) { measurePending = false; holding = undefined; return }
   measurePending = true
   measuredKey = layoutKey()
-  const blocks = [...article.querySelectorAll<HTMLElement>(':scope > div')]
+  // 分组就是正文的直接子元素，不必再穿过所有公式、代码节点找它们。
+  const blocks = [...article.children] as HTMLElement[]
+  const yieldBatch = pacer(0)
   let index = 0, batchSize = 2
   const step = () => {
     if (run !== measureRun || !article.isConnected) return
@@ -418,20 +423,18 @@ function measureBlocks() {
     if (!active) return
     if (widthDragging) { pausedBatch = step; return }
     // 每批量完都让出主线程。公式密集时缩小下一批，排版轻时仍能一起量三组。
-    const began = performance.now(), scale = zoom.value || 1
+    const began = performance.now()
     const batch = blocks.slice(index, index + batchSize)
     for (const block of batch) block.style.contentVisibility = 'visible'
-    const heights = batch.map(block => block.getBoundingClientRect().height / scale)
-    batch.forEach((block, i) => {
-      block.style.contentVisibility = ''
-      block.style.containIntrinsicBlockSize = 'auto ' + heights[i] + 'px'
-    })
+    rememberBlockHeights(batch, zoom.value)
+    for (const block of batch) block.style.contentVisibility = ''
     index += batch.length
     keepHolding()
     const elapsed = performance.now() - began
     if (elapsed > 32 && batchSize > 1) batchSize--
     else if (elapsed < 16 && batchSize < 3) batchSize++
-    if (index < blocks.length) requestIdleCallback(step, { timeout: 120 })
+    // 首批等空闲，之后每批单独让出主线程，输入和绘制有机会先跑，不必反复等空闲期。
+    if (index < blocks.length) void yieldBatch().then(step)
     else { measurePending = false; holding = undefined; inkSchedule(); progress(); centerOutline() }
   }
   requestIdleCallback(step, { timeout: 120 })
@@ -523,7 +526,7 @@ async function renderDocument() {
   widthAnchor = undefined
   ++measureRun
   rendered = false
-  streaming = false
+  streaming = undefined
   resumeTarget = undefined
   stopGlide()
   blockCache = undefined
@@ -587,17 +590,19 @@ async function renderDocument() {
       start = end
       // 首屏先试两组，铺满后再放大批次，减少首帧的公式排版。
       const pending = stream && active ? groups.length - sections.value.length : 0
-      if (end < tokens.length && (performance.now() - began > 6 || pending >= (streaming ? Math.max(8, batch) : 2))) {
-        if (pending >= (streaming ? batch : 1)) {
+      const ready = streaming === 'ready'
+      if (end < tokens.length && (performance.now() - began > 6 || pending >= (ready ? Math.max(8, batch) : 2))) {
+        if (pending >= (ready ? batch : 1)) {
           sections.value = groups.slice()
           blockCache = undefined
-          if (!streaming) {
+          if (!ready) {
+            streaming = 'partial'
             await nextTick()
             if (current !== epoch) return
             const view = scroll.value!
             // 正文已越过视口底部、滚动条已占位再撤遮罩，避免露出临时页尾。
             if (active && body.value!.lastElementChild!.getBoundingClientRect().bottom >= view.getBoundingClientRect().bottom) {
-              streaming = true
+              streaming = 'ready'
               emit('ready', { text, headings: headings.value })
               // 等首帧开始绘制后再申请空闲时间，避免同一帧继续追加屏外公式。
               await new Promise(requestAnimationFrame)
@@ -612,9 +617,8 @@ async function renderDocument() {
     sections.value = groups
   } else sections.value = [raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})]
   blockCache = undefined
-  const shown = streaming
   if (active) {
-    if (!shown) emit('ready', { text, headings: headings.value })
+    if (streaming !== 'ready') emit('ready', { text, headings: headings.value })
     emit('text', text)
   }
   await nextTick()
@@ -639,15 +643,15 @@ async function renderDocument() {
     }
     cachedProgress = room ? view.scrollTop / room : 0
   } else {
-    if (active && scroll.value && !shown) scroll.value.scrollTop = targetProgress ? Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * targetProgress : 0
+    if (active && scroll.value && !streaming) scroll.value.scrollTop = targetProgress ? Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * targetProgress : 0
     else if (line) { cachedLine = line; cachedPart = part }
     cachedProgress = targetProgress
   }
   rendered = true
-  streaming = false
   blockCache = undefined
   peekEpoch.value++
   measureBlocks()
+  streaming = undefined
   if (settle && active && scroll.value) holdAt(() => markTop(settle))
   if (body.value) restoreNotes(body.value, props.documentId)
   find.finishRender()
@@ -756,7 +760,7 @@ function markLanding(element: HTMLElement) {
   const marker = document.createElement('div')
   marker.className = 'citation-highlight landing'
   holder.append(marker)
-  const base = (marker.offsetParent || holder).getBoundingClientRect(), box = element.getBoundingClientRect(), scale = zoom.value || 1
+  const base = (marker.offsetParent || holder).getBoundingClientRect(), box = element.getBoundingClientRect(), scale = zoom.value
   let top = box.top, bottom = box.bottom
   if (!element.matches('.markdown-math')) {
     const range = document.createRange()
@@ -879,6 +883,9 @@ function suspend() {
     cachedProgress = streaming ? 0 : viewProgress()
     const y = anchorY(at)
     resumeTarget = y === undefined ? () => top : () => top + anchorY(at)! - y
+    // 只读到视口底部，保留当前占位。切回若退回 32em 的估高，滚动范围可能容不下原位置，
+    // 即使标记线还在文首留白里、没有行号可锚也一样。
+    if (streaming && top > 0) rememberBlockHeights(body.value!.children, zoom.value, scroll.value!.getBoundingClientRect().bottom)
   } else if (rendered) { cachedProgress = viewProgress(); cachedLine = currentLine; cachedPart = currentPart; cachedAnchor = readingAnchor() }
   // 切走时目录整块收进缓存，滚动位置会丢：记下来，切回来原样放回。
   outlineScroll = outlinePanel.value?.scrollTop || 0
@@ -902,7 +909,10 @@ async function resume() {
   if (resumeTarget) { holdAt(resumeTarget); resumeTarget = undefined }
   else if (heavy.value && !raw.value && cachedLine > 0 && cachedProgress > 0 && (measurePending || layoutKey() !== measuredKey)) scrollToLine(cachedLine, cachedPart)
   else scroll.value.scrollTop = Math.max(0, scroll.value.scrollHeight - scroll.value.clientHeight) * cachedProgress
-  if (streaming) { emit('ready', { text: sourceText, headings: headings.value }); return }
+  if (streaming) {
+    if (streaming === 'ready') emit('ready', { text: sourceText, headings: headings.value })
+    return
+  }
   if (measurePending) measureBlocks()
   find.resume()
   emit('ready', { text: sourceText, headings: headings.value })
