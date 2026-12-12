@@ -146,6 +146,40 @@ test('公式号与正文括号、小数、撇号及字母后缀区分', () => {
   assert.equal(links.has(1), false)
 })
 
+test('靠右的坐标、分母和函数自变量不当式号', () => {
+  const p = page(1, item('A mark on the rim', 40, 700), item('Q=(210)', 470, 700, 70),
+    item('v = a + b + c /', 80, 670, 390), item('（１－ ｏ）', 475, 670, 65),
+    item('w = a + b + h′(6)', 40, 640, 500),
+    item('r = a + b + c(1.5)', 40, 610, 500),
+    item('z = f(u) + g(u) (9 - 2).', 40, 580, 500),
+    item('p = a + b + c(0)', 40, 550, 500))
+  assert.deepEqual(read([p]).definitions, [])
+})
+
+test('行尾减法不抢同号真式号，也不反过来链接到它', () => {
+  const calc = page(1, item('u = (a + b)(a - b)(3-4)', 40, 680, 500),
+    item('v = 2 + 3 + 4 ± （５ − ６）', 40, 650, 500))
+  const defs = page(2, item('m = u + v', 85, 680), item('(3-4)', 490, 680, 50),
+    item('n = u - v', 85, 650), item('(5 - 6)', 470, 650, 70))
+  const refs = page(3, item('对照式 (3-4) 和 (5-6)。', 40, 680))
+  const { definitions, links } = read([refs, defs, calc])
+  assert.deepEqual(definitions.map(d => [d.number, d.page]), [['3.4', 2], ['5.6', 2]])
+  assert.deepEqual([...links.keys()], [3])
+  assert.deepEqual(links.get(3).map(l => l.target), definitions)
+})
+
+test('隔开、带标点或多段的真式号仍能与长算式同排', () => {
+  const p = page(1, item('t = x + y + z (3-1)', 40, 700, 500),
+    item('s = x + y + z, (3 - 2)', 40, 670, 500),
+    item('r = a + b + c ··· (3-3)', 40, 640, 500),
+    item('k = a + b + c·(4-2-6)', 40, 610, 500),
+    item('n = a + b + c (8)', 40, 580, 500),
+    item('p = a + b + c', 80, 550), item('(4- 3)', 480, 550, 60),
+    item('w = (a + b)(c + d)    (4 - 4)', 40, 520, 500),
+    item('u=v+w (其中w是每盒的余量)(4-5)', 40, 490, 500))
+  assert.deepEqual(read([p]).definitions.map(d => d.number), ['3.1', '3.2', '3.3', '4.2.6', '8', '4.3', '4.4', '4.5'])
+})
+
 test('跳过破损编号与外部文献，双撇和单撇各自匹配', () => {
   const p = page(1, item('定理3（甲）', 40, 700), item('定理3.2（乙）', 40, 660),
     item("定理3.2''（丙）", 40, 620), item('由定理3..2或定理3/2得。', 40, 570),

@@ -397,6 +397,14 @@ function isEquationTag(before: string, number: string, x: number, line: Line, co
   return false
 }
 
+// 运算符后还缺一项，连续中点则可能是式号前的引线。紧贴的 f′(0)、x(3-2) 优先当算式。
+// 与前一项隔一格时还要有减法的空格，如 x (3 - 2)。更宽的间隔保留给式号。
+function equationOperand(before: string, printed: string, number: string) {
+  if (!/^\d+(?:\.\d+)?$/.test(number)) return false
+  if (/(?:[=≈≡≤≥∈→+±∓×÷*∗/⋅^-]|(?<!· ?)·) ?$/.test(before)) return true
+  return /[\p{L}\p{N})\]}'″‴] ?$/u.test(before) && (!before.endsWith(' ') || / -|- /.test(printed))
+}
+
 // 标签字体和它后面同类字（宽字或窄字）里字数最多的字体不同才算醒目：汉字旁的数字本来就是另一套字体。
 // 行里标签后没有同类字可比时返回 undefined。
 function isStyled(line: Line, b: Box, end: number, page: PageText) {
@@ -490,6 +498,7 @@ function scanLine(line: Line, text: string, col: Column, h: number, page: PageTe
       if (word === '方程' && printed.startsWith('(') && appendix.test(number[0]) && /[\p{L}\d]$/u.test(before) && !eqCue.test(before)) continue
       const tag = !word && (!tail || (!isSimple && /^ *[国匡口◄.。] *$/.test(after))) &&
         isEquationTag(before, number, x, line, col, h, page.view)
+      if (tag === true && equationOperand(before, printed, number)) continue
       definition = !!tag
       // 有清晰的同号式号时，由仲裁保留它；公式行里落选的括号也没有引用提示词。
       heading = tag === true && !tail && !found.repaired
