@@ -16,8 +16,9 @@ import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
 import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
-import type { Legacy, MarkdownAnchor, MdProps, MdView, PdfProps, Start } from './reader/contract'
+import type { Legacy, MdProps, PdfProps, Start } from './reader/contract'
 import { createReaderRegistry } from './reader/registry'
+import { createReaderProgress } from './reader/progress'
 import { installGlassContrast } from './ui/glass-contrast'
 import { restoreLeavingPanel } from './ui/panel-transition'
 import { useAssistantWidth } from './ui/use-assistant-width'
@@ -257,11 +258,8 @@ let focusSearchPending = false
 let findPendingDocument: string | undefined
 let toastTimer: ReturnType<typeof setTimeout>
 let queryTimer: ReturnType<typeof setTimeout>
-let progressTimer: ReturnType<typeof setTimeout>
 let openEpoch = 0
 let listEpoch = 0
-const pendingProgress = new Map<string, Partial<Doc>>()
-const progressWrites = new Map<string, Promise<void>>()
 const indexTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
 const starredCount = computed(() => documents.value.filter(doc => doc.starred).length)
@@ -486,7 +484,7 @@ function date(value: number) {
 }
 function updateLocal(doc: Doc) {
   const open = tabs.value.find(tab => tab.doc.id === doc.id)?.doc
-  const pending = pendingProgress.get(doc.id)
+  const pending = getPendingProgress(doc.id)
   // A completed database write may contain an older position than the reader.
   const current = { ...doc, ...(open ? { page: open.page, pageCount: open.pageCount, progress: open.progress, lastOpenedAt: Math.max(open.lastOpenedAt, doc.lastOpenedAt) } : {}), ...pending }
   const index = documents.value.findIndex(item => item.id === doc.id)
@@ -628,51 +626,13 @@ async function addDocuments(load: () => Promise<Doc[]>) {
 }
 function importDocuments() { return addDocuments(() => library.importDocuments()) }
 function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; return addDocuments(() => importDroppedDocuments(files)) }
-// Markdown 回到上次读到的地方：库里只存了比例，比例要按当时阅读区的高度折算——关掉时下面多一条「已框选…」、窗口高矮不同，
-// 再开就差出几十像素。所以另记下标记线那一行的第一个字（和书签、再开一份一样按字落位），和比例一起存；再开时比例对得上就按字落位。
-const MD_ANCHOR_KEY = 'markdown.anchor.v1'
-let markdownAnchors: Record<string, MarkdownAnchor> = {}
-const markdownAnchorsReady = library.getSetting(MD_ANCHOR_KEY).then(value => {
-  try { const parsed = JSON.parse(value || '{}'); if (parsed && typeof parsed === 'object') markdownAnchors = parsed } catch { /* 没有记录 */ }
-}).catch(() => {})
-/** 记下这一份 Markdown 现在读到的那个字（阅读器还在时；查看源码时量不出来就忘掉，回到按比例）。返回记录有没有变。 */
-function keepMarkdownAnchor(id: string, progress: number | undefined) {
-  const instance = readerInstances.get(id)
-  if (!instance?.getViewState || progress === undefined || documents.value.find(doc => doc.id === id)?.kind !== 'markdown') return false
-  const view = instance.getViewState() as MdView | undefined
-  if (view?.line && view.offset !== undefined) markdownAnchors[id] = { line: view.line, part: view.part, offset: view.offset, dy: view.dy, progress }
-  else if (markdownAnchors[id]) delete markdownAnchors[id]
-  else return false
-  return true
-}
-/** 打开时用的起点：比例和记下这个字时一样（期间没在别处改过位置），就带上这个字。 */
-function markdownStart(doc: Doc) {
-  const anchor = doc.kind === 'markdown' ? markdownAnchors[doc.id] : undefined
-  return anchor && Math.abs(anchor.progress - (doc.progress || 0)) < 1e-6 ? { line: anchor.line, part: anchor.part, offset: anchor.offset, dy: anchor.dy, progress: anchor.progress } : undefined
-}
-async function flushProgress() {
-  clearTimeout(progressTimer)
-  const pending = [...pendingProgress]; pendingProgress.clear()
-  // 趁阅读器还在（关标签时随后就拆掉）先记下读到的那个字。
-  let anchored = false
-  for (const [id, patch] of pending) if (keepMarkdownAnchor(id, patch.progress)) anchored = true
-  if (anchored) {
-    const known = new Set(documents.value.map(doc => doc.id))
-    for (const id of Object.keys(markdownAnchors)) if (!known.has(id)) delete markdownAnchors[id]
-    void library.setSetting(MD_ANCHOR_KEY, JSON.stringify(markdownAnchors)).catch(() => {})
-  }
-  await Promise.all(pending.map(([id, patch]) => writeReadingUpdate(id, patch, '阅读位置保存失败')))
-}
-function writeReadingUpdate(id: string, patch: Partial<Doc>, message: string) {
-  if (isCopy(id)) return Promise.resolve()
-  const write = (progressWrites.get(id) || Promise.resolve()).then(async () => {
-    try { updateLocal(await library.update(id, patch)) }
-    catch (error) { notify(`${message}：${reason(error)}`) }
-  })
-  progressWrites.set(id, write)
-  void write.finally(() => { if (progressWrites.get(id) === write) progressWrites.delete(id) })
-  return write
-}
+const {
+  markdownAnchorsReady, markdownStart, flushProgress, writeReadingUpdate,
+  queueProgress, onWidthDrag, getPendingProgress, getProgressWrite,
+} = createReaderProgress({
+  library, getDocuments: () => documents.value, getReader: readerInstances.get, updateLocal,
+  reportError: (message, error) => notify(`${message}：${reason(error)}`),
+})
 function rememberReader() {
   const tab = currentTab.value
   if (tab) { tab.view = reader.value?.getViewState?.() || tab.view; tab.selection = selection.value }
@@ -1402,9 +1362,7 @@ function assistantFor(element: EventTarget | null) {
 const { aiWidth, startWidthDrag, moveWidthDrag, endWidthDrag, resetPanelWidth } = useAssistantWidth(aiPanels, {
   onDragChange(dragging) {
     for (const instance of visibleReaders()) instance.dragWidth?.(dragging)
-    // 上一次滚动的存盘回调会刷新整个标签页，留到松手再写。
-    if (dragging) clearTimeout(progressTimer)
-    else if (pendingProgress.size) { clearTimeout(progressTimer); progressTimer = setTimeout(flushProgress, 800) }
+    onWidthDrag(dragging)
   },
   holdResize() {
     if (pdfOnScreen()) for (const instance of visibleReaders()) instance.holdPanelResize?.(true)
@@ -1899,9 +1857,7 @@ function readingProgress(id: string, value: { page: number; pageCount: number; p
   if (active.value?.id === id) active.value = tab.doc
   const local = documents.value.find(doc => doc.id === id)
   if (local) Object.assign(local, patch)
-  if (isCopy(id)) return
-  pendingProgress.set(id, patch)
-  clearTimeout(progressTimer); progressTimer = setTimeout(flushProgress, 800)
+  queueProgress(id, patch)
 }
 function indexText(id: string, text: string) {
   if (isCopy(id)) return
@@ -1964,7 +1920,7 @@ async function bringBack(ids: string[]) {
 }
 async function removeDocument(quiet = false, target = removeTarget.value) {
   if (!target) return
-  try { if (active.value?.id === target.id) rememberReader(); await flushProgress(); await progressWrites.get(target.id); clearTimeout(indexTimers.get(target.id)); indexTimers.delete(target.id); for (const tab of [...tabs.value]) if (sourceId(tab.doc.id) === target.id) closeTab(tab.doc.id); removeTarget.value = null; const id = target.id; leaving.set(id, { kind: target.kind, timer: window.setTimeout(() => reallyRemove(id), REMOVE_AFTER) }); documents.value = documents.value.filter(doc => doc.id !== id); if (!quiet) undoable('已移出文档库，原文件还在', () => bringBack([id])) }
+  try { if (active.value?.id === target.id) rememberReader(); await flushProgress(); await getProgressWrite(target.id); clearTimeout(indexTimers.get(target.id)); indexTimers.delete(target.id); for (const tab of [...tabs.value]) if (sourceId(tab.doc.id) === target.id) closeTab(tab.doc.id); removeTarget.value = null; const id = target.id; leaving.set(id, { kind: target.kind, timer: window.setTimeout(() => reallyRemove(id), REMOVE_AFTER) }); documents.value = documents.value.filter(doc => doc.id !== id); if (!quiet) undoable('已移出文档库，原文件还在', () => bringBack([id])) }
   catch (error) { notify(reason(error)) }
 }
 let appliedBackground: string | undefined
