@@ -1,18 +1,18 @@
-// 主人定下来的那几条小改动的检查（改前改后各跑一遍、对着看）。浏览器预览 + 本机假模型，页面只放行本机请求。
-//   node scripts/ui-176/fixes.mjs <outDir> <section…> [port=1657 model=1658 combos=constructivist:light:2576x1378,…]
-//   section：grid（卡片视图分组卡片对齐）narrow（助手栏很窄）width（助手栏宽度记住）learn（学习设置勾上那行粗体）
+// 文档库、助手和阅读区的布局回归检查。浏览器预览 + 本机假模型，页面只放行本机请求。
+//   node scripts/visual-audit/layout-check.mjs <outDir> <section…> [port=1657 model=1658 combos=constructivist:light:2576x1378,…]
+//   ui-check 的 ui-176-fixes 跑这八项：grid（卡片视图分组卡片对齐）narrow（助手栏很窄）width（助手栏宽度记住）learn（学习设置勾上那行粗体）
 //            sec（构成主义 Markdown 页边节号挨近）explain（快速解释卡片开目录栏后跟着书页）peek（预览小窗底边渐隐）chip（构成主义组名黑带让开星标）
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { STYLES, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output } from '../opt-174/lib.mjs'
+//   直接运行还可选 mdpos、hint、polish、cxai、barhint、switches、cxsecond、neterr、bmlabel、contrast、drag。
+import { join } from 'node:path'
+import { tone, startVite, startModel, configureAi, launch, GPU_ARGS, session, seed, setAppearance, toLibrary, openDoc, sleep, settled, output } from '../opt-174/lib.mjs'
 import { seedOwnerLibrary } from '../constructivist/owner-library.mjs'
 import { followPdf, FOLLOW_MD } from '../peek-follow/fixtures.mjs'
+import { parseCombos } from './combos.mjs'
 
 const args = process.argv.slice(2), named = Object.fromEntries(args.filter(a => a.includes('=')).map(a => a.split('=')))
 const [outArg, ...sections] = args.filter(a => !a.includes('='))
-const { out, check, note, save, failed } = output(outArg || 'artifacts/ui-176/fixes')
-const combos = (named.combos || 'constructivist:light:2576x1378').split(',').map(text => { const [style, theme, size] = text.split(':'); const [width, height] = size.split('x').map(Number); return { style, theme, width, height } })
-const tone = theme => theme === 'light' ? '浅色' : '深色'
+const { out, check, save, failed } = output(outArg || 'artifacts/ui-176/fixes')
+const combos = parseCombos(named.combos || 'constructivist:light:2576x1378')
 const { server, origin } = await startVite(Number(named.port || 1657))
 const model = await startModel(Number(named.model || 1658))
 const browser = await launch(GPU_ARGS)
