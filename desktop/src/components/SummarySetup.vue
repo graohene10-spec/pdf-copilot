@@ -8,10 +8,10 @@ import { offerSpaced } from '../ui/hints'
 import AppIcon from './AppIcon.vue'
 import { vLiquidSelection } from '../ui/liquid-selection'
 import { radioKeys } from '../ui/radio-keys'
-import { SUMMARY_FIELDS, UI_AMOUNTS, UI_LEANS, COMPLETE, summaryChapters, chapterGroups, chapterScope, chapterLabel, chosenFromScope, type Chapter, type SummaryOptions } from '../ai/summary'
+import { SUMMARY_FIELDS, UI_AMOUNTS, UI_LEANS, COMPLETE, chapterLabel, chosenFromScope, type Chapter, type SummaryOptions } from '../ai/summary'
+import { pagesOf, useChapterSelection } from '../ai/chapter-selection'
 
 type Field = typeof SUMMARY_FIELDS[number]
-type Group = { at: number; parts: number[] }
 const props = defineProps<{ title: string; options: SummaryOptions; hasSelection?: boolean; /** 这份文档的目录：范围那一行里列出来让读者勾。没有目录就是空的。 */ outline?: Chapter[]
   /** 在改已经发出去的那张表。 */ editing?: boolean; /** 改的时候：表格之外另写的要求。 */ extra?: string }>()
 const emit = defineEmits<{ start: []; cancel: []; 'update:extra': [value: string] }>()
@@ -35,29 +35,13 @@ const SLIDER = { selector: "[aria-checked='true']", radius: '8px' }
 const choices = (field: Field) => field.key === 'scope' && props.hasSelection ? [...field.options, '选中的内容'] : field.options
 const picked = (field: Field) => options[field.key] ? options[field.key].split('、').filter(Boolean) : []
 // 范围：把文档的目录列成「章 → 节」。勾一章＝整章（它的节跟着全勾上）；展开后可以只勾几节，这时章的方框是一道横杠。
-const chapters = computed(() => summaryChapters(props.outline))
-const groups = computed(() => chapterGroups(chapters.value))
-const chosen = reactive(new Set<number>())
-const unfolded = reactive(new Set<number>())
+const { chapters, groups, chosen, unfolded, stateOf, toggleGroup, togglePart, toggleFold } = useChapterSelection(() => props.outline, options)
 // 改表时：把那句范围读回成勾选；只勾了几节的章先展开着。
 watch(chapters, list => {
   if (chosen.size || !list.length) return
   for (const index of chosenFromScope(list, options.scope) || []) chosen.add(index)
   for (const group of groups.value) if (!chosen.has(group.at) && group.parts.some(index => chosen.has(index))) unfolded.add(group.at)
 }, { immediate: true })
-const stateOf = (group: Group) => chosen.has(group.at) ? 'true' : group.parts.some(index => chosen.has(index)) ? 'mixed' : 'false'
-const commit = () => { options.scope = chapterScope(chapters.value, chosen) }
-function toggleGroup(group: Group) {
-  const whole = chosen.has(group.at)
-  for (const index of [group.at, ...group.parts]) if (whole) chosen.delete(index); else chosen.add(index)
-  commit()
-}
-function togglePart(group: Group, index: number) {
-  if (chosen.has(index)) chosen.delete(index); else chosen.add(index)
-  if (group.parts.every(part => chosen.has(part))) chosen.add(group.at); else chosen.delete(group.at)
-  commit()
-}
-function toggleFold(at: number) { if (unfolded.has(at)) unfolded.delete(at); else unfolded.add(at) }
 // 键盘：整棵目录只占一个 Tab 位；↑↓ 换一行，→ 展开（再按进到第一节），← 收起（在节上是回到它的章），空格勾选。
 const cursor = ref(-1)
 const shownRow = (index: number) => groups.value.some(group => group.at === index || unfolded.has(group.at) && group.parts.includes(index))
@@ -81,7 +65,6 @@ function treeKey(event: KeyboardEvent) {
   event.preventDefault()
   next?.focus()
 }
-const pagesOf = (chapter: Chapter) => chapter.page ? chapter.end && chapter.end > chapter.page ? `${chapter.page}–${chapter.end}` : String(chapter.page) : ''
 /** 这一项的值是读者自己写的（不在现成的选项里，也不是勾出来的章节）。 */
 const own = (field: Field) => !(field.key === 'scope' && chosen.size) && picked(field).some(item => !choices(field).includes(item))
 /** 行尾显示的值：勾了章节就说勾了什么，不把一长串章名挤在一行里。 */

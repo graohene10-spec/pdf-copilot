@@ -81,9 +81,10 @@ export function summaryChapters(outline: Chapter[] = []): Chapter[] {
     return item.page && next?.page ? { ...item, end: Math.max(item.page, item.level ? next.page : next.page - 1) } : item
   })
 }
+export type ChapterGroup = { at: number; parts: number[] }
 /** 目录排成「章 → 它下面的节」：at 是章在列表里的位置，parts 是它的节。前面没有章的节自己算一组。 */
-export function chapterGroups(chapters: Chapter[]): { at: number; parts: number[] }[] {
-  const groups: { at: number; parts: number[] }[] = []
+export function chapterGroups(chapters: Chapter[]): ChapterGroup[] {
+  const groups: ChapterGroup[] = []
   chapters.forEach((item, index) => { if (item.level && groups.length && chapters[groups.at(-1)!.at]!.level === 0) groups.at(-1)!.parts.push(index); else groups.push({ at: index, parts: [] }) })
   return groups
 }

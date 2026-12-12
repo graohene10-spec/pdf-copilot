@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 学习开始前的设定表。目标也可以直接写在输入框里。
-import { computed, reactive, ref, watchEffect } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import { LEARNING_GOALS } from '../ai/learning-prompts'
-import { summaryChapters, chapterGroups, chapterScope, type Chapter } from '../ai/summary'
+import type { Chapter } from '../ai/summary'
+import { pagesOf, useChapterSelection } from '../ai/chapter-selection'
 import type { LearningOptions } from '../ai/learning'
 import AppIcon from './AppIcon.vue'
 
@@ -10,27 +11,9 @@ const props = defineProps<{ title: string; options: LearningOptions; hasSelectio
 const emit = defineEmits<{ start: []; cancel: [] }>()
 const options = props.options
 const SELECTION = '选中的内容'
-const chapters = computed(() => summaryChapters(props.outline))
-const groups = computed(() => chapterGroups(chapters.value))
-const chosen = reactive(new Set<number>())
-const unfolded = reactive(new Set<number>())
-type Group = { at: number; parts: number[] }
-const stateOf = (group: Group) => chosen.has(group.at) ? 'true' : group.parts.some(index => chosen.has(index)) ? 'mixed' : 'false'
-const commit = () => { options.scope = chapterScope(chapters.value, chosen) }
-function toggleGroup(group: Group) {
-  const whole = chosen.has(group.at)
-  for (const index of [group.at, ...group.parts]) if (whole) chosen.delete(index); else chosen.add(index)
-  commit()
-}
-function togglePart(group: Group, index: number) {
-  if (chosen.has(index)) chosen.delete(index); else chosen.add(index)
-  if (group.parts.every(part => chosen.has(part))) chosen.add(group.at); else chosen.delete(group.at)
-  commit()
-}
-function toggleFold(at: number) { if (unfolded.has(at)) unfolded.delete(at); else unfolded.add(at) }
+const { chapters, groups, chosen, unfolded, stateOf, toggleGroup, togglePart, toggleFold } = useChapterSelection(() => props.outline, options)
 function write(value: string) { chosen.clear(); options.scope = value }
 const typed = computed(() => !chosen.size && options.scope !== SELECTION ? options.scope : '')
-const pagesOf = (chapter: Chapter) => chapter.page ? chapter.end && chapter.end > chapter.page ? `${chapter.page}–${chapter.end}` : String(chapter.page) : ''
 // 目标：三种现成的学法里选一种，后面可以再补一句自己的要求。两样合成一句交给助手。
 const preset = ref<string>(LEARNING_GOALS.find(item => options.goal.startsWith(item.name))?.name || '深度理解')
 const more = ref(options.goal.replace(new RegExp(`^(${LEARNING_GOALS.map(item => item.name).join('|')})：?`), ''))
