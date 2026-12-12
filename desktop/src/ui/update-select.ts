@@ -4,10 +4,10 @@
  * performs the same selection natively (src-tauri/src/updater.rs).
  */
 export const RELEASES_API = 'https://api.github.com/repos/graohene10-spec/pdf-copilot/releases?per_page=30'
-export const REPO_PAGE = 'https://github.com/graohene10-spec/pdf-copilot'
-export const RELEASES_PAGE = `${REPO_PAGE}/releases`
-export const DESKTOP_TAG_PREFIX = 'desktop-v'
-export const SETUP_SUFFIX = '_x64-setup.exe'
+const REPO_PAGE = 'https://github.com/graohene10-spec/pdf-copilot'
+const RELEASES_PAGE = `${REPO_PAGE}/releases`
+const DESKTOP_TAG_PREFIX = 'desktop-v'
+const SETUP_SUFFIX = '_x64-setup.exe'
 export const MAX_NOTES_CHARS = 20_000
 
 /** `setup` for installed copies, `portable` (ZIP unpacked over the program folder) for the portable copy. */
@@ -24,7 +24,7 @@ export type UpdateInfo = {
   installer: UpdateInstaller | null
 }
 export type UpdateStatus = { current: string; installed: boolean; /** 上一次更新重启后版本没变。 */ failed?: { target: string; detail: string } | null }
-export type GithubAsset = { name: string; size?: number; browser_download_url: string }
+type GithubAsset = { name: string; size?: number; browser_download_url: string }
 export type GithubRelease = {
   tag_name: string
   name?: string | null
@@ -36,7 +36,7 @@ export type GithubRelease = {
   assets?: GithubAsset[]
 }
 
-export type Version = { major: number; minor: number; patch: number; pre: (string | number)[] }
+type Version = { major: number; minor: number; patch: number; pre: (string | number)[] }
 
 const NUMERIC = /^(0|[1-9]\d*)$/
 const IDENTIFIER = /^[0-9A-Za-z-]+$/
@@ -63,7 +63,7 @@ export function formatVersion(version: Version): string {
 }
 
 /** Negative when a < b, positive when a > b, 0 when equal (semver precedence). */
-export function compareVersions(a: Version, b: Version): number {
+function compareVersions(a: Version, b: Version): number {
   for (const key of ['major', 'minor', 'patch'] as const) if (a[key] !== b[key]) return a[key] - b[key]
   if (!a.pre.length || !b.pre.length) return (a.pre.length ? -1 : 0) - (b.pre.length ? -1 : 0)
   for (let index = 0; index < Math.max(a.pre.length, b.pre.length); index++) {
@@ -85,7 +85,7 @@ export function compareVersionText(a: string, b: string): number {
   return compareVersions(left, right)
 }
 
-export function releaseVersion(tag: string): Version | null {
+function releaseVersion(tag: string): Version | null {
   return tag.startsWith(DESKTOP_TAG_PREFIX) ? parseVersion(tag.slice(DESKTOP_TAG_PREFIX.length)) : null
 }
 

@@ -3,7 +3,7 @@
 
 import type { Vec } from './manifolds.ts'
 
-export type NetworkId = 'transformer' | 'cnn' | 'mlp' | 'lstm' | 'autoencoder' | 'resnet' | 'unet' | 'gan' | 'gnn'
+type NetworkId = 'transformer' | 'cnn' | 'mlp' | 'lstm' | 'autoencoder' | 'resnet' | 'unet' | 'gan' | 'gnn'
 /** 神经元、连线（起点、终点、所在的传播阶段）、可选的弯曲连线（注意力），以及帮助看清结构的框。 */
 export type Graph = {
   nodes: Float32Array
@@ -15,7 +15,7 @@ export type Graph = {
   attention?: { rows: number; tokens: number } // Transformer：注意力权重随训练变化的那几层
   kernel?: { input: number[]; size: number; side: number; outputs: number[][] } // CNN：滑动的卷积核
 }
-export type Network = { id: NetworkId; name: string; facts: string[]; build: () => Graph }
+type Network = { id: NetworkId; name: string; facts: string[]; build: () => Graph }
 
 type Builder = { nodes: number[]; edges: number[]; stage: number[]; bend: number[]; frames: Vec[][] }
 const builder = (): Builder => ({ nodes: [], edges: [], stage: [], bend: [], frames: [] })

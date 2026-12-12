@@ -15,7 +15,7 @@ import { normalizeLearning } from './learning-normalize'
 import { addToMap, forgetSession, noteSession } from './learning-map'
 import { MEMORY_VERSION, memory, defaultMemoryMode, forgetConversation, memorize, memoryInstructions, memoryMode, memoryReady, rememberMemoryMode, retagMemory, type MemoryMode } from './memory'
 
-export type Usage = { input?: number; output?: number; reasoning?: number; estimated: boolean }
+type Usage = { input?: number; output?: number; reasoning?: number; estimated: boolean }
 export type Message = {
   id: string; role: 'user' | 'assistant'; content: string; reasoning?: string; sources: any[]; images?: string[]; failed?: boolean
   /** 和 images 一一对应：每张图是哪来的。重新回答时照样说明，不按位置猜。 */
@@ -38,10 +38,10 @@ export type Message = {
   excerpts?: Excerpt[]
 }
 /** framed 读者在文档里框选的截图（留住的也算）；own 读者自己粘贴或添加的图片；page 助手替读者带上的当前页。 */
-export type ImageFrom = 'framed' | 'own' | 'page'
+type ImageFrom = 'framed' | 'own' | 'page'
 /** 读者用 Ctrl+↓ / → / ← 从回答里摘出的一段文字，先放进输入框，随下一个问题发出。 */
-export type LearnAnswer = QuizAnswer & { quizOf: string; index: number; correct?: boolean }
-export type Excerpt = { id: string; text: string; from: 'self' | 'main' | 'side' }
+type LearnAnswer = QuizAnswer & { quizOf: string; index: number; correct?: boolean }
+type Excerpt = { id: string; text: string; from: 'self' | 'main' | 'side' }
 type Request = { controller: AbortController; phase: string }
 export type ChatState = {
   id: string; documentId: string; title: string; createdAt: number; updatedAt: number
@@ -301,7 +301,7 @@ export async function moveConversation(fromId: string, conversationId: string, t
 
 // ---- 有对话的书：书从文档库移除以后，对话和记忆还在，靠这份名单认得它们原来属于哪本书 ----
 const BOOKS_KEY = 'ai.conversations.books.v1'
-export type BookRecord = { title: string; kind: string; at: number }
+type BookRecord = { title: string; kind: string; at: number }
 export const conversationBooks = reactive<Record<string, BookRecord>>({})
 export const booksReady: Promise<void> = (async () => {
   try {
@@ -396,7 +396,7 @@ export function branchConversation(documentId: string, conversationId: string, u
 }
 
 /** /btw 的一问一答。 */
-export type AsideTurn = { question: string; answer: string; startedAt: number; finishedAt?: number }
+type AsideTurn = { question: string; answer: string; startedAt: number; finishedAt?: number }
 /** 把 /btw 里聊的搬进正式对话：另起一段主对话（new）、接在这段对话后面（append），或放进它的附属对话（side）。 */
 export function adoptTurns(documentId: string, conversationId: string, target: 'new' | 'append' | 'side', turns: AsideTurn[]): ChatState {
   const state = target === 'new' ? newConversation(documentId) : target === 'side' ? sideConversation(documentId, conversationId, true)! : chatState(documentId, conversationId)

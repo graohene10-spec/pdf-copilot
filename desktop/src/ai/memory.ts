@@ -71,7 +71,7 @@ export function replaceMemory(entries: Record<string, MemoryEntry>) {
   persist()
 }
 /** 读者用一句话让助手改记忆（合并、改掌握情况、删掉某一类、调顺序）。只改给它看的这些条目，不新增内容。 */
-export function revisePrompt(instruction: string, rows: { n: number; book: string; text: string }[]) {
+function revisePrompt(instruction: string, rows: { n: number; book: string; text: string }[]) {
   return [
     '下面是阅读助手记下的读者学习记录，每条前面是编号，括号里是哪本书。',
     `读者的要求：${instruction}`,
@@ -85,7 +85,7 @@ export function revisePrompt(instruction: string, rows: { n: number; book: strin
     ...rows.map(row => `${row.n}（《${row.book}》）${row.text}`),
   ].join('\n')
 }
-export function parseRevision(text: string, count: number): { id: number; text: string }[] | null {
+function parseRevision(text: string, count: number): { id: number; text: string }[] | null {
   const start = text.indexOf('['), end = text.lastIndexOf(']')
   if (start < 0 || end <= start) return null
   try {
@@ -132,7 +132,7 @@ export const MEMORY_VERSION = 2
  * 整理用的提示词。做法参照 mem0 的事实提取：只从读者自己说的话里提取以后还用得上的事实，
  * 和已有的记忆对照后决定新增、改写还是不动；问过一次不等于不会。
  */
-export function memoryPrompt(documentTitle: string, transcript: string, previous: string[], elsewhere: string[] = []) {
+function memoryPrompt(documentTitle: string, transcript: string, previous: string[], elsewhere: string[] = []) {
   return [
     `你在替一位阅读助手维护它对读者的长期记忆。下面是读者和助手围绕《${documentTitle}》的一段对话。从中提取以后陪这位读者读书时还用得上的事实。`,
     '值得记的只有这几类，每条前面用方括号标出类别：',
@@ -153,13 +153,13 @@ export function memoryPrompt(documentTitle: string, transcript: string, previous
     `\n对话：\n"""\n${transcript}\n"""`,
   ].filter(Boolean).join('\n')
 }
-export function parseMemory(text: string): string[] {
+function parseMemory(text: string): string[] {
   return text.split('\n').map(line => line.trim()).filter(line => /^[-·•*]\s*\S/.test(line)).map(line => line.replace(/^[-·•*]\s*/, '').slice(0, 80)).filter(line => line !== '无').slice(0, MAX_ITEMS)
 }
 
 type Turn = { role: 'user' | 'assistant'; content: string }
 /** 一条记录说的是哪件事：去掉末尾的掌握情况和标点空白，用来认出「同一件事记了两遍」。 */
-export const topicOf = (item: string) => item.replace(/^\[[^\]]{1,4}\]\s*/, '').replace(/[，,。；;：:、\s]*(已弄懂|问过还不熟|反复卡住)[。.\s]*$/, '').replace(/[\s，,。；;：:、「」《》()（）]/g, '').toLowerCase()
+const topicOf = (item: string) => item.replace(/^\[[^\]]{1,4}\]\s*/, '').replace(/[，,。；;：:、\s]*(已弄懂|问过还不熟|反复卡住)[。.\s]*$/, '').replace(/[\s，,。；;：:、「」《》()（）]/g, '').toLowerCase()
 /**
  * 一本书里说同一件事的记录只留一条：留最新整理的那段对话里的（keep 给了就以它为准）。
  * 不问模型，只认「去掉掌握情况后一字不差」或者一条完全包含另一条。返回删了几条。
@@ -183,7 +183,7 @@ export function tidy(documentId: string, keep?: string): number {
 // 条目多了以后自动合并：每本书一天最多一次，在后台做，失败了就算了。
 const MERGE_KEY = 'ai.memory.merged', MERGE_OVER = 12, DAY = 86400000
 const merging = new Set<string>()
-export async function consolidate(documentId: string, force = false) {
+async function consolidate(documentId: string, force = false) {
   const count = Object.values(memory.entries).filter(entry => entry.documentId === documentId).reduce((sum, entry) => sum + entry.items.length, 0)
   if (merging.has(documentId) || count < (force ? 4 : MERGE_OVER)) return
   let stamps: Record<string, number> = {}

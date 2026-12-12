@@ -15,7 +15,7 @@ import ExplainNote from '../components/ExplainNote.vue'
 
 export type ExplainMode = 'plain' | 'deeper' | 'example' | 'simpler' | 'visual' | 'ask'
 export type Explain = { id: string; term: string; context: string; mode: ExplainMode; text: string; reasoning: string; status: 'running' | 'done' | 'error'; error: string; startedAt: number; firstTokenAt?: number; ms: number; /** 写完后点开了思维链。 */ chainOpen?: boolean; /** 选区的截图（PDF 里的公式以图为准）。 */ image?: string; /** 自由提问（双击标题）问的那句话；卡片上现在是它的回答。 */ question?: string }
-export type ExplainTarget = { term: string; context: string; block?: HTMLElement; image?: string; doc?: string; page?: number; /** PDF：选区所在的那一页，图钉钉住后卡片跟着它走。 */ anchor?: HTMLElement }
+type ExplainTarget = { term: string; context: string; block?: HTMLElement; image?: string; doc?: string; page?: number; /** PDF：选区所在的那一页，图钉钉住后卡片跟着它走。 */ anchor?: HTMLElement }
 
 const MODES: Record<Exclude<ExplainMode, 'ask'>, string> = {
   plain: '先用一句话说清它是什么，再用两三句讲它在这段上下文里的意思和作用。不超过 150 字。',
@@ -26,12 +26,12 @@ const MODES: Record<Exclude<ExplainMode, 'ask'>, string> = {
   visual: '用一张图把它讲明白：先用一两句话点题，再给出一个 ui 代码块，选最能体现它结构的那一种。图里是示意的就注明「示例」。图外的文字不超过 80 字。只有它确实没有可画的结构（单纯的术语、定义、事实）时才不画，改用不超过 150 字的文字讲清，开头一句说明为什么不画。',
 }
 /** 自由提问：读者就选中的内容自己问一句。 */
-export function askPrompt(term: string, context: string, question: string, previous = '') {
+function askPrompt(term: string, context: string, question: string, previous = '') {
   return `读者在读下面这段文字，选中了「${term}」，就它提了一个问题。直接回答这个问题：先给结论，再讲必要的理由，能短则短，一般不超过 300 字。\n用简体中文，不要寒暄、不要复述原文和问题；公式写成 $...$。\n\n问题：${question}`
     + (previous ? `\n\n卡片上刚才的内容（读者已经看过，可以承接）：\n${previous.slice(0, 800)}` : '')
     + (context ? `\n\n上下文：\n"""\n${context}\n"""` : '')
 }
-export function explainPrompt(term: string, context: string, mode: Exclude<ExplainMode, 'ask'>, previous = '') {
+function explainPrompt(term: string, context: string, mode: Exclude<ExplainMode, 'ask'>, previous = '') {
   return `解释下面这段文字里「${term}」的意思。${MODES[mode]}\n用简体中文，直接开始解释，不要寒暄、不要复述原文；公式写成 $...$。`
     + (previous && mode !== 'plain' ? `\n\n刚才的解释（不要重复它）：\n${previous.slice(0, 600)}` : '')
     + `\n\n上下文：\n"""\n${context}\n"""`
@@ -55,7 +55,7 @@ function run(item: Explain, previous = '') {
     .catch(cause => { if (controllers.get(item.id) !== controller || controller.signal.aborted) return; item.status = 'error'; item.error = aiErrorText(cause) })
     .finally(() => { if (controllers.get(item.id) === controller) { controllers.delete(item.id); item.ms = Date.now() - item.startedAt } })
 }
-export function startExplain(term: string, context: string, mode: ExplainMode = 'plain', image?: string): Explain {
+function startExplain(term: string, context: string, mode: ExplainMode = 'plain', image?: string): Explain {
   const item = reactive<Explain>({ id: crypto.randomUUID(), term, context, mode, image, text: '', reasoning: '', status: 'running', error: '', startedAt: Date.now(), ms: 0 })
   run(item)
   return item
@@ -71,7 +71,7 @@ function withConsent(mode: ExplainMode, go: () => void) {
 export function rerunExplain(item: Explain, mode: Exclude<ExplainMode, 'ask'>) { withConsent(mode, () => { const previous = item.text; item.mode = mode; item.question = undefined; run(item, previous) }) }
 /** 双击卡片标题问的一句话：回答写在同一张卡片上。 */
 export function askExplain(item: Explain, question: string) { withConsent('ask', () => { const previous = item.text; item.mode = 'ask'; item.question = question.trim().slice(0, 400); run(item, previous) }) }
-export function stopExplain(item: Explain) { controllers.get(item.id)?.abort(); controllers.delete(item.id); if (item.status === 'running') { item.status = 'error'; item.error = '已停止' } }
+function stopExplain(item: Explain) { controllers.get(item.id)?.abort(); controllers.delete(item.id); if (item.status === 'running') { item.status = 'error'; item.error = '已停止' } }
 
 const squeeze = (text: string) => text.replace(/\s+/g, ' ').trim()
 /** 选中文字前后各取一段（共约 1300 字以内）。 */

@@ -16,7 +16,7 @@ const FUNCTIONS: Record<string, (...args: number[]) => number> = {
 }
 const CONSTANTS: Scope = { pi: Math.PI, PI: Math.PI, e: Math.E, tau: Math.PI * 2 }
 
-export function compileExpression(source: string): Compiled {
+function compileExpression(source: string): Compiled {
   const tokens = String(source).match(/\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+|[A-Za-z_][A-Za-z0-9_]*|<=|>=|==|!=|&&|\|\||[-+*/^(),<>?:!]/g) || []
   if (tokens.join('').length !== String(source).replace(/\s+/g, '').length || tokens.length > 400) throw new Error('表达式里有不认识的符号')
   let at = 0

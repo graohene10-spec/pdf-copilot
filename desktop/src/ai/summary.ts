@@ -6,8 +6,8 @@
  * 改已有的草稿用 <summary-edit><old>原文</old><new>新内容</new></summary-edit>，只发改动的那几处。
  * 对话栏里只显示标签外面的话，正文显示在草稿面板里；读者满意后存成 Markdown 放进文档库。
  */
-export type UiAmount = 'less' | 'normal' | 'more'
-export type UiLean = 'diagram' | 'balanced' | 'interactive'
+type UiAmount = 'less' | 'normal' | 'more'
+type UiLean = 'diagram' | 'balanced' | 'interactive'
 export type SummaryOptions = { scope: string; length: string; structure: string; tone: string; language: string; focus: string; ui: boolean; /** 图解和可交互界面放多少。 */ uiAmount: UiAmount; /** 偏向哪一类。 */ uiLean: UiLean; multi: boolean; /** 不遗漏知识点：逐节把每一条都写到，篇幅跟着内容走。 */ complete: boolean }
 export const UI_AMOUNTS: { id: UiAmount; label: string }[] = [{ id: 'less', label: '少' }, { id: 'normal', label: '正常' }, { id: 'more', label: '多' }]
 export const UI_LEANS: { id: UiLean; label: string }[] = [{ id: 'diagram', label: '偏图解' }, { id: 'balanced', label: '平衡' }, { id: 'interactive', label: '偏交互' }]
@@ -244,7 +244,7 @@ function locate(text: string, old: string): { from: number; to: number } | null 
   return match ? { from: match.index, to: match.index + match[0].length } : null
 }
 type Turn = { role: string; content: string; failed?: boolean; finishedAt?: number }
-export type Draft = { text: string; writing: boolean; versions: number; /** 最近一次改动是哪一种：整篇、续写，还是局部修改。 */ last: '' | Block['kind']; /** 最近一条回答里有几处修改没对上原文、没改成。 */ missed: number }
+type Draft = { text: string; writing: boolean; versions: number; /** 最近一次改动是哪一种：整篇、续写，还是局部修改。 */ last: '' | Block['kind']; /** 最近一条回答里有几处修改没对上原文、没改成。 */ missed: number }
 /** 现在的草稿：按顺序把每条回答里的块放上去——整篇的换掉前面的，续写的接在后面，修改的只换它点名的那一段。 */
 export function summaryDraft(messages: Turn[]): Draft {
   let text = '', writing = false, versions = 0, last: Draft['last'] = '', missed = 0

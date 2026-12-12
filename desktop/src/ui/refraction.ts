@@ -29,8 +29,8 @@ const MAX_PIXELS = 140_000
 const DISPERSION_AREA = 70_000
 const SPARE_FILTERS = 12
 
-export type LensShape = { width: number; height: number; radius: number }
-export type LensMaterial = { blur: number; saturate: number }
+type LensShape = { width: number; height: number; radius: number }
+type LensMaterial = { blur: number; saturate: number }
 
 /** Bezel width for a glass of this size: thin on small controls, capped on panels. */
 export function bezelFor({ width, height }: LensShape): number {

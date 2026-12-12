@@ -62,7 +62,7 @@ let diagramSeed = 0
 // so re-rendering an answer (scrolling, theme, streaming) never races or flashes the source.
 const svgCache = new Map<string, string>()
 let renderQueue: Promise<void> = Promise.resolve()
-export type DiagramStyle = 'glass' | 'warm' | 'sketch' | 'constructivist'
+type DiagramStyle = 'glass' | 'warm' | 'sketch' | 'constructivist'
 // 图示跟着界面风格走：暖色用象牙白与陶土色，草稿用 Mermaid 的手绘线条，构成主义用墨黑与朱红、Bahnschrift；字和线条都保持足够的对比度。
 function mermaidConfig(dark: boolean, style: DiagramStyle) {
   const base = { startOnLoad: false, securityLevel: 'strict', fontFamily: 'inherit', flowchart: { htmlLabels: false }, suppressErrorRendering: true }

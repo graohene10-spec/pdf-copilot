@@ -12,7 +12,7 @@ const reducedQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-red
 export const reducedMotion = ref(Boolean(reducedQuery?.matches))
 reducedQuery?.addEventListener('change', event => { reducedMotion.value = event.matches })
 
-export type Detach = () => void
+type Detach = () => void
 
 /** M5：三段拼成的标签块（左边线、只横向伸缩的中段、斜切的右端），只用 transform 移动。 */
 export function attachTabSlider(strip: HTMLElement): Detach {

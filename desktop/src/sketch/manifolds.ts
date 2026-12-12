@@ -12,7 +12,7 @@ type Patch = { f: Param; u: [number, number]; v: [number, number]; nu: number; n
 type Curve = { f: (t: number) => Vec; n: number }
 type Shape = { patches?: Patch[]; curves?: Curve[] }
 
-export type ManifoldId = 'calabi' | 'hopf' | 'klein' | 'boy' | 'breather' | 'dini' | 'knot' | 'torus'
+type ManifoldId = 'calabi' | 'hopf' | 'klein' | 'boy' | 'breather' | 'dini' | 'knot' | 'torus'
 /** 画好的线框：点、折线（点的下标），以及把参数映到画布坐标系（已居中缩放）的函数，用来在流形上画切平面等。 */
 export type Mesh = {
   points: Float32Array
@@ -23,7 +23,7 @@ export type Mesh = {
   curves: ((t: number) => Vec)[] // 已归一化
 }
 /** tilt：观察的俯角（弧度），默认 0.42；扁平的形状从高一点看更清楚。 */
-export type Manifold = { id: ManifoldId; name: string; facts: string[]; shape: () => Shape; tilt?: number }
+type Manifold = { id: ManifoldId; name: string; facts: string[]; shape: () => Shape; tilt?: number }
 
 const TAU = Math.PI * 2
 

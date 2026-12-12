@@ -3,7 +3,7 @@ import { nextTick, ref } from 'vue'
 // iOS 主屏式的拖动排列：按住物件拖动时它浮起并跟随指针，经过其他物件时
 // 它们用弹簧动画让出位置；松手后物件弹回自己的新格子。
 // 物件需带 data-reorder-id，容器需为定位元素（offsetLeft/offsetTop 以它为准）。
-export type ReorderOptions = {
+type ReorderOptions = {
   container: () => HTMLElement | null | undefined
   ids: () => string[]
   apply: (ids: string[]) => void

@@ -13,7 +13,7 @@ export const maps = reactive<Record<string, BookMap>>({})
 export const mapTitles = reactive<Record<string, string>>({})
 const loading = new Map<string, Promise<BookMap>>()
 
-export function loadMap(documentId: string): Promise<BookMap> {
+function loadMap(documentId: string): Promise<BookMap> {
   let pending = loading.get(documentId)
   if (!pending) {
     pending = (async () => {

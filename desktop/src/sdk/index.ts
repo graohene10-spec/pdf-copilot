@@ -9,7 +9,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
   catch (error) { throw error instanceof Error ? error : new Error(String(error)); }
 }
 function bytes(value: ArrayBuffer | number[] | Uint8Array) { return value instanceof Uint8Array ? value : new Uint8Array(value); }
-export function assetMime(path: string): string {
+function assetMime(path: string): string {
   const ext = path.split('.').at(-1)?.toLowerCase();
   return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',avif:'image/avif',bmp:'image/bmp'} as Record<string,string>)[ext || ''] || 'application/octet-stream';
 }

@@ -21,10 +21,10 @@ export function parseHistory(raw: string | null | undefined, limit = HISTORY_LIM
 /** 正在翻：items 是开始翻那一刻的历史（翻的途中别处又发了问题，也不错位），at 是翻到第几条，draft 是开始翻之前输入框里的字。没在翻时是 null。 */
 export type Browse = { items: readonly string[]; at: number; draft: string } | null
 /** 按下 ↑ / ↓ 时光标在不在输入框的第一行、最后一行（按屏幕上折出来的行算；输入框空着时两样都算）。 */
-export type Caret = { first: boolean; last: boolean }
+type Caret = { first: boolean; last: boolean }
 /** 换上去的文字和之后的翻动状态；caret 是光标放哪：往前翻放在第一行（再按 ↑ 接着往前，不用先一行行爬上去），往后翻放在末尾（再按 ↓ 接着往后）。
  *  'start' 时整条只有一行的话，放在行尾也还在第一行：调用方可以放在行尾，方便接着改。 */
-export type Step = { text: string; browse: Browse; caret: 'start' | 'end' }
+type Step = { text: string; browse: Browse; caret: 'start' | 'end' }
 
 /**
  * 输入框里按了 ↑ 或 ↓：要换成哪一条。返回 null 时不拦这一下（光标照常上下移动）。
@@ -43,7 +43,7 @@ export function historyKey(key: 'up' | 'down', caret: Caret, list: readonly stri
   return { text: browse.items[browse.at + 1]!, browse: { ...browse, at: browse.at + 1 }, caret: 'end' }
 }
 
-export type HistoryStorage = { getSetting(key: string): Promise<string | null>; setSetting(key: string, value: string): Promise<void> }
+type HistoryStorage = { getSetting(key: string): Promise<string | null>; setSetting(key: string, value: string): Promise<void> }
 /** 一份记在本机设置里的历史。还没读出来时发的也记着，读出来以后接在后面；读完之后每记一条就存一次。 */
 export function createHistory(storage: HistoryStorage, key = HISTORY_KEY, limit = HISTORY_LIMIT) {
   let items: readonly string[] = [], early: string[] = [], loaded = false

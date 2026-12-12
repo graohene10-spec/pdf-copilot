@@ -4,7 +4,7 @@
 import { computed, ref } from 'vue'
 import { library } from '../sdk'
 
-export type Group = { id: string; name: string }
+type Group = { id: string; name: string }
 const KEY = 'library.groups.v1'
 export const groups = ref<Group[]>([])
 /** 文档编号 → 分组编号。 */
