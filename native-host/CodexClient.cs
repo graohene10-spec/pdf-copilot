@@ -74,7 +74,7 @@ namespace PdfCopilot {
                 return "codex-cli 0.159.2 (protocol fixture)";
             }
             if (String.IsNullOrEmpty(executable) || !Path.IsPathRooted(executable) || !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(executable))
-                throw new InvalidOperationException("The configured Codex executable was not found at " + (executable ?? "(no path configured)") + ". Reinstall the helper with -CodexPath pointing to codex.exe.");
+                throw new InvalidOperationException("The configured Codex executable was not found at " + (executable ?? "(no path configured)") + ". Set codexPath in host-config.json next to the helper to the full path of codex.exe.");
             var info = new ProcessStartInfo(executable, "--version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = workDir };
             using (var child = Process.Start(info)) {
                 if (!child.WaitForExit(5000)) { child.Kill(); throw new InvalidOperationException("Codex at " + executable + " did not answer its version check."); }
@@ -246,7 +246,7 @@ namespace PdfCopilot {
                 var call = new PendingDocumentCall { RpcId = rpcId, Token = Guid.NewGuid().ToString("N"), Tool = name };
                 chat.DocumentCalls.Add(call.Token, call);
                 frames.Write(Json.Obj("id", chat.Id, "event", "tool", "callId", call.Token, "tool", name, "arguments", args));
-                // Do not block the app-server stdout reader while awaiting browser data.
+                // Do not block the app-server stdout reader while awaiting client data.
                 ThreadPool.QueueUserWorkItem(delegate {
                     if (call.Ready.WaitOne(45000)) return;
                     lock (chat.Gate) {
@@ -290,8 +290,7 @@ namespace PdfCopilot {
         }
         internal object Status() {
             lock (startLock) {
-                var result = Json.Obj("version", null, "path", executable ?? "", "compatible", null, "requiredVersion", CodexVersion.Required,
-                    "loggedIn", null, "authType", null, "diagnostic", null);
+                var result = Json.Obj("version", null, "path", executable ?? "", "compatible", null, "loggedIn", null, "diagnostic", null);
                 try {
                     // Recheck an incompatible/missing executable after an in-place update.
                     // Once app-server runs, the recorded version describes that live process.
@@ -302,7 +301,7 @@ namespace PdfCopilot {
                     bool compatible = CodexVersion.IsCompatible(version); result["compatible"] = compatible;
                     if (!compatible) { result["diagnostic"] = CodexVersion.Error(version, executable); return result; }
                     EnsureStarted(); var account = Json.Map(Json.Get(Call("account/read", Json.Obj("refreshToken", false), 15000), "account"));
-                    result["loggedIn"] = account != null; result["authType"] = account == null ? null : Json.Text(account, "type");
+                    result["loggedIn"] = account != null;
                 } catch (Exception error) {
                     result["diagnostic"] = error is InvalidOperationException ? error.Message : "Could not connect to the configured Codex executable at " + executable + ". Check its installation and reconnect the helper. Login status could not be checked.";
                 }
@@ -500,7 +499,7 @@ namespace PdfCopilot {
             catch { }
         }
         public void Dispose() {
-            disposed = true; FailChat("The browser closed the conversation."); StopProcess();
+            disposed = true; FailChat("The client closed the conversation."); StopProcess();
             // This private directory contains no document/image data; do not recursively delete.
             try { Directory.Delete(workDir, false); } catch { }
         }

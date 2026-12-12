@@ -26,11 +26,7 @@ namespace PdfCopilot {
                     if (args.Length != 2) throw new InvalidDataException("Invalid protocol test arguments.");
                     testMode = args[1]; codexPath = Assembly.GetExecutingAssembly().Location;
                 } else {
-                    if (args.Length > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal)) {
-                        bool allowed = false;
-                        foreach (object origin in Json.Items(Json.Get(config, "allowedOrigins"))) if (Json.Str(origin) == args[0]) allowed = true;
-                        if (!allowed) throw new InvalidOperationException("This extension is not registered with PDF Copilot.");
-                    } else if (args.Length > 0 && !verifyIsolation) throw new InvalidDataException("Unsupported host arguments.");
+                    if (args.Length > 0 && !verifyIsolation) throw new InvalidDataException("Unsupported host arguments.");
                     codexPath = Json.Text(config, "codexPath");
                     if (codexPath == "") codexPath = DiscoverCodex();
                     // Keep the native connection available for useful status diagnostics even
@@ -98,7 +94,7 @@ namespace PdfCopilot {
                     }
                 }
             } catch (Exception e) {
-                // Before a browser connection is available, diagnostics are generic and contain no data.
+                // Before the client connection is available, diagnostics are generic and contain no data.
                 Console.Error.WriteLine("PDF Copilot: " + (e is FileNotFoundException || e is InvalidOperationException ? e.Message : "Could not initialize native helper."));
                 return 1;
             }

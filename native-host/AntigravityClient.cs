@@ -11,7 +11,7 @@ namespace PdfCopilot {
     internal sealed class AntigravityClient : IDisposable {
         private readonly NativeFrames frames;
         private readonly string configured;
-        // Test-only fake agy mode (see AgyFixture). Set from the command line, never from a browser message.
+        // Test-only fake agy mode (see AgyFixture). Set from the command line, never from a client message.
         private readonly string fixture;
         private readonly object setup = new object();
         private string work, activeId, version = "";
