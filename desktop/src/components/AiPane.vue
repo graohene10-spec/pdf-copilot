@@ -4,6 +4,7 @@ import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { activityNote, seconds, count } from '../ai/message-format'
 import { noteLabel, excerptLabel, plainText, type QuotePop, type Mark } from '../ai/message-preview'
 import { answerLabel, type Filled } from '../ai/quiz-answer'
+import { shotKey, imageFiles, type Shot, type Viewing } from '../ai/composer-images'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
@@ -951,8 +952,6 @@ watch(() => [Boolean(props.context?.selection?.image), Boolean(props.context?.se
 const freshShot = computed(() => { const image = (selected.value.image || (selected.value.imagePending ? heldShot.value : '')) as string; return image && !attachments.value.some(item => item.image === image) ? image : '' })
 // 显示次序就是发出去的次序：留住的、粘贴的在前，刚截的在最后。
 // 刚截的那张留住后沿用同一个 key（shotKey），缩略图原地变红框，不重新进场。
-type Shot = { key: string; image: string; kept: boolean; item?: PendingImage }
-const shotKey = (image: string) => `${image.length}:${image.slice(-40)}`
 const shots = computed<Shot[]>(() => [...attachments.value.map(item => ({ key: item.id, image: item.image, kept: true, item })), ...(freshShot.value ? [{ key: shotKey(freshShot.value), image: freshShot.value, kept: false }] : [])])
 function keepShot(image = freshShot.value) {
   if (!image) return
@@ -967,7 +966,6 @@ function tapShot(shot: Shot) { if (shot.kept) return; clearTimeout(keepTimer); k
 onBeforeUnmount(() => clearTimeout(keepTimer))
 function dropShot(shot: Shot) { if (shot.kept) attachments.value = attachments.value.filter(item => item.id !== shot.key); else emit('clearSelection') }
 // ---- 看大图：双击输入框里的缩略图或问题里的图片。输入框里还没发的可以标注，问题里已发出的只能看 ----
-type Viewing = { src: string; entry?: PendingImage; fresh?: boolean; origin: () => Element | null | undefined }
 const viewing = shallowRef<Viewing>()
 function viewShot(shot: Shot) {
   clearTimeout(keepTimer)
@@ -990,7 +988,6 @@ async function drawOn(strokes: Stroke[]) {
   if (entry.strokes === strokes) entry.image = image
 }
 const attachInput = ref<HTMLInputElement>()
-const imageFiles = (files?: FileList | null) => [...(files || [])].filter(file => file.type.startsWith('image/'))
 async function imageToDataUrl(file: Blob) {
   const bitmap = await createImageBitmap(file)
   const canvas = document.createElement('canvas')
