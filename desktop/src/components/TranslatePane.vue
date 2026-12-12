@@ -39,23 +39,29 @@ const LABEL: Record<string, string> = { zh: '中文', en: 'English', ja: '日本
 const ENGINE_LABEL: Record<string, string> = { google: '谷歌', 'google-api': '谷歌云', youdao: '有道', ai: 'AI' }
 const ENGINE_TIP: Record<string, string> = { google: '免密钥，最快，但常被限流', 'google-api': '需要 API 密钥，稳定，每月前 50 万字符免费', youdao: '需要应用 ID 和密钥，国内可直连', ai: '较慢，公式和术语更准确；服务商在 设置 → AI → 翻译用的 AI' }
 // AI 翻译自己的模型、思考强度与 Fast（服务商默认与阅读助手共用）。
-const aiSettings = ref<any>(translationSettings(loadAiSettings()))
+type TranslationChoice = { model: string; effort: string; fast: boolean }
+type PickerModel = InstanceType<typeof ModelPicker>['$props']['models'][number]
+const aiSettings = ref<TranslationChoice & { provider: string }>(translationSettings(loadAiSettings()))
 const aiPicker = ref(false)
 const EFFORT_NAME: Record<string, string> = { none: '不思考', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高', ultra: '极致' }
+function providerModels(): PickerModel[] {
+  const { provider } = aiSettings.value
+  return isNative(provider) ? inventoryOf(provider) : getProvider(provider)?.models || []
+}
 // 模型只列具体的模型，没有「自动」：用哪个、什么强度都写在标签上。
-const aiModels = computed<any[]>(() => {
-  const list: any[] = (isNative(aiSettings.value.provider) ? inventoryOf(aiSettings.value.provider) : getProvider(aiSettings.value.provider)?.models || []).filter((item: any) => item.id)
+const aiModels = computed<PickerModel[]>(() => {
+  const list = providerModels().filter(item => item.id)
   const current = aiSettings.value.model || ''
   return [...(current && !list.some(item => item.id === current) ? [{ id: current, name: current }] : []), ...list]
 })
-const listed = (id: string) => (isNative(aiSettings.value.provider) ? inventoryOf(aiSettings.value.provider) : getProvider(aiSettings.value.provider)?.models || []).some((item: any) => item.id === id)
+const listed = (id: string) => providerModels().some(item => item.id === id)
 // 没选过（或 Codex 的模型已不在本机列表里）：换成具体的默认模型与最低强度，并记下来。
 function settleChoice() {
   const choice = concreteChoice(aiModels.value.filter(item => item.id !== aiSettings.value.model || listed(item.id)), aiSettings.value.model || '', aiSettings.value.effort || '', getProvider(aiSettings.value.provider)?.defaultModel, !isNative(aiSettings.value.provider))
   if (choice.model && (choice.model !== aiSettings.value.model || choice.effort !== aiSettings.value.effort)) { saveTranslationChoice(choice); aiSettings.value = translationSettings(loadAiSettings()) }
 }
 async function loadCodexModels() {
-  if (!isNative(aiSettings.value.provider) || inventoryOf(aiSettings.value.provider).some((item: any) => item.id)) return
+  if (!isNative(aiSettings.value.provider) || inventoryOf(aiSettings.value.provider).some((item: PickerModel) => item.id)) return
   try { await loadInventory(aiSettings.value.provider) } catch { /* 读不到就等用户在设置里检查登录 */ }
 }
 watch(() => translator.engine, async engine => {
@@ -81,7 +87,7 @@ const codexHint = computed(() => translator.engine === 'ai' && aiSettings.value.
 function dismissHint() { hintDismissed.value = true; try { localStorage.setItem(HINT_KEY, '1') } catch { /* 只在这次有效 */ } }
 function openAiSettings() { dismissHint(); emit('settings') }
 const aiFast = computed(() => supportsFast(aiSettings.value.provider) ? Boolean(aiSettings.value.fast) : undefined)
-function chooseAi(patch: Record<string, unknown>) {
+function chooseAi(patch: Partial<TranslationChoice>) {
   if ('model' in patch) { const model = aiModels.value.find(item => item.id === patch.model); if (model?.efforts && !model.efforts.includes(aiSettings.value.effort)) patch.effort = lowestEffort(model) }
   saveTranslationChoice(patch); aiSettings.value = translationSettings(loadAiSettings())
 }
