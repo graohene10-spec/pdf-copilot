@@ -17,14 +17,14 @@ export const CHECKS = [
   { name: 'md-links', file: 'md-links-ui-check.mjs', what: 'Markdown 书内链接：按钮三种状态、下划线、悬停预览、钉住 / 拖动、点引用跳过去', result: 'checks-json:md-links-ui-check.json' },
   { name: 'peek-follow', file: 'peek-follow-ui-check.mjs', what: '钉住的预览小窗跟着书页走：滚动、缩放、切换停在屏幕上、拖动、放映、切回文档库（1280×800）', result: 'checks-json:peek-follow-ui-check.json' },
   { name: 'peek-follow-2576', file: 'peek-follow-ui-check.mjs', what: '同上，主人的大窗口 2576×1378', args: () => ['size=2576x1378'], result: 'checks-json:peek-follow-ui-check.json' },
-  { name: 'peek-present', file: 'release-173-peek-present.mjs', what: '钉住的预览小窗 × 缩略图栏 / 放映（1280×800 和 2576×1378）', args: c => [`port=${c.port}`, `out=${c.out}`], result: 'passed-failed:peek-present.json' },
+  { name: 'peek-present', file: 'peek-present-ui-check.mjs', what: '钉住的预览小窗 × 缩略图栏 / 放映（1280×800 和 2576×1378）', args: c => [`port=${c.port}`, `out=${c.out}`], result: 'passed-failed:peek-present.json' },
   { name: 'present-rail', file: 'present-rail-ui-check.mjs', what: '放映时的页面缩略图栏：600 页、只画附近的小图、键盘翻页、冷跳、混合页尺寸、各风格截图', slow: true, args: c => [c.out], result: 'report' },
-  { name: 'cross-check', file: 'release-173-cross-check.mjs', what: '几条功能合在一起的交叉情况：Esc 的先后、方向键、目录 × 放映、封面进放映、钉住卡片 × 助手、翻译栏', slow: true, minutes: 30, args: c => [`port=${c.port}`, `model=${c.model}`, `out=${c.out}`], result: 'cross-check' },
+  { name: 'cross-check', file: 'feature-interactions-ui-check.mjs', what: '几条功能合在一起的交叉情况：Esc 的先后、方向键、目录 × 放映、封面进放映、钉住卡片 × 助手、翻译栏', slow: true, minutes: 30, args: c => [`port=${c.port}`, `model=${c.model}`, `out=${c.out}`], result: 'cross-check' },
   { name: 'constructivist', file: 'constructivist-ui-check.mjs', what: '构成主义风格：设置卡片、背景、减少动效、PDF / Markdown、动效、预览小窗，含整轮对比度', slow: true, minutes: 45, args: c => [c.out], result: 'report' },
   { name: 'cx-loops', file: 'cx-loops-ui-check.mjs', what: '构成主义背景画面轮换：每个画面、对比度、画布、回到文档库、计时、设置、减少动效、被遮住时停', slow: true, minutes: 45, args: c => [c.out], result: 'report' },
   { name: 'tour-audit', file: 'tour-audit.mjs', what: '使用教程的动画：每次点击光标落在目标上、拍数对、字幕不出画', slow: true, minutes: 30, result: 'tour-audit' },
   { name: 'library-states', file: 'library-states-check.mjs', what: '文档库几种状态（列表行尾星标 / 移除、卡片分组名）逐个风格量一遍、截一遍', kind: 'measure', optional: '只量测、截图，不判通过', args: c => [c.out, String(c.port)], result: 'measure' },
-  { name: 'shots', file: 'release-173-shots.mjs', what: '按主人的真实用法拍一套截图（大窗口、三十份文档、分组），出图给人看', kind: 'shots', optional: '只拍图给人看', minutes: 30, args: c => [`port=${c.port}`, `model=${c.model}`, `out=${c.out}`], result: 'shots' },
+  { name: 'shots', file: 'library-reading-shots.mjs', what: '按主人的真实用法拍一套截图（大窗口、三十份文档、分组），出图给人看', kind: 'shots', optional: '只拍图给人看', minutes: 30, args: c => [`port=${c.port}`, `model=${c.model}`, `out=${c.out}`], result: 'shots' },
 ]
 
 // ---- 老检查（一处不过就停；边过边记在 progress.jsonl。已知应用问题打 [known-issue] 行、退出码 2） -----------------

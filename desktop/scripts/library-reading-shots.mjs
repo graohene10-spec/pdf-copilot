@@ -1,11 +1,11 @@
-// 0.10.173 合并后的一套截图：文档库按主人的真实用法灌（同 constructivist/owner-setup.mjs：三十份文档、四个分组、封面、收藏、
+// 文档库和阅读场景截图：文档库按主人的真实用法灌（同 constructivist/owner-setup.mjs：三十份文档、四个分组、封面、收藏、
 // 标签、进度、书签），另加几份测试用的书。每套拍：文档库列表 / 卡片；放映 + 缩略图栏（再加助手正在回答）；没有书签的 PDF 的
 // 「识别目录」一行和认出来的目录；助手回答下面三个按钮（很长的模型名、助手栏最窄、悬停「重试」）、双击编辑、↑ 翻历史；
 // Markdown 识别后的下划线 + 悬停卡片、钉住两张；总结 / 学习的「按章节选」用认出来的目录。
 //
-// 用法（在 desktop 目录下）：node scripts/release-173-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=…]
+// 用法（在 desktop 目录下）：node scripts/library-reading-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=…]
 //   sets：逗号分隔，默认 cx-light,cx-dark,warm-light,cx-light-1280。1280 那套只拍第 1、2、4 项。
-// 规矩同 release-173-cross-check.mjs：只放行本机 Vite 和假模型；不用任何真实账号、key。
+// 规矩同 feature-interactions-ui-check.mjs：只放行本机 Vite 和假模型；不用任何真实账号、key。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { GPU_ARGS, launch, seed, setAppearance } from './constructivist/lib.mjs'
@@ -13,7 +13,7 @@ import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 import { startVite, startModel, newSession, sleep, tocBook, MD_SAMPLE } from './ui-check/lib.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
-if (!args.out) { console.error('用法：node scripts/release-173-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=cx-light,cx-dark,warm-light,cx-light-1280]'); process.exit(2) }
+if (!args.out) { console.error('用法：node scripts/library-reading-shots.mjs out=<截图目录> [port=1712] [model=1713] [sets=cx-light,cx-dark,warm-light,cx-light-1280]'); process.exit(2) }
 const out = resolve(args.out); mkdirSync(out, { recursive: true })
 const SETS = { 'cx-light': { style: 'constructivist', theme: 'light', size: [2576, 1378], tag: '构成主义-浅色-2576', items: [1, 2, 3, 4, 5, 6] },
   'cx-dark': { style: 'constructivist', theme: 'dark', size: [2576, 1378], tag: '构成主义-深色-2576', items: [1, 2, 3, 4, 5, 6] },

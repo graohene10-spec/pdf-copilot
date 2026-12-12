@@ -1,4 +1,4 @@
-// 0.10.173 合并后的交叉检查：几条各自测过的分支合到一起以后，单条分支的检查测不到的交叉情况。
+// 跨功能交互检查：同时打开多个面板时的按键、焦点和阅读位置。
 //   A Esc 的先后（放映 + 缩略图栏 + 助手正在回答 + 各种临时的东西 / 全屏 / 没在回答 / 助手收起 / 翻译栏）
 //   B 方向键（放映中焦点在助手输入框、书页、缩略图栏、改问题的编辑框里）
 //   C 缩略图栏 × 认出来的目录   D 缩略图栏 × 冷跳落点   E 助手 × 书内链接（Markdown、PDF）
@@ -6,7 +6,7 @@
 // 每一下 Esc 之后记一行状态（放映、栏、全屏、正在生成、临时的东西、焦点），能自动判的自动判，判不了的记下两边。
 //
 // 用法（在 desktop 目录下）：
-//   node scripts/release-173-cross-check.mjs [port=1710] [model=1711] [out=<输出目录>] [only=A1,B,...]
+//   node scripts/feature-interactions-ui-check.mjs [port=1710] [model=1711] [out=<输出目录>] [only=A1,B,...]
 //   port / model  Vite 和本机假模型的端口，只用 1700–1719。
 //   out           cross-check.json 和失败时的截图放这里，默认 artifacts/release-173-cross。
 //   only          只跑名字以这些开头的场景（逗号分隔）。

@@ -1,10 +1,10 @@
-// 0.10.173 合并后新测的一组：钉住的预览小窗 × 缩略图栏 / 放映。PDF；默认 1280×800 和 2576×1378 各一遍。
+// 钉住的预览小窗 × 缩略图栏 / 放映。PDF；默认 1280×800 和 2576×1378 各一遍。
 // 钉两张：A 锚在第 12 页、跟着书页走；B 钉在第 1 页、改成停在屏幕上。目录开着，停在第 12 页进放映（开着缩略图栏），
 // 用 ↓、点缩略图、↑ 翻几页，Esc 收栏、Ctrl+Shift+O 再开栏，每一步都看小窗藏没藏；退出放映后量：
 // A 还在书页的滚动层里、还跟着第 12 页（相对那一页的位置 ≤1px），B 还在屏幕上原来的地方；再回到第 12 页看 A 看得见、在原处。
 // 只记录、不改产品代码。页面只放行本机 Vite 的请求。
 //
-// 用法（在 desktop 目录下）：node scripts/release-173-peek-present.mjs [port=1712] [out=<输出目录>] [sizes=1280x800,2576x1378]
+// 用法（在 desktop 目录下）：node scripts/peek-present-ui-check.mjs [port=1712] [out=<输出目录>] [sizes=1280x800,2576x1378]
 //   port 只用 1700–1719。结果写 <out>/peek-present.json，截图放 <out>/。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
