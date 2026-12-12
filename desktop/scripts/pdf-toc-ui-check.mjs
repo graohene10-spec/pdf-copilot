@@ -17,10 +17,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readCheckArgs } from './ui-check/args.mjs'
 import { bodyLines, HEADS, sleep, tocBook, writePdf } from './ui-check/lib.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const args = Object.fromEntries(process.argv.slice(2).map(item => { const at = item.indexOf('='); return at < 0 ? [item, '1'] : [item.slice(0, at), item.slice(at + 1)] }))
+const args = readCheckArgs()
 const port = Number(args.port || process.env.UI_CHECK_PORT || (args.book ? 1581 : 1580))
 if (!process.env.UI_CHECK_PORT && !(port >= 1580 && port <= 1599)) { console.error('port 只用 1580–1599'); process.exit(2) } // 统一入口给了端口就照它的
 const out = resolve(root, args.out || process.env.UI_CHECK_OUT || 'artifacts/pdf-toc-ui'), shots = resolve(root, args.shots || out)
