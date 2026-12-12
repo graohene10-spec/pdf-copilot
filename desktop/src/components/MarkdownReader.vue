@@ -484,11 +484,15 @@ function measureBlocks() {
     if (widthDragging) { pausedBatch = step; return }
     const until = performance.now() + 6, scale = zoom.value || 1
     while (index < blocks.length && performance.now() < until) {
-      const block = blocks[index++]!
-      block.style.contentVisibility = 'visible'
-      const height = block.getBoundingClientRect().height / scale
-      block.style.contentVisibility = ''
-      block.style.containIntrinsicBlockSize = 'auto ' + height + 'px'
+      // 每三组一起展开，读完高度再写回，避免每组都强制排版。
+      const batch = blocks.slice(index, index + 3)
+      for (const block of batch) block.style.contentVisibility = 'visible'
+      const heights = batch.map(block => block.getBoundingClientRect().height / scale)
+      batch.forEach((block, i) => {
+        block.style.contentVisibility = ''
+        block.style.containIntrinsicBlockSize = 'auto ' + heights[i] + 'px'
+      })
+      index += batch.length
     }
     keepHolding()
     if (index < blocks.length) requestIdleCallback(step, { timeout: 120 })
