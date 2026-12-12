@@ -950,23 +950,6 @@ kbd {
   stroke: currentColor;
 }
 
-/* ---- 视图容器：文档库 ↔ 阅读 的交叉淡入 --------------------------------- */
-
-/* 两个视图共用同一块区域，切换时叠放淡入淡出，避免出现空白帧。 */
-.app-view {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-
-.app-view > .library-view,
-.app-view > .reading-workspace {
-  position: absolute;
-  inset: 0;
-}
-
 /* ---- 文档库 ---------------------------------------------------------- */
 
 .library-view {
@@ -2667,7 +2650,7 @@ kbd {
 }
 
 /* ---- 阅读位置：悬浮在阅读区右下角的一颗进度环 ------------------------
-   平时只露出一枚小环，翻页、保存或悬停时像灵动岛一样展开显示页码。 */
+   并排阅读、悬停或内部控件获得焦点时展开，显示页码或阅读百分比。 */
 .reading-pill {
   position: absolute;
   right: 18px;
@@ -2742,13 +2725,6 @@ kbd {
   opacity: 1;
 }
 
-.pill-name {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-
 .pill-page {
   display: inline-flex;
   align-items: baseline;
@@ -2764,19 +2740,6 @@ kbd {
   font-style: normal;
   color: var(--surface-muted);
   margin: 0 2px;
-}
-
-.pill-saved {
-  display: none;
-  align-items: center;
-  gap: 3px;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.reading-pill.saved .pill-saved {
-  display: inline-flex;
-  animation: zg-rise-in var(--dur-3) var(--spring-snappy) both;
 }
 
 .pill-close {
@@ -2796,26 +2759,6 @@ kbd {
   background: var(--fill-2);
   border: 0;
   opacity: 1;
-}
-
-.split-toggle {
-  position: relative;
-}
-
-.split-count {
-  position: absolute;
-  top: 3px;
-  right: 2px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: var(--accent-on);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 14px;
-  animation: zg-pop-in var(--dur-bounce) var(--spring-bouncy) both;
 }
 
 .selection-context {
