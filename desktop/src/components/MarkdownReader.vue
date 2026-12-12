@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { restoreNotes } from '../ai/explain'
-import { computed, ref, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
+import { computed, inject, ref, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, nextTick } from 'vue'
 import 'katex/dist/katex.min.css'
 import { library } from '../sdk'
 import { createMarkdownAnchor, MARK_LINE, type MarkdownMark } from '../reader/markdown-anchor'
@@ -8,7 +8,7 @@ import { documentMarkdown } from '../reader/markdown-document'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 import { clampMarkdownFontSize, clampMarkdownContentWidth, clampMarkdownZoom, readingScrollTarget } from '../reader/layout.mjs'
 import { createMarkdownFind } from '../reader/markdown-find'
-import { createMarkdownPort } from '../reader/markdown-port'
+import { createMarkdownPort, markdownLinkRect } from '../reader/markdown-port'
 import { rectangleSelector } from '../../../extension/reader/selection.mjs'
 import { regionText, captureRegion } from '../reader/markdown-capture'
 import { usePdfInk } from '../reader/ink/use-ink'
@@ -21,8 +21,9 @@ import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import ReferenceButton from './ReferenceButton.vue'
 import MarkdownPeek from './MarkdownPeek.vue'
-import { centerInPanel, peekBounds } from '../reader/panel-geometry'
-import type { PeekDock } from '../reader/peek-follow'
+import { centerInPanel } from '../reader/panel-geometry'
+import { peekHostKey } from '../reader/peek-host'
+import { createPeekSession, peekBounds } from '../reader/peek-session'
 import { refIdle, type RefState } from '../reader/reference-status'
 import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement } from '../reader/markdown-links'
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
@@ -96,7 +97,7 @@ function selectedText() {
 let progressFrame = 0
 function scrolled() {
   // 正文滚走了，悬停的预览就对不上链接了：收起来（钉住的不动）。
-  if (!inPeek) { clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek() }
+  peek.scrolledAway()
   if (widthDragging) return
   if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; progress() })
   if (ink.state.enabled) inkSchedule()
@@ -680,7 +681,7 @@ function linkClick(event: MouseEvent) {
     event.preventDefault()
     // 拖着选字、在引用上松手也算一次点击：选着字就不跳。
     if (window.getSelection()?.isCollapsed === false) return
-    clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek()
+    peek.cancelHover()
     goToSpot({ block: reference.refTarget.block, label: reference.refTarget.label })
     return
   }
@@ -692,7 +693,7 @@ function linkClick(event: MouseEvent) {
   if (href?.startsWith('#')) {
     event.preventDefault()
     const heading = headingFor(href)
-    if (heading) { clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek(); goToHeading(heading.id) }
+    if (heading) { peek.cancelHover(); goToHeading(heading.id) }
   }
 }
 // ---- 书内链接：点「识别」后，「定理 3.2」「式 (2.4)」这类编号引用带一道下划线，点了跳到被引的那一处 ----
@@ -717,7 +718,7 @@ function layReferences() {
 function startReferences() {
   if (raw.value) return
   refWanted = true
-  clearTimeout(hoverTimer); hoverLink = null; dropHoverPeek()
+  peek.cancelHover()
   if (rendered) layReferences()
   void library.setSetting(refKey, '1').catch(() => {})
 }
@@ -775,17 +776,18 @@ function markLanding(element: HTMLElement) {
 // ---- 预览小卡片：指着引用或文内链接 0.3 秒弹出，可以钉住成小窗、拖动、同时钉好几张（和 PDF 的一样） ----
 /** from：链接所在的那一块（带行号的最里面一层：段落、列表项……），记成「这一行开头的第几个块」，正文重画后按它找回来；anchor 是眼下找到的那个元素。
  *  dock：钉住后跟着这一块走还是停在屏幕上、离这一块多远（见 peek-follow）。font：卡片里的字号，出现时定下，之后正文改字号时卡片整张跟着缩放，不再另算。 */
-type MdPeekItem = { id: number; spot: MdSpot; left: number; top: number; width: number; height: number; pinned: boolean; from?: { line: string; nth: number }; anchor?: HTMLElement; dock: PeekDock; font: number }
-const peeks = ref<MdPeekItem[]>([])
+type MdPeek = { spot: MdSpot; from?: { line: string; nth: number }; font: number }
+const peek = createPeekSession<MdPeek>(goToSpot)
+const { peeks, peekScroll, dismissPeek, peekGo, peekPin, peekClose, peekEnter, peekLeave, forgetHover } = peek
+type MdPeekItem = typeof peeks.value[number]
 // 阅读器切走（缓存起来）时把小窗一起卸掉，切回来重新挂上。
 const awake = ref(true)
 // 正文每画一遍加一：小窗按新的正文重新抄一份（旧的图片地址已经作废），滚到的位置照旧。
 const peekEpoch = ref(0)
-// 每个小窗里滚到的位置（按小窗 id）：重新挂上时原样回去。不做成响应式，滚动时不让整个阅读器跟着重排模板。
-const peekScroll = new Map<number, number>()
-watch(peeks, list => { for (const id of peekScroll.keys()) if (!list.some(item => item.id === id)) peekScroll.delete(id) })
 // 小窗挂在工作区（.app-main）里专门的 .peek-layer 上，和 PDF 的一样（层级见 PdfReader 里的说明）。
-const peekLayer = document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
+const providedLayer = inject(peekHostKey, null)
+const fallbackLayer = () => document.querySelector<HTMLElement>('.app-main > .peek-layer') || 'body'
+const peekLayer = providedLayer ? computed(() => providedLayer.value || fallbackLayer()) : fallbackLayer()
 // 卡片里的字比正文小一点。
 const peekFont = computed(() => Math.round(Math.max(12, Math.min(16, displayFontSize.value * .85)) * 10) / 10)
 // 钉住、跟着正文走的小窗改送进正文的滚动层（和 PDF 的一样），和正文一起滚、被工具栏和别的栏目正常遮住。查看源码时那一块不在，藏着的不留在里面。
@@ -795,7 +797,6 @@ const blocksAt = (line: string) => body.value?.querySelectorAll<HTMLElement>(`[d
 // 从源码切回来、正文还没画好的那一小会儿，跟着正文走的小窗还没有锚：先藏着，画好了再露出来。
 const peekHidden = (item: MdPeekItem) => raw.value || (item.pinned && item.dock.follow === 'page' && !item.anchor)
 watch(peekEpoch, () => { for (const item of peeks.value) item.anchor = item.from && blocksAt(item.from.line)?.[item.from.nth] }, { flush: 'sync' })
-let peekId = 0, hoverLink: HTMLElement | null = null, hoverTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined, inPeek = false
 const PEEK_LINKS = `.${REF_CLASS}, a[href^="#"]:not([data-local-link])`
 function spotOf(link: HTMLElement): MdSpot | undefined {
   const target = (link as MdRefElement).refTarget
@@ -807,46 +808,25 @@ function linkOver(event: PointerEvent) {
   if (raw.value) return
   const link = (event.target as HTMLElement).closest?.<HTMLElement>(PEEK_LINKS)
   if (!link || !body.value?.contains(link)) return
-  clearTimeout(hideTimer)
-  if (link === hoverLink) return
-  hoverLink = link
-  clearTimeout(hoverTimer)
   const { clientX: x, clientY: y } = event
-  hoverTimer = setTimeout(() => openPeek(link, x, y), 300)
+  peek.linkOver(link, () => openPeek(link, x, y))
 }
 function linkOut(event: PointerEvent) {
   const link = (event.target as HTMLElement).closest?.(PEEK_LINKS)
-  if (!link || link.contains(event.relatedTarget as Node)) return
-  clearTimeout(hoverTimer); hoverLink = null
-  hidePeekSoon()
+  peek.linkOut(link, event.relatedTarget)
 }
-function hidePeekSoon() { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!inPeek) dropHoverPeek() }, 220) }
-function dropHoverPeek() { if (peeks.value.some(item => !item.pinned)) peeks.value = peeks.value.filter(item => item.pinned) }
-// Esc 归这张没钉住的预览时（点进了预览里面），App 来收起它（钉住的不动），收了返回 true。hoverLink 留着：鼠标还停在原链接上时不会马上又弹出来。
-function dismissPeek() { if (!peeks.value.some(item => !item.pinned)) return false; clearTimeout(hoverTimer); clearTimeout(hideTimer); inPeek = false; dropHoverPeek(); return true }
 function openPeek(link: HTMLElement, x: number, y: number) {
   const spot = spotOf(link)
-  if (!spot || !spotElement(spot) || hoverLink !== link || !active || raw.value || !link.isConnected) return
-  // 引用折成两行时按指着的那一行摆。
-  const rects = [...link.getClientRects()]
-  const at = rects.find(rect => y >= rect.top - 1 && y <= rect.bottom + 1 && x >= rect.left - 1 && x <= rect.right + 1) || rects[0] || link.getBoundingClientRect()
-  const { left, top, width, height } = peekBounds(at)
+  if (!spot || !spotElement(spot) || !peek.isHovering(link) || !active || raw.value || !link.isConnected) return
+  const at = markdownLinkRect([...link.getClientRects()], x, y) || link.getBoundingClientRect()
+  const bounds = peekBounds(at, window)
   const anchor = link.closest<HTMLElement>('[data-source-line]') || undefined, line = anchor?.dataset.sourceLine
-  peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, spot, left, top, width, height, pinned: false, anchor, from: line ? { line, nth: [...blocksAt(line)!].indexOf(anchor!) } : undefined, dock: { follow: line ? 'page' : 'screen' }, font: peekFont.value }]
+  peek.showPeek(bounds, { spot, anchor, from: line ? { line, nth: [...blocksAt(line)!].indexOf(anchor!) } : undefined, dock: { follow: line ? 'page' : 'screen' }, font: peekFont.value })
 }
-function peekGo(item: MdPeekItem) {
-  if (!item.pinned) { inPeek = false; dropHoverPeek() }
-  goToSpot(item.spot)
-}
-function peekPin(item: MdPeekItem) { item.pinned = true; inPeek = false }
-function peekClose(item: MdPeekItem) { peeks.value = peeks.value.filter(other => other !== item) }
-function peekEnter() { inPeek = true; clearTimeout(hideTimer) }
-function peekLeave(item: MdPeekItem) { inPeek = false; if (!item.pinned) hidePeekSoon() }
-function forgetHover() { clearTimeout(hoverTimer); clearTimeout(hideTimer); hoverLink = null; inPeek = false; dropHoverPeek() }
 // 换了内容：引用的块号、标题都对不上了，小窗全收掉（和 PDF 换书时一样）。查看源码时悬停的收掉，钉住的藏起来，切回来原样回来。
 watch(() => props.data, () => { forgetHover(); peeks.value = [] })
 watch(raw, forgetHover)
-onBeforeUnmount(() => { clearTimeout(hoverTimer); clearTimeout(hideTimer) })
+onBeforeUnmount(peek.dispose)
 watch([() => props.data, raw], render)
 watch(searchQuery, () => find.scheduleSearch())
 watch(() => props.fontSize, value => { displayFontSize.value = clampMarkdownFontSize(value); void nextTick(progress) })
