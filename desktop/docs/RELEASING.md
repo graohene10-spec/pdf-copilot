@@ -60,7 +60,7 @@ CI 与打包脚本检查 `package.json`、Tauri 配置和 `Cargo.toml` 三处主
 
 ## 本机构建与手动整理
 
-Windows 构建需要 Node.js 22、Rust MSVC 工具链（项目最低 Rust 1.90）、Visual Studio C++ 构建工具及 Windows SDK。Codex 助手使用系统 .NET Framework 4.x 的 `csc.exe` 构建。运行程序需要系统 WebView2；安装包可在缺少运行时时联网下载安装，免安装包不携带 WebView2。
+建议使用 Node.js 22.x 的最新补丁版，以满足 [PDF.js 和桌面测试的要求](../README.md#从源码开发)。Windows 构建还需要 Rust MSVC 工具链（项目最低 Rust 1.90）、Visual Studio C++ 构建工具及 Windows SDK。Codex 助手使用系统 .NET Framework 4.x 的 `csc.exe` 构建。运行程序需要系统 WebView2；安装包可在缺少运行时时联网下载安装，免安装包不携带 WebView2。
 
 从仓库根目录开始，按顺序准备助手与资源，再运行原生测试：
 

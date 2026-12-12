@@ -157,7 +157,7 @@ DeepSeek / OpenAI API 真实推理、全新电脑安装卸载、不同系统的�
 
 ### 开发者：从源码构建
 
-使用发行安装包的用户可跳过。开发机需要 Node.js 22+；编译助手需 .NET Framework 4.x 编译器，不需 .NET SDK 或 NuGet。
+使用发行安装包的用户可跳过。开发机需要 Node.js 22.13.0 或更高版本（`pdfjs-dist` 的要求）。编译助手需 .NET Framework 4.x 编译器，不需 .NET SDK 或 NuGet。
 
 ~~~powershell
 npm ci --ignore-scripts
