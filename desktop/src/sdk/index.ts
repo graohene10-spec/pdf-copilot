@@ -42,14 +42,6 @@ export async function importDroppedDocuments(files: string[] | File[]): Promise<
   if (!documents.length) throw new Error('请拖入 PDF 或 Markdown 文件。');
   return importFiles(documents);
 }
-const transientCredentials = new Map<string, string>();
-export async function getCredential(provider: string): Promise<string> {
-  return isDesktop ? (await call<string | null>('get_credential', { provider })) || '' : transientCredentials.get(provider) || '';
-}
-export async function setCredential(provider: string, key: string): Promise<void> {
-  if (isDesktop) await call('set_credential', { provider, key });
-  else transientCredentials.set(provider, key);
-}
 /** 页面进程守护（只在桌面版有）：页面崩溃后的自动恢复，以及 Graphite 开关。 */
 export type RenderFailure = { at: number; kind: string; reason: string; exit_code: number; runtime: string; process: string; module: string; graphite: boolean; reloaded: boolean };
 export const renderGuard = {
