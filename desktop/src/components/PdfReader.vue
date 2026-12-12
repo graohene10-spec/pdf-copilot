@@ -12,6 +12,7 @@ import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reade
 import AppIcon from './AppIcon.vue'
 import ZoomChip from './ZoomChip.vue'
 import ReaderSearch from './ReaderSearch.vue'
+import { createPdfPort } from '../reader/pdf-port'
 import { usePdfSearch } from '../reader/pdf-search'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
@@ -1331,7 +1332,8 @@ async function resume() {
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, dismissPeek, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats() })
+const { jump, watchCapture } = createPdfPort({ goToPage, getCaptureElements })
+defineExpose({ togglePresenting, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })), bookmarkPlace, bookmarkAt, goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, dismissPeek, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, startPresenting, stopPresenting, getCacheStats: () => viewer?.getCacheStats(), jump, watchCapture })
 </script>
 
 <template>
