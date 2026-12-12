@@ -2,6 +2,7 @@
 import { aiErrorText } from '../ai/unreachable'
 import { fullness, limitFor, liveTokens } from '../ai/compaction'
 import { activityNote, seconds, count } from '../ai/message-format'
+import { noteLabel, excerptLabel, plainText, type QuotePop, type Mark } from '../ai/message-preview'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, defineAsyncComponent, shallowRef, markRaw } from 'vue'
 import 'katex/dist/katex.min.css'
 import { getProvider, getNativeModels, getNativeStatus } from '../ai/providers.mjs'
@@ -317,7 +318,6 @@ function endSideDrag() {
   sideDrag = undefined; document.documentElement.classList.remove('resizing-panels')
   try { localStorage.setItem(SIDE_KEY, String(sideWidth.value)) } catch { /* 存不下就只在这次有效 */ }
 }
-type QuotePop = { from: 'main' | 'side'; text: string; left: number; top: number; rect: DOMRect }
 const quotePop = ref<QuotePop | null>(null)
 function readQuote(): QuotePop | null {
   const selection = window.getSelection()
@@ -389,8 +389,6 @@ function quoteKeys(event: KeyboardEvent) {
   void quoteAction(action)
 }
 // 摘录只占一行：图标表示来处，悬停看全文。
-const noteLabel = (message: Message) => message.note === 'main' ? '来自主对话' : message.note === 'side' ? '来自附属对话' : '摘录'
-const excerptLabel = (from: string) => from === 'main' ? '来自主对话' : from === 'side' ? '来自附属对话' : '摘录'
 const excerpts = computed(() => state.value.excerpts || [])
 // arrivedNote 在外层窗口里设置；附属对话里的摘录由外层带着 id 落进来，这里也要认得。
 const arrivedExcerpt = computed(() => props.arrived || arrivedNote.value)
@@ -626,7 +624,6 @@ function onScroll() {
   if (scrollFrame) return
   scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; follow = nearBottom(); rememberScroll(); updateThumb() })
 }
-type Mark = { id: string; top: number; text: string; answer: string; current: boolean; pinned: boolean }
 const marks = ref<Mark[]>([])
 const hoverMark = ref<Mark | null>(null)
 // Codex 式的提问刻度：全部排在右侧中间，指针靠近时像程序坞一样逐个放大，指着的那一条最长最深。
@@ -713,10 +710,6 @@ function updateRail() {
     return { id: element.dataset.id || '', top: markOffsets[position]! / height, text: message?.content || '', answer: plainText(readableLearning(answer?.content || '').slice(0, 800)).slice(0, 140), current: false, pinned: Boolean(message?.pinned) }
   })
   updateThumb()
-}
-// 预览里不显示 Markdown、公式与引用标记的源码。
-function plainText(source: string) {
-  return source.replace(/```[\s\S]*?```/g, ' ').replace(/\$\$[\s\S]*?\$\$/g, ' [公式] ').replace(/\$([^$\n]+)\$/g, '$1').replace(/\[S[\w-]+\]/g, '').replace(/[#>*_`|~]+/g, '').replace(/\s+/g, ' ').trim()
 }
 function goToMark(mark: Mark) {
   follow = false
