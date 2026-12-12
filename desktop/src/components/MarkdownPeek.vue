@@ -2,7 +2,7 @@
 // Markdown 书内链接的预览：外框和 PDF 的一样（PeekFrame），里面是被引的那一块和它后面几块的副本，目标在最上面，可以往下滚。
 // 字比正文小一点，按卡片的宽度重新折行；底色、字色跟着应用的主题和风格走（和正文的纸一样）。
 // 副本里去掉所有 id（免得和正文里的标题撞上，影响跳转）、助手的释义、手写标记；链接在这里只是字，点哪儿都是跳过去。
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import PeekFrame from './PeekFrame.vue'
 import type { PeekDock, PeekEvents } from '../reader/peek-follow'
 
@@ -13,7 +13,6 @@ const props = defineProps<{ source?: HTMLElement; label: string; fontSize: numbe
 const emit = defineEmits<PeekEvents>()
 const restored = props.scroll !== undefined
 const frame = ref<InstanceType<typeof PeekFrame>>()
-const scroller = computed(() => frame.value?.scroller)
 
 // 目标所在的那一个顶层块之后再带上几块，字数够了就停：往下滚能接着看，又不至于把整篇抄一遍。
 const MORE = 10, CHARS = 4000
@@ -44,17 +43,14 @@ function excerpt(target: HTMLElement) {
 }
 
 onMounted(() => {
-  const box = scroller.value
-  if (!box || !props.source?.isConnected) return
+  if (!frame.value || !props.source?.isConnected) return
   const paper = document.createElement('div')
   paper.className = 'markdown-paper md-peek-paper'
   paper.style.fontSize = `${props.fontSize}px`
   paper.append(excerpt(props.source))
   // 目标贴着上沿：一路往里的第一个元素都不留上边距。
   for (let first = paper.firstElementChild as HTMLElement | null; first; first = first.firstElementChild as HTMLElement | null) first.style.marginTop = '0'
-  box.append(paper)
-  box.scrollTop = props.scroll ?? 0
-  emit('scroll', box.scrollTop)
+  frame.value.setContent([paper], props.scroll ?? 0)
 })
 </script>
 
