@@ -10,6 +10,17 @@ import { pointAt, relOf, scaleOf, toLayer, toScreen, type Layer, type Point, typ
  *  base：记下 rel 那一刻一个单位有多大（PDF：页宽；Markdown：正文字号，含整篇缩放）；之后变成几倍，小窗连同里面的内容就放大几倍。 */
 export type PeekDock = { follow: 'page' | 'screen'; rel?: Rel; base?: number }
 
+/** PeekFrame 发出，PagePeek 和 MarkdownPeek 原样转给阅读器。 */
+export type PeekEvents = {
+  go: []
+  pin: []
+  close: []
+  enter: []
+  leave: []
+  move: [left: number, top: number]
+  scroll: [top: number]
+}
+
 /** 滚动层里书页（或正文）本身撑出来的范围（滚动层里的坐标）：不算浮在上面的预览小窗、快速解释卡片。
  *  拖它们时右边、下边不超过这里，不把阅读区撑出多余的左右 / 上下滚动。zoom：滚动层正被动画放大的倍数。 */
 export function contentExtent(layer: HTMLElement, zoom = 1): { width: number; height: number } {

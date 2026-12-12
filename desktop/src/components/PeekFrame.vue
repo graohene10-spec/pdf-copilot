@@ -6,7 +6,7 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { hintLearned, offerHint } from '../ui/hints'
-import { usePeekFollow, type PeekDock } from '../reader/peek-follow'
+import { usePeekFollow, type PeekDock, type PeekEvents } from '../reader/peek-follow'
 
 /** title：标题栏上的字；goLabel：滚动区（整块是一个链接）读屏时念的字。
  *  hidden：暂时藏起来，里面的东西、滚到的位置、窗口位置都留着，露出来时原样回来。
@@ -15,7 +15,7 @@ import { usePeekFollow, type PeekDock } from '../reader/peek-follow'
  *  layer：跟着书页走时它被送进去的那个滚动层，没在里面就不给；em：Markdown 正文一个字现在的大小。
  *  followName：切换按钮上「跟着走」那一种的叫法（PDF「跟随书页」，Markdown「跟随正文」）。 */
 const props = defineProps<{ title: string; goLabel: string; left: number; top: number; width: number; height: number; pinned: boolean; hidden?: boolean; restored?: boolean; dock?: PeekDock; anchor?: HTMLElement; layer?: HTMLElement | null; em?: number; followName?: string }>()
-const emit = defineEmits<{ go: []; pin: []; close: []; enter: []; leave: []; move: [left: number, top: number]; scroll: [top: number] }>()
+const emit = defineEmits<PeekEvents>()
 const scroller = ref<HTMLElement>(), followButton = ref<HTMLElement>()
 const { docked, style: place, scale, toggle, grab, dragTo, drop } = usePeekFollow(props)
 // 切换按钮照应用里别的切换按钮：提示写按下去会变成的那一种。

@@ -21,6 +21,7 @@ import { useHorizontalScroll } from '../reader/hscroll'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
 import PagePeek from './PagePeek.vue'
+import { centerInPanel, peekBounds } from '../reader/panel-geometry'
 import PresentRail from './PresentRail.vue'
 import { LAND, LINKS, tidy, type OutlineEntry, type Peek, type SearchMatch, type Spot } from '../reader/pdf-navigation'
 import GeoLoader from './GeoLoader.vue'
@@ -728,13 +729,7 @@ async function openPeek(link: HTMLElement) {
   if (!spot || hoverLink !== link || !active || presenting.value || !link.isConnected) return
   const fraction = spot.y === undefined ? undefined : await spotFraction(spot)
   if (hoverLink !== link || !active || presenting.value || !link.isConnected) return
-  // 维基百科那样的小卡片，挂在链接上：左沿对着链接的左端，窗口太窄就收窄，不出窗口；下面放得下就放在链接下面，不然放上面。
-  // head：标题栏 30 加上下两条边线。
-  const at = link.getBoundingClientRect(), head = 32
-  const width = Math.min(420, window.innerWidth - 16), height = 240
-  const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
-  const below = at.bottom + 6, above = at.top - 6 - height - head
-  const top = below + height + head <= window.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, window.innerHeight - height - head - 8)) : above
+  const { left, top, width, height } = peekBounds(link.getBoundingClientRect())
   peeks.value = [...peeks.value.filter(item => item.pinned), { id: ++peekId, page: spot.page, fraction, label: spot.label, spot, left, top, width, height, pinned: false, anchor: link.closest<HTMLElement>('.page-slot') || undefined, dock: { follow: 'page' } }]
 }
 function referenceClick(event: MouseEvent) {
@@ -826,11 +821,6 @@ function outlineKeydown(event: KeyboardEvent) {
   event.preventDefault(); event.stopPropagation()
   // 按住 Esc 只算一下：自动重复的那几下到不了这里（ui/escape.ts），收起以后栏不会又被打开。
   void toggleOutline()
-}
-/** 把目录里的一项滚到面板正中（一下到位）。面板弹出时带着缩放，量出来的距离按比例还原成滚动像素。 */
-function centerInPanel(panel: HTMLElement, item: HTMLElement) {
-  const box = panel.getBoundingClientRect(), at = item.getBoundingClientRect(), ratio = box.height / panel.offsetHeight || 1
-  panel.scrollTop += (at.top + at.height / 2 - box.top - box.height / 2) / ratio
 }
 // 横向滚动条也能用键盘：方向键挪一点，Home / End 到两头。
 function hscrollKey(event: KeyboardEvent) {
