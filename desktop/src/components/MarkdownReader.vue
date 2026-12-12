@@ -20,7 +20,7 @@ import ReferenceButton from './ReferenceButton.vue'
 import MarkdownPeek from './MarkdownPeek.vue'
 import type { PeekDock } from '../reader/peek-follow'
 import { refIdle, type RefState } from '../reader/reference-status'
-import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement, type MdRefTarget } from '../reader/markdown-links'
+import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement } from '../reader/markdown-links'
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
 
 const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
@@ -851,7 +851,7 @@ function layReferences() {
   clearReferenceLinks(article)
   const collected = collectBlocks(article)
   refBlocks = collected.elements
-  refState.value = { ...refIdle, phase: 'done', count: layReferenceLinks(article, collected) }
+  refState.value = { ...refIdle, phase: 'done', count: layReferenceLinks(collected) }
   // 文字节点拆开了：搜索按新的节点重建。
   searchIndex = undefined
   if (rendered && searchQuery.value.trim()) runSearch(true, false)

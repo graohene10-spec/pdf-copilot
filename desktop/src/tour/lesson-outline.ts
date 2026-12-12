@@ -3,7 +3,7 @@ import type { Play } from './lessons'
 import { TURNS, WISH, freshLearn, type LearnScene } from './lesson-learn'
 
 /* 大纲与进度一课：文档库卡片上的进度条、学习进度页，接着学进到书里，再是大纲栏（右键安排、调整次序、让助手改）。 */
-export type PlanNode = { id: string; title: string; page: number }
+type PlanNode = { id: string; title: string; page: number }
 export type PlanScene = {
   /** 这一下不要过渡（松手落位）。 */
   still: boolean
@@ -45,7 +45,7 @@ export const ADDED: PlanNode = { id: 'i', title: '习题 5.1–5.8', page: 121 }
 export const PASSED = ['a', 'b']
 export const CURRENT = 'c'
 /* 学习进度页：按书分组，一段学习一张卡片。第一张就是这一课里的大纲，数字和它对得上。 */
-export type Card = { id: string; title: string; way: string; phase: string; day: string; passed: number; total: number; now: string; go: string }
+type Card = { id: string; title: string; way: string; phase: string; day: string; passed: number; total: number; now: string; go: string }
 export const BOARD: { book: string; cards: Card[] }[] = [
   { book: '线性代数讲义', cards: [
     { id: 'a', title: '第5章 特征值', way: '深度理解', phase: '带读中', day: '今天', passed: 2, total: 8, now: '求特征向量', go: '继续学习' },
@@ -56,7 +56,7 @@ export const BOARD: { book: string; cards: Card[] }[] = [
   ] },
 ]
 
-export const freshPlan = (): PlanScene => ({
+const freshPlan = (): PlanScene => ({
   still: false, order: NODES.map(node => node.id), pace: {}, gone: [], added: false, menu: null, hot: '',
   adjusting: false, held: '', drag: 0, lifted: false, shift: {}, wish: '', revising: false,
   shelf: true, board: false,

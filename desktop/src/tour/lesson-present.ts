@@ -10,7 +10,7 @@ export type PresentScene = {
   page: number
   bar: boolean
 }
-export const freshPresent = (): PresentScene => ({ on: false, page: 0, bar: false })
+const freshPresent = (): PresentScene => ({ on: false, page: 0, bar: false })
 
 export const present: Play = async (stage, scene, say) => {
   scene.present = freshPresent()

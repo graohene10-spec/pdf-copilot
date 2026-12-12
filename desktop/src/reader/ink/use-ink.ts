@@ -5,7 +5,7 @@ import { InkLayers } from './layers.ts'
 import { acquireInkStore, releaseInkStore, type InkStore } from './store.ts'
 import { DEFAULT_COLORS, type InkMode, type InkTool } from './model.ts'
 
-export interface PdfInkOptions {
+interface PdfInkOptions {
   container: Ref<HTMLElement | undefined>
   viewer: () => any
   documentId: () => string | undefined
@@ -15,7 +15,6 @@ export interface PdfInkOptions {
   /** 'document': marks hang on Markdown blocks, so "clear" and "has ink" cover the whole document. */
   scope?: 'page' | 'document'
 }
-export type PdfInk = ReturnType<typeof usePdfInk>
 
 // The reader most recently used for markup answers keys pressed while focus
 // rests on the page body (e.g. after the focused palette button was disabled).

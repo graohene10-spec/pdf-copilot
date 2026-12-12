@@ -22,7 +22,7 @@ interface Gesture {
   /** Select tool: the dashed box being dragged and how it combines with the current selection. */
   box?: HTMLElement; combine?: 'replace' | 'add' | 'toggle'; from?: [number, number]; to?: [number, number]
 }
-export interface InkLayerOptions {
+interface InkLayerOptions {
   container: HTMLElement
   viewer: () => any
   /** UI state changed: history, current page contents or a status message. */

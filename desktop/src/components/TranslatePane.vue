@@ -221,7 +221,6 @@ defineExpose({ focus })
 .tp-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 8px 2px;will-change:transform}
 .tp-empty{display:grid;justify-items:center;gap:8px;margin-top:22vh;padding:0 18px;text-align:center;color:var(--secondary);font-size:13px;line-height:1.6}
 .tp-empty p{margin:0}
-.tp-muted{color:var(--muted)}
 .tp-empty kbd{padding:1px 5px;border-radius:5px;background:color-mix(in srgb,var(--surface-ink) 8%,transparent);font-size:11px}
 .tp-card{position:relative;margin-bottom:8px;padding:8px 11px 9px;border-radius:12px;background:color-mix(in srgb,var(--surface) 72%,transparent);border:.5px solid var(--line-soft);animation:tp-in var(--dur-3) var(--spring-snappy) backwards}
 @keyframes tp-in{from{opacity:0;translate:0 10px;scale:.98}}

@@ -27,7 +27,7 @@ export const LEARN = {
   nodes: [['特征值的定义', 87], ['特征方程', 92], ['求特征向量', 95], ['相似矩阵', 101], ['对角化条件', 106], ['几何意义', 98], ['实对称矩阵', 114], ['正交对角化', 118]] as [string, number][],
 }
 /* 两道摸底、一道先猜、一道检查。answer 是对的那项；why 答完才显示。 */
-export type LearnQuiz = { kind: string; question: string; options: string[]; answer: number; why?: string }
+type LearnQuiz = { kind: string; question: string; options: string[]; answer: number; why?: string }
 export const QUIZZES: LearnQuiz[] = [
   { kind: '摸底 1', question: '矩阵乘一个向量，一般改变它的什么？', options: ['只改变长度', '方向和长度', '都不变'], answer: 1 },
   { kind: '摸底 2', question: '行列式为 0 的方阵一定怎样？', options: ['不可逆', '元素全是 0', '是单位矩阵'], answer: 0 },
@@ -37,7 +37,7 @@ export const QUIZZES: LearnQuiz[] = [
 /* 「大纲与进度」一课接着这段对话：在大纲底下写的那句要求。 */
 export const WISH = '最后加一节习题'
 /* 对话里一条条出现的东西：我发的、助手写的（单数位是原文出处）、题目。最后一问一答是「大纲与进度」一课里让助手改大纲。 */
-export type Turn = { me: string } | { say: string[] } | { quiz: number[] }
+type Turn = { me: string } | { say: string[] } | { quiz: number[] }
 export const TURNS: Turn[] = [
   { me: '学习《线性代数讲义》\n- 范围：「第5章 特征值」\n- 目标：深度理解\n- 题型：选择' },
   { say: ['先看两个点。'] },

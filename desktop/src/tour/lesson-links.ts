@@ -9,7 +9,7 @@ import type { Play } from './lessons'
 type Stage = Director['api']
 export type RefId = 'thm' | 'eq'
 /** 一张预览卡片：哪一处引用、左上角在哪、钉住没有、里面往下滚了多少。 */
-export type Peek = { ref: RefId; at: Point; pinned: boolean; scroll: number }
+type Peek = { ref: RefId; at: Point; pinned: boolean; scroll: number }
 export type LinksScene = {
   /** 按钮：未识别 / 识别中（百分比）/ 已识别。菜单开着没有。 */
   phase: 'none' | 'indexing' | 'done'
@@ -24,7 +24,7 @@ export type LinksScene = {
   /** 「用 AI 识别书内引用？」确认框。 */
   confirm: boolean
 }
-export const freshLinks = (): LinksScene => ({ phase: 'none', percent: 0, menu: false, hover: '', peeks: [], away: false, back: false, confirm: false })
+const freshLinks = (): LinksScene => ({ phase: 'none', percent: 0, menu: false, hover: '', peeks: [], away: false, back: false, confirm: false })
 
 /* 正文里的两处引用和它们指向的地方。识别出来一共几处、AI 还要扫几页、预计多少 token，都是画出来的数。 */
 export const REFS: Record<RefId, { label: string; page: number }> = {

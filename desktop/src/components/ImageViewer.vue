@@ -4,7 +4,7 @@ import { cropImageAsync } from '../reader/crop'
 
 const round = (value: number) => Math.round(value * 10) / 10
 /** 一笔的轮廓（SVG path 写法）。屏幕上的 SVG 和压成图片时的画布用同一份，看到的就是发出去的。 */
-export function strokePath(stroke: Stroke) {
+function strokePath(stroke: Stroke) {
   const p = stroke.points
   if (stroke.tool === 'rect') return `M${p[0]} ${p[1]}H${p[2]}V${p[3]}H${p[0]}Z`
   if (stroke.tool === 'arrow') {

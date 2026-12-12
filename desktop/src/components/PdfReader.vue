@@ -793,7 +793,6 @@ const atMinZoom = computed(() => scale.value <= .25 + 1e-6), atMaxZoom = compute
 function zoomIn() { if (!atMaxZoom.value) return zoom(scale.value + Math.max(.05, Math.min(.5, props.zoomStep))) }
 function zoomOut() { if (!atMinZoom.value) return zoom(scale.value - Math.max(.05, Math.min(.5, props.zoomStep))) }
 function fitWidth() { return zoom(null) }
-function actualSize() { return zoom(1) }
 function nextPage() { return presenting.value ? turnPage(1) : goToPage(page.value + 1) }
 function previousPage() { return presenting.value ? turnPage(-1) : goToPage(page.value - 1) }
 const outlineButton = ref<HTMLButtonElement>()

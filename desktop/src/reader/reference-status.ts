@@ -1,6 +1,6 @@
 // 书内链接按钮的状态：未识别、识别中、已识别（可能一处也没认出）、没有文字层。
 // 规则更新（stale）叠在已识别的结果上：旧链接照常显示，只亮一个小点，不自动重新识别。
-export type RefPhase = 'none' | 'indexing' | 'done' | 'textless'
+type RefPhase = 'none' | 'indexing' | 'done' | 'textless'
 export type RefState = { phase: RefPhase; count: number; percent: number; stale: boolean }
 
 export const refIdle: RefState = { phase: 'none', count: 0, percent: 0, stale: false }

@@ -6,10 +6,10 @@
  */
 
 export type Point = { x: number; y: number }
-export type Target = string | Point
-export type MoveOptions = { at?: [number, number]; ms?: number; step?: (k: number) => void; look?: number }
+type Target = string | Point
+type MoveOptions = { at?: [number, number]; ms?: number; step?: (k: number) => void; look?: number }
 
-export const WORLD = { width: 1280, height: 800 }
+const WORLD = { width: 1280, height: 800 }
 const CANCEL = Symbol('tour-cancel')
 
 type Job = {

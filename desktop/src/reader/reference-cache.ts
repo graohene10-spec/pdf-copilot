@@ -50,7 +50,7 @@ export function serializeReferences(links: Map<number, RefLink[]>, identity: str
 }
 
 /** outline: the recognised table of contents, possibly empty. Absent when it was never recognised. */
-export type StoredReferences = { links: Map<number, RefLink[]>; stale: boolean; textless: boolean; outline?: DetectedHeading[] }
+type StoredReferences = { links: Map<number, RefLink[]>; stale: boolean; textless: boolean; outline?: DetectedHeading[] }
 
 /** Null when the index belongs to another file or is damaged. Older rules or another pdf.js still load, marked stale. */
 export function deserializeReferences(raw: string | null, identity: string, version: string, pageCount: number): StoredReferences | null {
