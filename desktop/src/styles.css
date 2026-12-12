@@ -25,13 +25,6 @@
   font-size: 14px;
 }
 
-/* 面板按最终宽度布局，动效只作用于玻璃表面，不逐帧压缩阅读区。 */
-.ai-pane.pane-shell,
-.document-details.pane-shell {
-  flex: 0 0 auto;
-  overflow: hidden;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -1884,15 +1877,6 @@ kbd {
   overflow: hidden;
 }
 
-/* 右侧面板与左侧导航同为独立的玻璃岛；内部输入区继续提供清晰底色。 */
-.reading-workspace > .ai-pane.pane-shell,
-.reading-workspace > .document-details.pane-shell {
-  background-color: var(--glass-2);
-  border: 1px solid var(--glass-outline);
-  border-radius: var(--r-xl);
-  box-shadow: var(--shadow-pane), var(--glass-edge);
-}
-
 /* 槽本身不占一栏：大纲直接排在工作区里，滑进滑出时用它自己的外边距连同间距一起收放（见 AiPane 的 outline-col），不会一下子挤开阅读区。 */
 .learn-outline-slot { display: contents; }
 
@@ -2555,45 +2539,6 @@ kbd {
   transform: none;
 }
 
-/* 每个窗口顶部中央的一枚「· · ·」把手，按住拖动换位置（同 iPad 多任务）。 */
-.panel-handle {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 44px;
-  height: 14px;
-  margin-left: -22px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  box-shadow: none;
-  cursor: grab;
-  touch-action: none;
-}
-
-.panel-handle i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--control-ink) 45%, transparent);
-  transition: background var(--dur-1) var(--ease-soft), transform var(--dur-press) var(--spring-press);
-}
-
-.panel-handle:hover:not(:disabled) {
-  background: none;
-}
-
-.panel-handle:hover i {
-  background: var(--control-ink);
-  transform: scale(1.15);
-}
-
 .ai-panel {
   position: relative;
   flex: 0 0 auto;
@@ -2601,10 +2546,6 @@ kbd {
   max-width: 60vw;
   min-height: 0;
   display: flex;
-}
-
-.reader-panes.multi > .ai-panel > .panel-handle {
-  display: none;
 }
 
 /* 热区：整条边都能抓，宽 20px，一半在助手和阅读区之间的空隙里，一半在助手边缘以内（不压阅读区的滚动条）。
