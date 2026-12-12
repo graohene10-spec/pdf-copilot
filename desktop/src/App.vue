@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type Directive } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type ComponentPublicInstance, type Directive, type VNodeProps } from 'vue'
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
 import { groups, members, groupFilter, currentGroup, loadGroups, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
@@ -16,7 +16,8 @@ import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
 import { sourceId, isCopy, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
 import { useSettings, matchShortcut, matchWheelShortcut, shortcutFromEvent, shortcutLabel, UI_FONTS, READING_FONTS, SKETCH_ANSWER_FONTS, fontChoices, isGlassStyle } from './settings'
-import { retainReaderEntries } from './reader/cache-policy.mjs'
+import type { Legacy, MarkdownAnchor, MdProps, MdView, PdfProps, Start } from './reader/contract'
+import { createReaderRegistry } from './reader/registry'
 import { installGlassContrast } from './ui/glass-contrast'
 import { restoreLeavingPanel } from './ui/panel-transition'
 import { watchGridReflow } from './ui/grid-reflow'
@@ -48,8 +49,11 @@ import { covers, loadCovers, setCover, imageCover, pageCover, type Cover } from 
 import { referenceCacheKey } from './reader/reference-cache'
 import { starBurst } from './ui/constructivist'
 import { backdropScene } from './background/visibility'
-const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue'))
-const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue'))
+// 动态组件共用一包输入，Markdown 冷启动也会收到只有字符锚的 initialView。
+type ReaderInputs = Omit<PdfProps & MdProps, 'initialView'> & { initialView?: Start }
+type ReaderComponent = new () => { $props: ReaderInputs & VNodeProps }
+const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue')) as ReaderComponent
+const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue')) as ReaderComponent
 const AiPane = defineAsyncComponent(() => import('./components/AiPane.vue'))
 const SummaryDraft = defineAsyncComponent(() => import('./components/SummaryDraft.vue'))
 const SettingsDialog = defineAsyncComponent(() => import('./components/SettingsDialog.vue'))
@@ -89,7 +93,6 @@ function inGroup(id?: string | null) { return !!id && group.value.length > 1 && 
 const paneIds = computed(() => !active.value ? [] : inGroup(active.value.id) ? group.value : [active.value.id])
 const splitView = computed(() => paneIds.value.length > 1)
 function paneVisible(id: string) { return paneIds.value.includes(id) }
-function visibleReaders() { return paneIds.value.map(id => readerInstances.get(id)).filter(Boolean) }
 function pdfOnScreen() { return paneIds.value.some(id => tabs.value.find(tab => tab.doc.id === id)?.doc.kind === 'pdf') }
 const visibleAi = computed(() => !active.value ? [] : aiPanels.value.filter(panel => !panel.doc || paneVisible(panel.doc)))
 // 去文档库时阅读工作区只是藏起来：文档栏与阅读助手原样留着，回来时不必重新加载。
@@ -173,12 +176,15 @@ function openCopy(id: string) {
   const view = readerInstances.get(id)?.getViewState?.() || tab.view
   tabs.value.splice(index + 1, 0, { doc: copy, view })
   // 两栏停在同一个字那一行：新的一栏按这个字落位；原来那一栏变窄、重新断行后也回到这个字（Markdown；PDF 两边本来就按页里的位置对齐）。
-  const align = () => readerInstances.get(id)?.settleAt?.(view)
+  const align = () => readerInstances.get(id)?.settleAt?.(view!)
   if (active.value?.id !== id) { void openDocument(doc).then(() => openBeside(copy.id, 'right')).then(align); return }
   void openBeside(copy.id, 'right').then(align)
 }
-const readerCache = shallowRef<ReaderEntry[]>([])
-const readerInstances = new Map<string, any>()
+const readerInstances = createReaderRegistry(() => active.value?.id, () => paneIds.value)
+const { reader, readerCache, retainReaders, evictReader, visibleReaders, getReaderCacheStats } = readerInstances
+function bindReader(id: string, value: Element | ComponentPublicInstance | null) {
+  readerInstances.bind(id, value as Legacy | null)
+}
 const pendingReads = new Map<string, Promise<Uint8Array>>()
 const selectionAction = ref<{ left: number; top: number }>()
 const selection = shallowRef<DocumentSelection>()
@@ -190,7 +196,6 @@ let captureQuickResize: ResizeObserver | undefined
 let captureQuickMutation: MutationObserver | undefined
 const captureQuickBusy = computed(() => Boolean(captureQuick.value && (captureQuick.value.pending || chatState(sourceId(captureQuick.value.documentId)).request)))
 const captureQuickStatus = computed(() => captureQuick.value?.status || (captureQuick.value && chatState(sourceId(captureQuick.value.documentId)).request ? '阅读助手正在回答这份文档的上一个问题，点「自己提问」查看。' : ''))
-const reader = ref<any>()
 const settingsOpen = ref(false)
 const tourOpen = ref(false), tourFull = ref(false)
 const settingsTab = ref<'appearance' | 'reading' | 'shortcuts' | 'ai' | 'updates'>('appearance')
@@ -625,7 +630,6 @@ function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; 
 // Markdown 回到上次读到的地方：库里只存了比例，比例要按当时阅读区的高度折算——关掉时下面多一条「已框选…」、窗口高矮不同，
 // 再开就差出几十像素。所以另记下标记线那一行的第一个字（和书签、再开一份一样按字落位），和比例一起存；再开时比例对得上就按字落位。
 const MD_ANCHOR_KEY = 'markdown.anchor.v1'
-type MarkdownAnchor = { line: number; part?: number; offset: number; dy?: number; progress: number }
 let markdownAnchors: Record<string, MarkdownAnchor> = {}
 const markdownAnchorsReady = library.getSetting(MD_ANCHOR_KEY).then(value => {
   try { const parsed = JSON.parse(value || '{}'); if (parsed && typeof parsed === 'object') markdownAnchors = parsed } catch { /* 没有记录 */ }
@@ -634,7 +638,7 @@ const markdownAnchorsReady = library.getSetting(MD_ANCHOR_KEY).then(value => {
 function keepMarkdownAnchor(id: string, progress: number | undefined) {
   const instance = readerInstances.get(id)
   if (!instance?.getViewState || progress === undefined || documents.value.find(doc => doc.id === id)?.kind !== 'markdown') return false
-  const view = instance.getViewState()
+  const view = instance.getViewState() as MdView | undefined
   if (view?.line && view.offset !== undefined) markdownAnchors[id] = { line: view.line, part: view.part, offset: view.offset, dy: view.dy, progress }
   else if (markdownAnchors[id]) delete markdownAnchors[id]
   else return false
@@ -677,16 +681,6 @@ function rememberReader() {
 function pauseReader() { dismissCaptureQuick(); reader.value?.suspend?.(); rememberReader(); reader.value = undefined; findPendingDocument = undefined; clearWheelZoom() }
 // 焦点移到另一栏时，原阅读器仍在屏幕上，只交出键盘与 AI 的焦点，不挂起渲染。
 function leaveFocus() { dismissCaptureQuick(); rememberReader(); reader.value = undefined; findPendingDocument = undefined; clearWheelZoom() }
-function bindReader(id: string, value: any) {
-  if (value) readerInstances.set(id, value)
-  if (active.value?.id === id) reader.value = value || undefined
-}
-function retainReaders(entries: ReaderEntry[], id: string) {
-  const retained = retainReaderEntries(entries, id, paneIds.value)
-  for (const entry of readerCache.value) if (!retained.includes(entry)) readerInstances.delete(entry.id)
-  readerCache.value = retained
-}
-function evictReader(id: string) { readerCache.value = readerCache.value.filter(entry => entry.id !== id); readerInstances.delete(id) }
 function readDocument(id: string) {
   let promise = pendingReads.get(id)
   if (!promise) {
@@ -696,12 +690,11 @@ function readDocument(id: string) {
   }
   return promise
 }
-function cacheReader(doc: Doc, bytes: Uint8Array, view: any) {
-  const entry: ReaderEntry = { id: doc.id, doc, bytes, size: bytes.byteLength, view, events: {} }
+function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
   const present = () => readerCache.value.includes(entry) && tabs.value.some(tab => tab.doc.id === entry.id)
   const focused = () => present() && active.value?.id === entry.id
   const shown = () => present() && paneVisible(entry.id)
-  entry.events = {
+  const events: ReaderEntry['events'] = {
     ready: () => { if (focused()) opening.value = false },
     progress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
     selection: value => { if (focused()) selectedContext(value) },
@@ -711,6 +704,7 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: any) {
     // 阅读器要知道这一个「跳转前」真的留下了没有（这本书没在显示、书签已满就没留）：直接回它一声。
     leave: (position: BookmarkPosition, kept: (done: boolean) => void) => { const done = shown() && !!addReturnMark(sourceId(entry.id), position); if (done) bookmarkTick.value++; kept(done) },
   }
+  const entry: ReaderEntry = { id: doc.id, doc, bytes, size: bytes.byteLength, view, events }
   return entry
 }
 // 旧版 WebView 可能没有视图过渡 API。
@@ -1012,7 +1006,7 @@ function anchorOldBookmarks(id: string) {
   const list = bookmarks.get(sourceId(id)), instance = readerInstances.get(id)
   if (!instance?.bookmarkAnchor || !list?.some(mark => mark.position.progress !== undefined && !mark.position.line)) return
   const anchors = new Map<string, { line: number; part: number }>()
-  for (const mark of list) if (!mark.position.line) { const at = instance.bookmarkAnchor(mark.position); if (at?.line) anchors.set(mark.id, at) }
+  for (const mark of list) if (!mark.position.line) { const at = instance.bookmarkAnchor(mark.position); if (at?.line) anchors.set(mark.id, at as { line: number; part: number }) }
   if (anchors.size) { anchorBookmarks(sourceId(id), anchors); bookmarkTick.value++ }
 }
 function addBookmarkHere(id = active.value?.id) {
@@ -1276,7 +1270,7 @@ function moveBookmark(id: string, markId: string, to: { top: number; left: numbe
   const instance = readerInstances.get(id), position: BookmarkPosition | undefined = instance?.bookmarkAt?.(to.top, to.left, to.dock)
   if (!position) return
   let x: number | undefined
-  if (to.dock === 'free') { const at = instance.bookmarkPlace?.(position); if (at && at.left > at.edge) x = Math.round((to.left - at.edge) / (at.left - at.edge) * 1000) / 1000 }
+  if (to.dock === 'free') { const at = instance!.bookmarkPlace?.(position); if (at && at.left > at.edge) x = Math.round((to.left - at.edge) / (at.left - at.edge) * 1000) / 1000 }
   placeBookmark(sourceId(id), markId, { position, flip: to.flip, x })
   bookmarkTick.value++
 }
@@ -1864,7 +1858,7 @@ function monitorCaptureQuick() {
   captureQuickFrame = 0
   captureQuickResize?.disconnect(); captureQuickMutation?.disconnect()
   captureQuickResize = new ResizeObserver(scheduleCaptureCheck)
-  const elements: HTMLElement[] = reader.value?.getCaptureElements?.(captureQuick.value?.selection) || []
+  const elements: HTMLElement[] = reader.value?.getCaptureElements?.(captureQuick.value?.selection!) || []
   const slot = elements.find(element => element.matches('.page-slot'))
   for (const element of [document.querySelector('.reading-main'), ...elements]) if (element) captureQuickResize.observe(element)
   if (slot) {
@@ -2163,7 +2157,7 @@ function paneResizeEnd(element: Element, cancelled = false) {
     freezeArticles(false)
     if (pdfOnScreen()) {
       const targets = visibleReaders().filter(instance => instance.holdPanelResize)
-      for (const target of targets) target.holdPanelResize(false, fitAfterPanelResize)
+      for (const target of targets) target.holdPanelResize!(false, fitAfterPanelResize)
       if (!targets.length && fitAfterPanelResize) fitRequest.value++
     }
     fitAfterPanelResize = false
@@ -2429,9 +2423,6 @@ async function listenForFileDrop() {
     })
     if (disposed) unlisten(); else stopDropListening = unlisten
   } catch (error) { notify(`无法接收拖入的文件：${reason(error)}`) }
-}
-function getReaderCacheStats() {
-  return readerCache.value.map(entry => ({ id: entry.id, bytes: entry.size, active: active.value?.id === entry.id, ...readerInstances.get(entry.id)?.getCacheStats?.() }))
 }
 defineExpose({ reader, getReaderCacheStats })
 // 复制带公式的文字时，剪贴板里放 TeX 源码，不是一列拆开的符号。
