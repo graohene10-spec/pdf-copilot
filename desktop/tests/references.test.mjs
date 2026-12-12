@@ -1246,3 +1246,303 @@ test('非空目录或未启用罗马章界时折行限定和后件标题沿用�
     assert.deepEqual(result.links.get(2).map(l => [l.label, l.target.page]), [['Ex. 1', 2], ['Ex. 1', 2]])
   }
 })
+
+test('章末序号从 1、2 起号，跨页可漏题；保留星标后的数字位置、全角标签和同章前文的引用', () => {
+  const a = page(1, item('第一章 纸盒', 40, 650), item('参见习题１和习题4。', 40, 610),
+    item('§1.2 折边', 40, 580), item('习 题', 230, 540), item('*~１．设纸盒有盖。', 40, 510))
+  const b = page(2, item('２．求折边的长度。', 40, 650), item('4.用习题２的办法折出另一条边。', 40, 610))
+  const c = page(3, item('第二章 丝带', 40, 650), item('再看习题1和习题4。', 40, 610),
+    item('练习', 40, 580), item('1.画出绳结。', 40, 550), item('2.找出交点。', 40, 520))
+  const options = { outline: [{ title: '纸盒', page: 1, depth: 0 }, { title: '丝带', page: 3, depth: 0 }] }
+  const { definitions, links } = read([c, b, a], options)
+  assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label, d.page]), [
+    ['exercise', '1', '１', 1], ['exercise', '2', '２', 2], ['exercise', '4', '4', 2],
+    ['exercise', '1', '1', 3], ['exercise', '2', '2', 3],
+  ])
+  assert.equal(definitions[0].x, 52)
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [['习题１', definitions[0]], ['习题4', definitions[2]]])
+  assert.deepEqual(links.get(2).map(l => l.target), [definitions[1]])
+  assert.deepEqual(links.get(3).map(l => l.target), [definitions[3]])
+})
+
+test('同章多组简单题号只在组内回指，缩写和并列项不借别组的号', () => {
+  const p = chapterRows(1, 'Chapter 3', 'For the red cord, compare Exercise 1.',
+    'Exercises', '1. Show that the cord fits.', '2. Apply Ex. 1 to a knot.', '3. Repeat Exs. 1 and 2.',
+    'EXERCISES *', '1 Prove the bound using Ex. 3.', '2 Give another proof of Exercise 1.', '3 Check the blue knot.')
+  const { definitions, links } = read([p])
+  assert.deepEqual(definitions.map(d => d.label), ['1', '2', '3', '1', '2', '3'])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [
+    ['Ex. 1', definitions[0]], ['Exs. 1', definitions[0]], ['2', definitions[1]], ['Exercise 1', definitions[3]],
+  ])
+})
+
+test('简单题号的并列和范围不延伸到新分句或数量', () => {
+  for (const [text, expected] of [
+    ['By Exercise 1, 2 is the width of the rim.', ['1']],
+    ['由习题2，1 + 1 正好是边长。', ['2']],
+    ['由习题1，2 是底面直径。', ['1']],
+    ['Compare Exercises 1, 2 and 3.', ['1', '2', '3']],
+    ['Try Exercise 1 and 2.', ['1', '2']],
+    ['再看习题1、2。', ['1', '2']],
+    ['比较习题1，2和3。', ['1', '2', '3']],
+    ['Redo Exs. 1, 2, using a shorter cup.', ['1', '2']],
+    ['Using Exercises 1, 2, 3 ≥ r.', ['1', '2']],
+    ['Extend Exercise 1 to 3 dimensions.', ['1']],
+    ['Apply Exercises 1 and 2 to 3 × 3 grids.', ['1', '2']],
+    ['Compare Exercises 1 to 3.', ['1', '3']],
+    ['Use Exercise 1 and 2 cm of tape.', ['1']],
+    ['用习题1和2阶方阵举例。', ['1']],
+    ['对照习题1与2元方程。', ['1']],
+    ['由习题1与2推出边长。', ['1', '2']],
+  ]) {
+    const p = chapterRows(1, 'Chapter 2', text, 'Exercises', '1. Draw a cup.', '2. Find its height.', '3. Mark the rim.')
+    assert.deepEqual(read([p]).links.get(1).map(l => l.target.number), expected, text)
+  }
+})
+
+test('并列数字在行尾时看同栏下一行的量词，折行的真正并列仍可点', () => {
+  const p = chapterRows(1, 'Chapter 2', 'Use Exercise 1 and 2', '× 2 tiles.',
+    '比较习题1和2', '阶方阵的画法。', 'Use Exercises 1 and 2', 'to mark the tiles.',
+    'Exercises', '1. Draw a tile.', '2. Find its width.', '3. Add a border.',
+    '4. For the border in Exercises 1 and 2, 3', 'rows will cover the sheet.')
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.label]),
+    [[1, 'Exercise 1'], [3, '习题1'], [5, 'Exercises 1'], [5, '2'], [11, 'Exercises 1'], [11, '2']])
+})
+
+test('独立的节标题隔开同页题组，正文不跨节借号；题干末尾的章号不是新章', () => {
+  const p = page(1, item('1. Coloured cards', 160, 670), item('For cards try Exercise 2.', 40, 640),
+    item('Exercises', 40, 610), item('1. Show that the colours match (see', 40, 580), item('Chapter II).', 40, 560),
+    item('2. Find a blue pair.', 40, 530), item('2. Paper rings', 160, 500), item('For rings try Exercise 2.', 40, 470),
+    item('Exercises', 40, 440), item('1. Draw a ring.', 40, 410), item('2. Cut the ring.', 40, 380))
+  const { links, definitions } = read([p])
+  assert.deepEqual(links.get(1).map(l => l.target), [definitions[1], definitions[3]])
+})
+
+test('简单题号不接章页限定、折行的限定、索引和非本组的例题，已有例题匹配优先', () => {
+  const p = page(1, item('Chapter 4', 40, 675), item('Example 1. A red knot.', 40, 650),
+    item('见第3章习题2和第1章', 40, 620), item('习题2)。', 40, 600),
+    item('Compare Exercises 1 and 2, Chap. III.', 40, 570), item('See Ex. 2, p. 17.', 40, 540),
+    item('Compare Example 2 and Ex. 1.', 40, 480),
+    item('Exercises', 40, 450), item('1. Find a long cord.', 40, 420), item('2. Use Exercise 1 to tie it.', 40, 390),
+    item('INDEX', 40, 350), item('Paper knots, Exercise 1', 40, 320))
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.label, l.target.label]), [['Ex. 1', 'Example 1'], ['Exercise 1', '1']])
+})
+
+test('没有题组证据的序号、标题、算式、跳号和过远的续号不产生定义或链接', () => {
+  for (const rows of [
+    ['1. Show the pattern.', '2. Repeat Exercise 1.'],
+    ['Exercises', '1. Show the pattern.', 'Section 2', '2. Use Exercise 1 for the beads.'],
+    ['Exercises', '1.5 + 2 = x', '2.0 + 3 = y', '3. Show the sum.'],
+    ['Exercises', '1. Silver beads', '2. Red beads', '3. Wooden beads'],
+    ['Exercises', '1. Find the thread.', '3. Use Exercise 1 for the beads.'],
+    ['Exercises', '1. Find the thread.', 'Notes', '2. Use Exercise 1 for the beads.'],
+  ]) assert.deepEqual(read([chapterRows(1, ...rows)]), { definitions: [], links: new Map() }, rows.join(' / '))
+  const result = read([chapterRows(1, 'Exercises', '1. Show the pattern.', '2. Find a matching bead.'),
+    chapterRows(4, '3. Repeat Exercise 1.')])
+  assert.deepEqual(result.definitions.map(d => d.number), ['1', '2'])
+  assert.equal(result.links.size, 0)
+})
+
+test('无题号标点的题组只认组内回指，不能从前文或下一章跳入', () => {
+  const p = chapterRows(1, 'Chapter 1', 'For the red bead see Exercise 2.', 'Exercises',
+    '1 Prove this using Exercise 2.', '2 Show the converse of Exercise 1.',
+    'Chapter 2', 'For the clasp use Exercise 1.')
+  const { links, definitions } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.target]), [[4, definitions[0]]])
+})
+
+test('章末简单题号的节、页限定管到整串，句界之后仍可引用本章习题', () => {
+  const p = chapterRows(1, 'Chapter 4', 'See §3, Exercise 1 and Exercise 2.',
+    'Try Exercises 1 through 2 of Section 3.',
+    'See Exercise 2 on page 12.', 'Try Exs. 1 and 2,', 'Sec. 3.',
+    '参见第9页习题1和2。再看上节的习题1。', '见第2章的习题2。再看习题1。',
+    'In Exercise 1, the cup is blue. Try Exercise 2 of Chapter 5.',
+    'Exercises', '1. Cut a strip.', '2. Find the strip length.')
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.label]), [[7, '习题1'], [8, 'Exercise 1']])
+})
+
+test('章末题号的限定可在并列末项、括号或下一行，不改变同号例题的匹配', () => {
+  const a = chapterRows(1, 'Chapter 1', 'Exercises', '1. Draw a star.', '2. Find a point.', '3. Mark the centre.')
+  const b = chapterRows(2, 'Chapter 2', 'See Exercises 1, 2, and 3 of Chapter 1.',
+    'Try Exercises 1, 2 and 3 of Chapter 1.', 'Try Exercise 2 (Chapter 1). See Exercise 2.',
+    'Fold the tile as in Exercise 2', 'of Chapter 1.', 'For the edge compare Ex 3', 'p. 47.',
+    'Try Exercises 1 and', '2, Sec. 3.', '参见习题1、2（见第9页）。',
+    'Example 1. A red tile.', 'See Ex. 1 (Chapter 1).',
+    'Exercises', '1. Draw a tile.', '2. Find its area.', '3. Mark a corner.')
+  const { links } = read([a, b])
+  assert.deepEqual(links.get(2).map(l => [l.segments[0].item, l.segments[0].start, l.target.page, l.target.label]), [
+    [3, b.items[3].str.lastIndexOf('Exercise'), 2, '2'], [12, 4, 2, 'Example 1'],
+  ])
+})
+
+test('分题和外层括号不隔断整串题号的章限定，无限定的分题仍连到本章题头', () => {
+  const p = chapterRows(1, 'Chapter 2', 'See Exercise 2(a) of Chapter 1. Try Exercise 3.',
+    'Compare Exercises 1 and 2(ii) of Chapter 1.', '参见习题2（a）（第1章）。',
+    'See Chapter 1 (Exercise 2).', 'Try (Exercise 2(b)) of Chapter 1.',
+    'For the dial see Exercise 2(a).', 'See Exercise 2(a) and (b) of Chapter 1.',
+    'Exercises', '1. Draw a clock.', '2. Find the angle between its hands.', '3. Mark noon.')
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.label, l.target.label]), [
+    [1, 'Exercise 3', '3'], [6, 'Exercise 2', '2'],
+  ])
+})
+
+test('章末位置或括号内的参见也能限定题号，不越过另一处独立引用', () => {
+  const p = chapterRows(1, 'Chapter 3', 'Use Exercises 1 and 2 at the end of Chapter II.',
+    '参见第1章末的习题2。另见本章末的习题1。', 'See Exercise 2(a) (see Chapter 1).',
+    'Compare Exercise 1 with Exercise 2 (cf. Chap. II).', '参照习题2（参见第1章）。',
+    'Exercises', '1. Draw a fan.', '2. Find the angle of a fold.')
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.label]), [[2, '习题1'], [4, 'Exercise 1']])
+})
+
+test('Ch. 和相对章号限定整串序号题，保留同一句中的独立本章引用', () => {
+  const p = chapterRows(1, 'Chapter 2', 'See Ch. 1, Exercise 2.',
+    'Compare Exercises 1 & 2 of Ch. I.', '参见习题1和2（上章），再看习题1（本章）。',
+    '见习题2（参见前一节）。', 'In the previous chapter, see Exercises 1 and 2.',
+    'See Exercise 2 (preceding section). Try Exercise 1 (this chapter).',
+    '参见习题2（上一小节）。', 'Exercises', '1. Draw a spoon.', '2. Find the handle length.')
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.segments[0].start, l.label]),
+    [[3, p.items[3].str.lastIndexOf('习题'), '习题1'], [6, p.items[6].str.lastIndexOf('Exercise'), 'Exercise 1']])
+})
+
+test('外章、附录和外册限定阻止本地补连，参见词不隔断限定，句号隔断', () => {
+  const p = chapterRows(1, 'Chapter 2', 'In Chapter I, see Exercise 2. Try Exercise 1.',
+    'See Exercises 1 and 2 of Appendix A.', 'See Appendix A, Exercise 2.',
+    'Try Exercise 2 (Appendix B).', 'For hinges see §A.1, Exercise 2.',
+    'For locks see Vol. III, Ex. 2.', '见附录Ａ的习题2。另见习题1（附录B）。',
+    '参见上册习题2和3。再看本册习题1。', 'See Chapter 1. See Exercise 3.',
+    'Exercises', '1. Draw a lid.', '2. Find a hinge.', '3. Choose a lock.')
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.label]), [
+    [1, 'Exercise 1'], [8, '习题1'], [9, 'Exercise 3'],
+  ])
+})
+
+test('独立章标题不限定下一行的参见，折行的外章引文仍有限定', () => {
+  const p = page(1, item('Chapter 3', 40, 680), item('See Exercise 1 for the red loop.', 40, 660),
+    item('For the blue loop in Chapter 2,', 40, 640), item('see Exercise 2 on knots.', 40, 620),
+    item('Exercises', 40, 600), item('1. Draw a loop.', 40, 580), item('2. Measure the blue loop.', 40, 560))
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.label]), [[1, 'Exercise 1']])
+})
+
+test('文献号限定整串简单题号，方括号外的本章习题和同号例题仍可点', () => {
+  const p = chapterRows(1, 'Chapter 2', 'Example 1. A blue dial.',
+    'See Exercises 1 and 2 of [7].', 'Compare Exs. 1, 2(a) in Ref. [9].',
+    'See [7, Exercise 2]. Try Exercise 1.', 'See [8, Ex. 1].', 'Compare Exercise 2 in [7, p. 56].',
+    'Exercises', '1. Find the hour.', '2. Draw the hands.')
+  const { links } = read([p])
+  assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.label, l.target.label]), [
+    [3, 'Exs. 1', 'Example 1'], [4, 'Exercise 1', '1'], [5, 'Ex. 1', 'Example 1'],
+  ])
+})
+
+test('卷级书签下中英文章节标题隔开题组，同章多段节号共用章末题', () => {
+  const options = { outline: [{ title: 'Folding', page: 1, depth: 0 }] }
+  for (const [first, second, same] of [
+    ['§1.1 Walls', '§1.2 Roofs', true],
+    ['§1.1 Walls', '§2.1 Boats', false],
+    ['Chapter 1. Walls', 'Section 2.1 Boats', false],
+    ['Chapter 1 Walls', 'Chapter 2: Boats', false],
+    ['Chapter I: Walls', 'Chapter II: Boats', false],
+    ['Chapter I: Walls', '§1.2 Roofs', true],
+    ['§1.1纸墙', '§1.2屋顶', true],
+    ['第十一章 纸墙', '§11.2 屋顶', true],
+    ['第一章 纸桥', '第二章纸船', false],
+    ['第一章 纸桥', '第二节纸船', false],
+  ]) {
+    const a = chapterRows(1, first, 'For walls try Exercise 1.')
+    const b = chapterRows(2, second, 'For folds try Exercise 2.', 'Exercises', '1. Draw a fold.', '2. Find the crease length.')
+    const { links } = read([a, b], options)
+    assert.deepEqual([...links].map(([page, ls]) => [page, ls.map(l => l.target.number)]),
+      same ? [[1, ['1']], [2, ['2']]] : [[2, ['2']]], first + ' / ' + second)
+  }
+})
+
+test('正文缺章标题时用书签章号核对首个多段节号，归属不明的上文不借题号', () => {
+  const a = chapterRows(1, 'For boxes try Exercise 1.')
+  const b = chapterRows(2, '§2.1 Lids', 'For lids try Exercise 2.', 'Exercises', '1. Draw a lid.', '2. Find its area.')
+  for (const [title, same] of [['Chapter 1 Boxes', false], ['Chapter 2 Boxes', true], ['第二章纸盒', true],
+    ['Chapter II: Boxes', true], ['Volume 1', false]]) {
+    const { links } = read([a, b], { outline: [{ page: 1, title, depth: 0 }] })
+    assert.deepEqual([...links].map(([p, ls]) => [p, ls.map(l => l.target.number)]),
+      same ? [[1, ['1']], [2, ['2']]] : [[2, ['2']]], title)
+  }
+})
+
+test('书签指向页中的新章时，以首个节标题分界，页首上文不能借新章的题', () => {
+  const a = chapterRows(1, '第一章 纸灯', '习题', '1. 画出灯架。', '2. 求灯罩面积。')
+  const b = chapterRows(2, '灯罩面积见习题2。', '§2.1 纸船', '船底见习题1。', '§2.2 船舷',
+    '船舷见习题2。', '习题', '1. 画出船底。', '2. 计算船舷高度。')
+  const outline = [{ page: 1, title: '第一章 纸灯', depth: 0 }, { page: 2, title: '第二章 纸船', depth: 1 }]
+  const { links } = read([a, b], { outline })
+  assert.deepEqual(links.get(2).map(l => [l.segments[0].item, l.target.page, l.target.number]),
+    [[2, 2, '1'], [4, 2, '2']])
+})
+
+test('同章换节时结束上组回指，只有一组章末题时保留跨节前引', () => {
+  const outline = [{ page: 1, title: '第一章 纸艺', depth: 0 }]
+  const start = ['第一章 纸艺', '§1.1 纸扇']
+  const end = ['习题', '1. 画出船底。', '2. 用习题1的图求面积。']
+  for (const title of ['§1.2纸船', '1.2.1 纸船的折法与装饰', '1.2', '1.2: 纸船', '§1.2：纸船',
+    'Section 1.2: Boats', 'Section 1.2. Boats', '§1.2. Boats']) {
+    const p = chapterRows(1, ...start, '习题', '1. 画出扇面。', '2. 求扇面面积。', title, '船底见习题1。', ...end)
+    const { links, definitions } = read([p], { outline })
+    assert.deepEqual(links.get(1).map(l => [l.segments[0].item, l.target]), [[9, definitions[2]]], title)
+  }
+  const one = chapterRows(1, ...start, '画法见习题1。', '§1.2纸船', ...end)
+  const { links, definitions } = read([one], { outline })
+  assert.deepEqual(links.get(1).map(l => l.target), [definitions[0], definitions[0]])
+})
+
+test('正文回顾中紧贴汉字的节号不划分题组', () => {
+  const p = chapterRows(1, '§3.1 木箱', '参见习题1。', '§2.1介绍过的榫头，在这里也可使用',
+    '§1.2关于箱底的说明同样适用.', '习题', '1. 画出木箱。', '2. 求箱盖面积。')
+  const { links } = read([p], { outline: [{ page: 1, title: '木工', depth: 0 }] })
+  assert.deepEqual(links.get(1).map(l => l.label), ['习题1'])
+})
+
+test('正文缩进的段首节号不换章，同样缩进的居中节标题仍能换章', () => {
+  for (const [title, expected] of [['§3.2 木桌', ['1', '2']], ['§4.1 木桌', ['2']]]) {
+    const p = page(1, item('§3.1 木板', 40, 670), item('木板长度的算法和图解见习题1。', 40, 640, 168),
+      item('§1.2 给出了另一种算法', 64, 610), item('若将木板拼成方桌就要另算面积', 40, 580, 168),
+      item(title, 64, 550, 120), item('桌面面积见习题2。', 40, 520), item('习题', 40, 490),
+      item('1. 求木板长度。', 40, 460), item('2. 计算桌面面积。', 40, 430))
+    const { links } = read([p], { outline: [{ title: '木工', page: 1, depth: 0 }] })
+    assert.deepEqual(links.get(1).map(l => l.target.number), expected)
+  }
+})
+
+test('中文段首排满一行或折行引文以句点收尾时，行首章号不截断本章习题', () => {
+  const a = page(1, item('第三章纸灯', 40, 670), item('灯罩见习题2。', 40, 640),
+    item('第一章介绍了怎样从方纸中剪出一个圆形', 64, 610, 216),
+    item('这里把圆形折成灯罩（也可参见另一本书的', 40, 590, 240),
+    item('第五章前两节).', 40, 570), item('习题', 40, 540),
+    item('1. 画出灯架。', 40, 510), item('2. 求灯罩半径。', 40, 480))
+  const { links } = read([a], { outline: [{ title: '纸艺', page: 1, depth: 0 }] })
+  assert.deepEqual(links.get(1).map(l => l.label), ['习题2'])
+})
+
+test('题内不跳回本题，附录不续号，无标题重新起号时也不从前文猜题组', () => {
+  const rows = ['Chapter 4', 'For cups try Exercise 2.', 'Exercises', '1. Draw a cup.',
+    '2. Compare Exercise 1 and 2.', 'Use Exercise 2 for the rim.', 'Table 4.1. Data for Exercise 2.']
+  const appendix = read([chapterRows(1, ...rows, 'Appendix B', '3. Use Exercise 2 for the lid.')])
+  assert.deepEqual(appendix.definitions.filter(d => d.kind === 'exercise').map(d => d.number), ['1', '2'])
+  assert.deepEqual(appendix.links.get(1).map(l => [l.segments[0].item, l.target.number]), [[1, '2'], [4, '1'], [6, '2']])
+  const restart = read([chapterRows(1, ...rows, '1. Find a lid.', '2. Draw a rim.')])
+  assert.deepEqual(restart.links.get(1).map(l => l.target.number), ['1', '2'])
+})
+
+test('有书签时独立节号仍分组，单独的习题书签不能给同页上文划章', () => {
+  const tail = ['Exercises', '1. Draw a box.', '2. Measure the base.']
+  const p = chapterRows(1, 'Chapter 4', 'Section 1', 'For lids use Exercise 2.', 'Section 2', 'For boxes try Exercise 1.', ...tail)
+  const { links } = read([p], { outline: [{ title: 'Chapter 4', page: 1, depth: 0 }] })
+  assert.deepEqual(links.get(1).map(l => l.label), ['Exercise 1'])
+  const unknown = read([chapterRows(1, 'For lids try Exercise 2.', ...tail)], { outline: [{ title: 'Exercises', page: 1, depth: 1 }] })
+  assert.equal(unknown.links.size, 0)
+})
