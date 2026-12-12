@@ -477,25 +477,26 @@ function measureBlocks() {
   measurePending = true
   measuredKey = layoutKey()
   const blocks = [...article.querySelectorAll<HTMLElement>(':scope > div')]
-  let index = 0
+  let index = 0, batchSize = 2
   const step = () => {
     if (run !== measureRun || !article.isConnected) return
     // 收起来的阅读器量不出高度：等回到前台再量（resume 里重来）。
     if (!active) return
     if (widthDragging) { pausedBatch = step; return }
-    const until = performance.now() + 6, scale = zoom.value || 1
-    while (index < blocks.length && performance.now() < until) {
-      // 每三组一起展开，读完高度再写回，避免每组都强制排版。
-      const batch = blocks.slice(index, index + 3)
-      for (const block of batch) block.style.contentVisibility = 'visible'
-      const heights = batch.map(block => block.getBoundingClientRect().height / scale)
-      batch.forEach((block, i) => {
-        block.style.contentVisibility = ''
-        block.style.containIntrinsicBlockSize = 'auto ' + heights[i] + 'px'
-      })
-      index += batch.length
-    }
+    // 每批量完都让出主线程。公式密集时缩小下一批，排版轻时仍能一起量三组。
+    const began = performance.now(), scale = zoom.value || 1
+    const batch = blocks.slice(index, index + batchSize)
+    for (const block of batch) block.style.contentVisibility = 'visible'
+    const heights = batch.map(block => block.getBoundingClientRect().height / scale)
+    batch.forEach((block, i) => {
+      block.style.contentVisibility = ''
+      block.style.containIntrinsicBlockSize = 'auto ' + heights[i] + 'px'
+    })
+    index += batch.length
     keepHolding()
+    const elapsed = performance.now() - began
+    if (elapsed > 32 && batchSize > 1) batchSize--
+    else if (elapsed < 16 && batchSize < 3) batchSize++
     if (index < blocks.length) requestIdleCallback(step, { timeout: 120 })
     else { measurePending = false; holding = undefined; inkSchedule(); progress(); centerOutline() }
   }
@@ -787,6 +788,8 @@ async function renderDocument() {
             if (active && body.value!.lastElementChild!.getBoundingClientRect().bottom >= view.getBoundingClientRect().bottom) {
               streaming = true
               emit('ready', { text, headings: headings.value })
+              // 等首帧开始绘制后再申请空闲时间，避免同一帧继续追加屏外公式。
+              await new Promise(requestAnimationFrame)
             }
           }
         }
