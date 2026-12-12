@@ -1,4 +1,4 @@
-import type { Director, Point } from './director'
+import { click, type Point, type Stage } from './director'
 import { outline, type PlanScene } from './lesson-outline'
 import { learn, freshLearn, type LearnScene } from './lesson-learn'
 import { links, type LinksScene } from './lesson-links'
@@ -247,7 +247,6 @@ export const DS_MODELS = [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }, { id
 export const replyLength = TEXT.reply.join('').length
 
 export type Caption = { text: string; keys?: string[]; mouse?: boolean | 'left' | 'right'; top?: boolean }
-type Stage = Director['api']
 export type Play = (stage: Stage, scene: Scene, say: (caption: Caption | string) => void) => Promise<void>
 type Lesson = { id: string; title: string; note: string; steps: number; play: Play }
 
@@ -267,11 +266,6 @@ async function select(stage: Stage, scene: Scene, zoom: number, ms = 1000) {
 function below(stage: Stage, scene: Scene, width: number) {
   const corner = stage.locate('.tw-page', [0, 0]), tip = stage.locate('.tw-b')
   scene.cardAt = { x: Math.max(48, Math.min(tip.x - corner.x - width / 2, 552 - width)), y: tip.y - corner.y + 22 }
-}
-
-async function click(stage: Stage, target: string, at?: [number, number]) {
-  await stage.move(target, { at })
-  await stage.click()
 }
 
 const setup: Play = async (stage, scene, say) => {

@@ -1,7 +1,5 @@
-import type { Director } from './director'
+import { click, type Stage } from './director'
 import type { Play, Scene } from './lessons'
-
-type Stage = Director['api']
 
 /** 学习一课：走到哪一步、第 5 章勾上没有、对话里出现了几条、最后一条回答写出几个字、四道题各选了哪项和几分把握、交了没有、检查题点开没有、大纲上正在学和学过几个、对话往回翻了多少。 */
 export type LearnScene = {
@@ -58,10 +56,6 @@ export const TURNS: Turn[] = [
 export const PLAN_TURN = 4
 const spoken = (turn: number) => { const item = TURNS[turn]!; return 'say' in item ? item.say.join('').length : 0 }
 
-async function click(stage: Stage, target: string, at?: [number, number]) {
-  await stage.move(target, { at })
-  await stage.click()
-}
 /* 新的一条出现，再让助手把这条一个字一个字写出来。 */
 async function write(stage: Stage, scene: Scene, turn: number, ms: number) {
   scene.learn.shown = turn + 1; scene.learn.typed = 0

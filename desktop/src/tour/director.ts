@@ -31,7 +31,12 @@ function damp(item: Axis, time: number, dt: number) {
   item.now = item.goal + (gap + carry) * decay
 }
 
-export type Director = ReturnType<typeof createDirector>
+export type Stage = ReturnType<typeof createDirector>['api']
+
+export async function click(stage: Stage, target: string, at?: [number, number]) {
+  await stage.move(target, { at })
+  await stage.click()
+}
 
 export function createDirector(parts: { viewport: () => HTMLElement | null; world: () => HTMLElement | null; camera: () => HTMLElement | null; cursor: () => HTMLElement | null; ripples: () => HTMLElement | null }) {
   const camera = { x: axis(WORLD.width / 2), y: axis(WORLD.height / 2), zoom: axis(1) }

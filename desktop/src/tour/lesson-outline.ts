@@ -1,4 +1,4 @@
-import type { Point } from './director'
+import { click, type Point } from './director'
 import type { Play } from './lessons'
 import { TURNS, WISH, freshLearn, type LearnScene } from './lesson-learn'
 
@@ -65,12 +65,6 @@ const freshPlan = (): PlanScene => ({
 /* 助手栏里接着「学习」一课那段对话：学完了第一步，停在最后一句「答对」。 */
 const learned = (): LearnScene => ({ ...freshLearn(), stage: 'teach', ticked: true, shown: TURNS.length - 2, picked: [1, 0, 1, 2], sure: [2, null, null, null], sent: [true, true, true, true], opened: true, current: 1, passed: 1 })
 const REPLY = TURNS.length - 1
-
-type Stage = Parameters<Play>[0]
-async function click(stage: Stage, target: string, at?: [number, number]) {
-  await stage.move(target, { at })
-  await stage.click()
-}
 
 export const outline: Play = async (stage, scene, say) => {
   // 从文档库开始，最后停在书里：循环回到开头时不用等文档库视图退场。
