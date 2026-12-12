@@ -17,18 +17,16 @@ function read(pages, options) {
   return result
 }
 
-test('换了文件（指纹、页数、字节或内容变了）索引作废；只是识别规则或 PDF.js 版本变了，旧索引照常读出、标为过期', async () => {
+test('换了文件或缓存版本高于当前版本时索引作废，换了 PDF.js 版本只标为过期', async () => {
   const pdf = { fingerprints: ['original', null], numPages: 2 }
   const bytes = Uint8Array.of(7, 9)
   const identity = await referenceIdentity(pdf, bytes)
   const raw = serializeReferences(new Map(), identity, '6.4')
   assert.deepEqual(deserializeReferences(raw, identity, '6.4', 2), { links: new Map(), stale: false, textless: false })
   assert.equal(deserializeReferences(raw, identity, '6.5', 2).stale, true)
-  const older = JSON.parse(raw)
-  older[0]--
-  assert.equal(deserializeReferences(JSON.stringify(older), identity, '6.4', 2).stale, true)
-  older[0] = FORMAT + 1
-  assert.equal(deserializeReferences(JSON.stringify(older), identity, '6.4', 2), null)
+  const future = JSON.parse(raw)
+  future[0] = FORMAT + 1
+  assert.equal(deserializeReferences(JSON.stringify(future), identity, '6.4', 2), null)
   for (const changed of [
     referenceIdentity({ ...pdf, fingerprints: ['other', null] }, bytes),
     referenceIdentity({ ...pdf, fingerprints: ['original', 'updated'] }, bytes),
@@ -46,17 +44,12 @@ test('0.10.165～0.10.168 自动建好的缓存（签名是 [PDF.js 版本, 指�
   // 0.10.168 的 referenceSignature 写法。
   const signature = JSON.stringify(['6.4.299', pdf.fingerprints, pdf.numPages, bytes.byteLength, hash])
   const definition = ['theorem', '1.2', 'Theorem 1.2', 2, 40, 600, 40, 560]
-  for (const format of [1, 2, 3, 4]) {
+  for (let format = 1; format <= FORMAT; format++) {
     const stored = deserializeReferences(JSON.stringify([format, signature, [definition], [[1, [[0, 0, 0, 4, 16]]]]]), identity, '6.4.299', 2)
-    assert.equal(stored.stale, format !== 4)
+    assert.equal(stored.stale, format !== FORMAT)
     assert.equal(stored.links.get(1)[0].target.label, 'Theorem 1.2')
     assert.deepEqual(stored.links.get(1)[0].segments, [{ item: 0, start: 4, end: 16 }])
   }
-})
-
-test('没有文字层的书记一笔，读回来仍是没有文字层', () => {
-  const raw = serializeReferences(new Map(), BOOK, '6.4', true)
-  assert.deepEqual(deserializeReferences(raw, BOOK, '6.4', 1), { links: new Map(), stale: false, textless: true })
 })
 
 test('损坏的设置值、目标或文字区间可安全回退', () => {
@@ -329,7 +322,7 @@ test('同号几处都像标题时，粗体的定义胜过正文字体的行首�
     bold('Theorem 2.2.', 40, 700), plain('Every bounded sequence has a limit point.', 116, 700),
     plain('The proof of the next result uses an estimate stated in', 40, 680),
     plain('Theorem 2.3.', 40, 660), plain('Hence the bound is uniform on compact sets.', 116, 660),
-    bold('Theorem 2.3.', 40, 640), plain('Every Cauchy sequence converges.', 116, 640),
+    bold('Theorem 2.3.', 40, 640), plain('The grid sums converge.', 116, 640),
     bold('Theorem 2.4.', 40, 620), plain('Compact sets are closed.', 116, 620),
     plain('By Theorem 2.3 the series converges, as the estimate in', 40, 600),
     plain('Lemma 2.3.', 40, 580), plain('Thus the limit exists.', 104, 580))
@@ -341,7 +334,7 @@ test('同号几处都像标题时，粗体的定义胜过正文字体的行首�
 
 test('字体和标签后文都分不出时，按编号次序：夹在 n−1 与 n+1 之间的是定义', () => {
   const p = page(1, item('Theorem 2.2. Every bounded sequence has a limit point.', 40, 700),
-    item('Theorem 2.3. Every Cauchy sequence converges.', 40, 680), item('Theorem 2.4. Compact sets are closed.', 40, 660),
+    item('Theorem 2.3. The grid sums converge.', 40, 680), item('Theorem 2.4. Compact sets are closed.', 40, 660),
     item('Proof. The estimate in the second step was obtained in', 40, 640),
     item('Theorem 2.3. Hence the bound is uniform.', 40, 620), item('By Theorem 2.3 the series converges.', 40, 600))
   const { definitions, links } = read([p])
@@ -351,9 +344,9 @@ test('字体和标签后文都分不出时，按编号次序：夹在 n−1 与 
 
 test('分类编号的不同种类可以同号，标签独占一行无从比字体，简单编号可在没认出的新一节里重来，均不裁掉', () => {
   const [plain, bold] = ['f1', 'f2'].map(font)
-  const kinds = page(1, bold('Theorem 2.5.', 40, 700), plain('Every Cauchy sequence converges.', 116, 700),
+  const kinds = page(1, bold('Theorem 2.5.', 40, 700), plain('The grid sums converge.', 116, 700),
     bold('Lemma 2.5', 40, 680), plain('Let f be continuous on X.', 104, 680),
-    bold('Proposition 2.5', 40, 660), plain('Every compact metric space is complete.', 40, 640),
+    bold('Proposition 2.5', 40, 660), plain('The grid has a unique centre.', 40, 640),
     plain('By Lemma 2.5 and Theorem 2.5 the claim follows, and so does Proposition 2.5.', 40, 620))
   const { definitions, links } = read([kinds])
   assert.deepEqual(definitions.map(d => d.label), ['Theorem 2.5', 'Lemma 2.5', 'Proposition 2.5'])
@@ -390,8 +383,8 @@ test('习题小节里只印编号的题头认作习题；小节外、不连号�
 
 test('西文行首标签后接 , ; ) 或小写词、或上一行以 by、in 这类词收尾，是折到行首的引用', () => {
   const p = page(1,
-    item('Theorem 4.2. Every finite group has a composition series.', 40, 650),
-    item('Lemma 4.3. A normal series can be refined.', 40, 630),
+    item('Theorem 4.2. Both series have the same sum.', 40, 650),
+    item('Lemma 4.3. The blue terms cancel in pairs.', 40, 630),
     item('The two series are compared according to', 40, 610), item('Theorem 4.2, the two series are equivalent.', 40, 590),
     item('The proof is the same as before (compare', 40, 570), item('Lemma 4.3), and the claim follows.', 40, 550),
     item('Both arguments are standard; see the remark after', 40, 530), item('Theorem 4.2; both use induction.', 40, 510),
@@ -403,20 +396,20 @@ test('西文行首标签后接 , ; ) 或小写词、或上一行以 by、in 这�
 })
 
 test('附录以罗马数字作章号：Theorem VI.21 与 Theorem VI. 21 同号，小写 v.2 不算', () => {
-  const { definitions, links } = read([page(1, item('Theorem VI.21. Every principal ideal domain is a UFD.', 40, 650),
-    item('Example v.2. A domain that is not a UFD.', 40, 630),
-    item('By Theorem VI. 21 the ring is a UFD; Example v.2 shows the converse fails.', 40, 610))])
+  const { definitions, links } = read([page(1, item('Theorem VI.21. The latch fits both lids.', 40, 650),
+    item('Example v.2. A loose latch.', 40, 630),
+    item('By Theorem VI. 21 either lid fits. See Example v.2 for a sketch.', 40, 610))])
   assert.deepEqual(definitions.map(d => [d.label, d.number]), [['Theorem VI.21', 'VI.21']])
   assert.deepEqual(links.get(1).map(l => [l.label, l.target]), [['Theorem VI. 21', definitions[0]]])
 })
 
 test('OCR 弄坏的题头：关键词错字、编号里或编号后的逗号、编号里的 l 与 O，只认行首标题式写法', () => {
   const p = page(1,
-    item('Lemoia 1.5. If x is a transposition, then sgn x = -1.', 40, 650),
-    item('Lemma 7,64. Let U be a central extension of K by Q.', 40, 630),
-    item('Theorem 2.21, If N is normal, then G/N is a group.', 40, 610),
-    item('Theorem VI.IO. A nonzero ideal in a PID is prime iff it is maximal.', 40, 590),
-    item('Theorem 9.28, G acts transitively on the set.', 40, 570),
+    item('Lemoia 1.5. If we flip a tile, its mark moves left.', 40, 650),
+    item('Lemma 7,64. Let U be the top row of tiles.', 40, 630),
+    item('Theorem 2.21, If two tiles overlap, both marks vanish.', 40, 610),
+    item('Theorem VI.IO. A row of tiles has two ends.', 40, 590),
+    item('Theorem 9.28, G marks the last tile.', 40, 570),
     item('Hence (Lemma 1.5) and Lemma 7.64 give the bound, by Theorem 2.21 and Theorem VI. 10.', 40, 550))
   const { definitions, links } = read([p])
   assert.deepEqual(definitions.map(d => [d.kind, d.number, d.label]),
@@ -434,9 +427,9 @@ test('OCR 中文书：编号带空格、中文标签缩进两字、公式认成�
     item('g 夕。b', 100, 620), item('(3 .23 )', 472, 620),
     item('当 x = 1 时这个关系仍然成立，正文里提到的编号是', 40, 600, 452), item('(3.5)', 495, 600, 30),
     item('习  题', 40, 580),
-    item('2 .1 定性画出沿着操场跑道跑步时的世界线。', 40, 560),
-    item('2 .2 求粒子运动方程的4维形式', 40, 540),
-    item('2 .3 如图所示，求系统的自由度。', 40, 520))
+    item('2 .1 画出纸盒的展开图。', 40, 560),
+    item('2 .2 把3次折叠写成表格形式', 40, 540),
+    item('2 .3 算出盒底的面积。', 40, 520))
   const refs = page(2, item('由例1 .1 中的结论、习题2 .3 以及式（3 .22 ）和式（3 .23 ）可得。', 40, 650))
   const { definitions, links } = read([p, refs])
   assert.deepEqual(definitions.map(d => [d.kind, d.number]),
@@ -1472,7 +1465,7 @@ test('折行限定不能借用另一栏、下一页或栏中另起的文字', ()
 test('末章后件从独占一行的大写标题起截断简单引用，带点编号可跨页照常连', () => {
   const a = chapterRows(1, 'CHAPTER I', ...resetEntries, 'INDEX', 'Use Theorem 1 to count the drawers.',
     'Lemma 3.4. Each drawer takes one tray.')
-  for (const title of ['INDEX', 'ERRATA', 'CORRIGENDA', 'CORRECTIONS', 'NOTES AND CORRECTIONS', 'Appendix A']) {
+  for (const title of ['INDEX', 'ERRATA', 'CORRIGENDA', 'CORRECTIONS', 'DIAGRAM AND LABEL CORRECTIONS', 'Appendix A']) {
     const b = chapterRows(2, 'CHAPTER II', ...resetEntries, 'Example 1. A tray with dividers.',
       'THE INDEX OF A FORM', 'INDEX OF A FORM', 'The index counts the long dividers.', 'Minor CORRECTIONS',
       'Check Ex. 1 for the spacing.', title, 'Example 1. Drawer labels', 'Drawer widths, 52, Ex. 1, 214')

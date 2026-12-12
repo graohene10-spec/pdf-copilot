@@ -3,8 +3,8 @@ import type { DetectedHeading } from './outline-detect'
 
 // Keep the key stable so replacing a file or upgrading pdf.js overwrites the old index.
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
-// Bumped whenever the recognition rules change. Formats 1-4 share one layout, so older indexes still load (as stale).
-export const FORMAT = 4
+// Bump when recognition rules change. Older indexes share the same layout and load as stale.
+export const FORMAT = 5
 const VALUE_LIMIT = 1024 * 1024
 
 /** Small indexes are JSON. Compress only when the JSON would exceed the setting limit. */
