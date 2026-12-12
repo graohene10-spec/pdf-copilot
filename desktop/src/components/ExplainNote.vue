@@ -6,6 +6,7 @@ import ThoughtChip from './ThoughtChip.vue'
 import AppIcon from './AppIcon.vue'
 import '../styles/explain-shared.css'
 import ExplainTitle from './ExplainTitle.vue'
+import { requestExplainMenu } from '../ui/explain-events'
 import type { Explain, ExplainMode, NoteActions } from '../ai/explain'
 
 const props = defineProps<{ item: Explain; kept: boolean; doc: string; line: number; size?: { width?: number; height?: number }; actions: NoteActions }>()
@@ -31,7 +32,7 @@ function startResize(event: PointerEvent) {
   handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', end, { once: true }); handle.addEventListener('pointercancel', end, { once: true })
 }
 function resetSize() { size.value = {}; if (saved.value && props.item.status === 'done') props.actions.keep(props.doc, props.line, props.item, {}) }
-function menu(event: MouseEvent) { window.dispatchEvent(new CustomEvent('kaizhi:explain-menu', { detail: { kind: 'note', id: props.item.id, x: event.clientX, y: event.clientY } })) }
+function menu(event: MouseEvent) { requestExplainMenu({ kind: 'note', id: props.item.id, x: event.clientX, y: event.clientY }) }
 function again(mode: Exclude<ExplainMode, 'ask'>) { props.actions.rerun(props.item, mode) }
 // 双击标题那一行（按钮除外）：自己问一句。
 const title = ref<{ begin: () => void }>()
