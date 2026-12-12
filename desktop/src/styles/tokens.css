@@ -46,8 +46,6 @@
   --line: rgb(60 72 92 / .14);
   --line-strong: var(--n-300);
   --line-soft: rgb(60 72 92 / .08);
-  /* 旧名保留为别名：组件样式迁移期间仍可正常解析。 */
-  --subsurface: var(--surface-2);
 
   /* 主色与徽记渐变由底板预设决定（backdrops.css），此处只派生共用层次。 */
   --accent-ring: color-mix(in srgb, var(--accent) 22%, transparent);
@@ -419,11 +417,7 @@
 
 /* ---- 玻璃基元 -------------------------------------------------------- */
 
-/* 三档共用的材质配方：底色 + 天光 + 暗外缘 + 内侧镜面环 + 扩散。 */
-.glass,
-.glass-1,
-.glass-2,
-.glass-3 {
+.glass {
   background-image: var(--glass-sheen);
   border: 1px solid var(--glass-outline);
   --lens-blur: var(--glass-2-blur);
@@ -431,51 +425,6 @@
   -webkit-backdrop-filter: var(--refraction, var(--glass-filter-2));
   backdrop-filter: var(--refraction, var(--glass-filter-2));
   box-shadow: var(--shadow-2), var(--glass-edge);
-}
-
-.glass-1 {
-  background-color: var(--glass-1);
-  --lens-blur: var(--glass-1-blur);
-  --lens-saturate: var(--glass-sat);
-  -webkit-backdrop-filter: var(--refraction, var(--glass-filter-1));
-  backdrop-filter: var(--refraction, var(--glass-filter-1));
-  box-shadow: var(--shadow-1), var(--glass-edge);
-}
-
-.glass-2 {
-  background-color: var(--glass-2);
-}
-
-.glass-3 {
-  background-color: var(--glass-3);
-  --lens-blur: var(--glass-3-blur);
-  --lens-saturate: var(--glass-sat);
-  -webkit-backdrop-filter: var(--refraction, var(--glass-filter-3));
-  backdrop-filter: var(--refraction, var(--glass-filter-3));
-  box-shadow: var(--shadow-3), var(--glass-edge);
-}
-
-/* 悬停镜面反射：仅用于可交互玻璃面，位移极小以免显得花哨。 */
-.glass-specular {
-  position: relative;
-  overflow: hidden;
-}
-
-.glass-specular::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: var(--glass-specular);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-14%);
-  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-4) var(--ease-out);
-}
-
-.glass-specular:hover::after,
-.glass-specular:focus-visible::after {
-  opacity: 1;
-  transform: translateX(14%);
 }
 
 /* ---- 共享基元 -------------------------------------------------------- */
