@@ -118,7 +118,7 @@
   .file-drop-target, .settings-group, .icon-button, .quiet-button,
   .ai-toggle, .import-button, .primary-button, .tab-library, .reader-zoom, .brand-symbol,
   .sidebar-bottom button, .send-button, .close-assistant,
-  .settings-close, .settings-footer button, .background-heading button,
+  .settings-close, .settings-footer button, .background-heading button, .bridge-row .row-button,
   .quick-prompt-heading button, .danger-button, .dialog-actions button, .add-tag button,
   .composer-field, .source-list button, .secondary-button, .confirm-dialog, .selection-context,
   .reader-tools, .ai-pane
@@ -181,7 +181,7 @@
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
   .sidebar-bottom button, .send-button, .close-assistant,
   .settings-close, .settings-footer button:not(.text-action),
-  .background-heading button, .quick-prompt-heading button, .capture-quick-actions button,
+  .background-heading button, .bridge-row .row-button, .quick-prompt-heading button, .capture-quick-actions button,
   .danger-button, .dialog-actions button, .add-tag button, .source-list button, .secondary-button,
   .card-star, .reader-zoom button, .reader-page-control button, .reader-search button
 ):not(:disabled) {
@@ -193,7 +193,7 @@
 :is(
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
   .sidebar-bottom button, .send-button, .close-assistant,
-  .settings-close, .settings-footer button:not(.text-action), .background-heading button,
+  .settings-close, .settings-footer button:not(.text-action), .background-heading button, .bridge-row .row-button,
   .quick-prompt-heading button, .danger-button, .dialog-actions button, .add-tag button,
   .secondary-button, .card-star
 ):hover:not(:disabled) {
@@ -210,7 +210,7 @@
   .icon-button, .quiet-button, .ai-toggle, .import-button, .primary-button, .tab-library,
   .sidebar-bottom button, .send-button, .close-assistant,
   .settings-close, .settings-footer button:not(.text-action),
-  .background-heading button, .quick-prompt-heading button, .capture-quick-actions button,
+  .background-heading button, .bridge-row .row-button, .quick-prompt-heading button, .capture-quick-actions button,
   .danger-button, .dialog-actions button, .add-tag button, .source-list button, .secondary-button,
   .card-star, .reader-zoom button, .reader-page-control button, .reader-search button
 ):active:not(:disabled) {

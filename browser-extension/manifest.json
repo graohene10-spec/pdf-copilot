@@ -5,7 +5,16 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuCdRoN7lK3AJ8se6XUycayhMYiY6mvSnxe2rpobCrHo+MWGiiR6fJ8TZLZW2LtgI1d8WRUat8xBcHNHxLtWGG2mzpZOcMqpbSaBjZqUNKi27+af4qD67LK6QMx/iDL3dSM/Js+D3ORkhmaAVYORw2Q+YhuQAPIAAuHHAaEVo/5G5SOu1h9G0UFqbnXcZZEkWKHqZyz2fAeELvCyS8Xj+Lwpu8UfU5KWy1K6SKDW9eBzpeHbAJcMNky/3u9KAVVoCaR9GHVkn2lIDQMMDifWOYjo07cTwV3nu5cUcLul47gIckywHdEJhYdAXj4ksrvK6UHsOlnQmlyqHgosXOC3xkQIDAQAB",
   "incognito": "not_allowed",
   "background": { "service_worker": "worker.js", "type": "module" },
-  "action": { "default_popup": "popup.html" },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
   "permissions": ["webRequest", "webNavigation", "nativeMessaging", "storage"],
   "host_permissions": ["http://*/*", "https://*/*"]
 }

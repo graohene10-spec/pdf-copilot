@@ -11,6 +11,7 @@
 //   result  读结果的方式，见 ui-check.mjs 的 READERS
 //   minutes 超时（分钟），默认 20
 export const CHECKS = [
+  { name: 'browser-pdf-settings', file: 'browser-pdf-settings-ui-check.mjs', what: '浏览器 PDF 设置：登记草稿、取消与恢复、打开目录、失败提示、扩展弹窗深浅色和键盘' },
   { name: 'browser-pdf', file: 'browser-pdf-ui-check.mjs', what: '浏览器 PDF：启动收件、就绪回执、临时提示、转正重试、助手连续回答、坏件和重开清理' },
   { name: 'temporary-storage', file: 'temporary-storage-ui-check.mjs', what: '临时文档存储：旧库兼容、混批查重、转正、并发删除、桌面命令参数' },
   { name: 'temporary-lifecycle', file: 'temporary-lifecycle-ui-check.mjs', what: '临时文档运行时：启动清理、七天期限、共享记录和备份、转正、外送打开' },

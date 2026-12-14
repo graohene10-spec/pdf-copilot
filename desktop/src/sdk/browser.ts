@@ -110,7 +110,11 @@ export async function importFiles(files: File[], mode: ImportMode = 'library', e
 const queue: ExternalPdf[] = []
 const bodies = new Map<string, File>()
 const events = new EventTarget()
+let pdfRegistered = false
 export const browserPdfMock = {
+  async status() { return pdfRegistered },
+  async setEnabled(enabled: boolean) { pdfRegistered = enabled },
+  async showFolder() {},
   results: [] as { id: string; ok: boolean }[],
   async enqueue(name: string, bytes?: BlobPart) {
     const id = crypto.randomUUID()

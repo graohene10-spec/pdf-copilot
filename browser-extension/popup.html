@@ -3,10 +3,14 @@
   <head>
     <meta charset="utf-8">
     <title>开智 PDF</title>
+    <link rel="stylesheet" href="popup.css">
     <script type="module" src="popup.js"></script>
   </head>
   <body>
-    <label><input type="checkbox" id="enabled" disabled>在开智中打开 PDF</label>
-    <div id="status" role="status"></div>
+    <label class="row">
+      <span>在开智中打开 PDF</span>
+      <input type="checkbox" role="switch" id="enabled" disabled>
+    </label>
+    <p class="status" id="status" role="status"><i class="dot"></i><span></span></p>
   </body>
 </html>
