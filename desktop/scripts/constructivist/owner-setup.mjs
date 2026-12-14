@@ -61,10 +61,10 @@ try {
     await shot(`细节-${tone}-卡片.png`, { x: 232, y: 200, width: 1500, height: 700 })
     await shot(`细节-${tone}-卡片-右.png`, { x: width - 1200, y: 200, width: 1200, height: 700 })
     if (theme === 'light') console.log('卡片视图的组名：' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.document-collection.grid .group-chip')].map(chip => {
-      // 组名不接收鼠标，elementFromPoint 点不到它；看得见与否按「有没有被会裁切的祖先裁掉」算。
-      const box = chip.getBoundingClientRect(); let shown = true
-      for (let up = chip.parentElement; up && shown; up = up.parentElement) { const clip = getComputedStyle(up).overflow !== 'visible', area = up.getBoundingClientRect(); if (clip && (box.top < area.top - .5 || box.left < area.left - .5 || box.bottom > area.bottom + .5 || box.right > area.right + .5)) shown = false }
-      return { 名: chip.textContent, 位置: [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)], 没被裁: shown }
+      const heading = chip.parentElement, first = heading.nextElementSibling
+      const box = heading.getBoundingClientRect(), star = first.querySelector('.card-star').getBoundingClientRect(); let shown = true
+      for (let up = heading.parentElement; up && shown; up = up.parentElement) { const clip = getComputedStyle(up).overflow !== 'visible', area = up.getBoundingClientRect(); if (clip && (box.top < area.top - .5 || box.left < area.left - .5 || box.bottom > area.bottom + .5 || box.right > area.right + .5)) shown = false }
+      return { 名: chip.textContent, 位置: [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)], 没被裁: shown, 对齐: Math.abs(box.left - first.getBoundingClientRect().left) <= 1, 不压星标: box.bottom <= star.top, 长名截断: chip.scrollWidth > chip.clientWidth + 1 }
     }))))
   }
   await shot('侧栏.png', { x: 0, y: 0, width: 232, height })

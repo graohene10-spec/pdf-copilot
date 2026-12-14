@@ -6,6 +6,25 @@ import { library } from '../sdk'
 
 type Group = { id: string; name: string }
 const KEY = 'library.groups.v1'
+const FOLDS_KEY = 'library.folds.v1'
+const TEMPORARY = '@temporary'
+const folds = ref<Record<string, boolean>>({})
+export const folded = computed(() => {
+  const ids = new Set(Object.keys(folds.value).filter(id => folds.value[id]))
+  if (folds.value[TEMPORARY] !== false) ids.add(TEMPORARY)
+  return ids
+})
+
+export async function loadFolds() {
+  folds.value = JSON.parse(await library.getSetting(FOLDS_KEY) || '{}')
+}
+function saveFolds() { return library.setSetting(FOLDS_KEY, JSON.stringify(folds.value)) }
+export async function toggleFold(id: string) {
+  if (id in folds.value) delete folds.value[id]
+  else folds.value[id] = id !== TEMPORARY
+  await saveFolds()
+}
+
 export const groups = ref<Group[]>([])
 /** 文档编号 → 分组编号。 */
 export const members = ref<Record<string, string>>({})
@@ -38,15 +57,20 @@ export async function renameGroup(id: string, name: string) {
   groups.value = groups.value.map(group => group.id === id ? { ...group, name: value } : group)
   await save()
 }
+export const snapshotGroups = () => ({ groups: groups.value.map(group => ({ ...group })), members: { ...members.value }, folds: { ...folds.value } })
+export async function restoreGroups(snapshot: ReturnType<typeof snapshotGroups>) {
+  groups.value = snapshot.groups
+  members.value = snapshot.members
+  folds.value = snapshot.folds
+  await Promise.all([save(), saveFolds()])
+}
 /** 删掉分组，里面的书回到「未分组」，书本身不动。 */
-/** 撤销用：记下现在的分组和成员，之后可以原样放回去。 */
-export const snapshotGroups = () => ({ groups: groups.value.map(group => ({ ...group })), members: { ...members.value } })
-export async function restoreGroups(snapshot: ReturnType<typeof snapshotGroups>) { groups.value = snapshot.groups; members.value = snapshot.members; await save() }
 export async function removeGroup(id: string) {
   groups.value = groups.value.filter(group => group.id !== id)
   members.value = Object.fromEntries(Object.entries(members.value).filter(([, group]) => group !== id))
   if (groupFilter.value === id) groupFilter.value = ''
-  await save()
+  delete folds.value[id]
+  await Promise.all([save(), saveFolds()])
 }
 /** 把几本书放进分组；group 留空是移出分组。 */
 export async function assignGroup(ids: string[], group: string) {

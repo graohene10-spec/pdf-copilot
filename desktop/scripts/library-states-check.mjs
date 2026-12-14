@@ -44,7 +44,7 @@ const measureList = page => page.evaluate(() => {
   })
 })
 
-// 组名 / 细线有没有被会裁切的祖先裁掉（组名不接收鼠标，elementFromPoint 点不到它）；组名有没有压到别的卡片、被别的卡片盖住。
+// 量独立标题、首个成员的细线与相邻卡片、星标的间距。
 const measureGroups = (page, view) => page.evaluate(view => {
   const round = value => Math.round(value)
   const clipped = el => {
@@ -58,14 +58,14 @@ const measureGroups = (page, view) => page.evaluate(view => {
   }
   const cards = [...document.querySelectorAll(`.document-collection.${view} > .document-card`)]
   return [...document.querySelectorAll(`.document-collection.${view} .group-chip`)].map(chip => {
-    const own = chip.parentElement
-    own.scrollIntoView({ block: 'center', behavior: 'instant' })
-    const box = chip.getBoundingClientRect(), thread = own.querySelector('.group-thread')
-    const overlaps = cards.filter(card => card !== own).filter(card => { const r = card.getBoundingClientRect(); return r.left < box.right - .5 && r.right > box.left + .5 && r.top < box.bottom - .5 && r.bottom > box.top + .5 }).map(card => card.querySelector('h3')?.textContent.slice(0, 8))
+    const heading = chip.parentElement, own = heading.nextElementSibling
+    heading.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const box = heading.getBoundingClientRect(), star = own.querySelector('.card-star').getBoundingClientRect(), thread = own.querySelector('.group-thread')
+    const overlaps = cards.filter(card => { const r = card.getBoundingClientRect(); return r.left < box.right - .5 && r.right > box.left + .5 && r.top < box.bottom - .5 && r.bottom > box.top + .5 }).map(card => card.querySelector('h3')?.textContent.slice(0, 8))
     const above = [...document.querySelectorAll('.library-summary, .library-list-heading, .library-header')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top }).map(el => el.className)
-    const under = [box.left + 2, box.left + box.width / 2, box.right - 2].map(x => document.elementFromPoint(x, box.top + box.height / 2)?.closest('.document-card')).filter(card => card && card !== own).map(card => card.querySelector('h3')?.textContent.slice(0, 8))
+    const under = [box.left + 2, box.left + box.width / 2, box.right - 2].map(x => document.elementFromPoint(x, box.top + box.height / 2)?.closest('.document-card')).filter(Boolean).map(card => card.querySelector('h3')?.textContent.slice(0, 8))
     const card = own.getBoundingClientRect()
-    return { 组名: chip.textContent.slice(0, 12), 字数: chip.textContent.length, 位置: [round(box.left), round(box.top), round(box.width), round(box.height)], 离卡片顶: round(card.top - box.bottom), 卡片宽: round(card.width), 被谁裁: clipped(chip), 压到的卡片: overlaps, 压到的上方元素: above, 组名下面是别的卡片: under, 细线被谁裁: thread ? clipped(thread) : '无', 卡片overflow: [getComputedStyle(own).overflowX, getComputedStyle(own).overflowY] }
+    return { 组名: chip.textContent.slice(0, 12), 字数: chip.textContent.length, 位置: [round(box.left), round(box.top), round(box.width), round(box.height)], 离卡片顶: round(card.top - box.bottom), 卡片宽: round(card.width), 首卡左偏: round(card.left - box.left), 离星标顶: round(star.top - box.bottom), 截断: chip.scrollWidth > chip.clientWidth + 1, 省略: getComputedStyle(chip).textOverflow, 被谁裁: clipped(heading), 压到的卡片: overlaps, 压到的上方元素: above, 组名下面是别的卡片: under, 细线被谁裁: thread ? clipped(thread) : '无', 卡片overflow: [getComputedStyle(own).overflowX, getComputedStyle(own).overflowY] }
   })
 }, view)
 
@@ -169,11 +169,14 @@ try {
       // 卡片视图：组名
       await setAppearance(page, { style, theme, libraryView: 'grid' }); await settled(page); await top(page); await sleep(1500)
       data.卡片组名 = await measureGroups(page, 'grid'); await top(page); await sleep(400)
-      const starts = await page.evaluate(() => [...document.querySelectorAll('.document-collection.grid > .document-card.group-start')].map(card => { const r = card.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, name: card.querySelector('.group-chip')?.textContent } }))
-      for (const [index, start] of starts.entries()) {
-        await page.evaluate(index => document.querySelectorAll('.document-collection.grid > .document-card.group-start')[index].scrollIntoView({ block: 'center', behavior: 'instant' }), index); await sleep(300)
-        const r = await page.evaluate(index => { const b = document.querySelectorAll('.document-collection.grid > .document-card.group-start')[index].getBoundingClientRect(); return { left: b.left, top: b.top, width: b.width, height: b.height } }, index)
-        await shot(`${style}-${tone}-卡片-组${index + 1}.png`, { x: r.left - 60, y: r.top - 60, width: r.width * 2 + 140, height: r.height + 90 })
+      const headings = page.locator('.document-collection.grid > .group-heading')
+      for (const [index, heading] of (await headings.all()).entries()) {
+        await heading.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(300)
+        const r = await heading.evaluate(el => {
+          const box = el.getBoundingClientRect(), first = el.nextElementSibling.getBoundingClientRect()
+          return { left: box.left, top: box.top, width: first.width, height: first.bottom - box.top }
+        })
+        await shot(`${style}-${tone}-卡片-组${index + 1}.png`, { x: r.left - 60, y: r.top - 30, width: r.width * 2 + 140, height: r.height + 60 })
       }
       // 卡片视图里换过封面的卡、选中勾、悬停
       await top(page); await sleep(300)

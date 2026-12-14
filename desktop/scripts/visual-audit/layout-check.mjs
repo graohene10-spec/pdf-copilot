@@ -26,23 +26,32 @@ const RUN = {
     await seedOwnerLibrary(page); await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
     await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'grid' }); await sleep(900)
     const rows = await page.evaluate(() => {
-      const cards = [...document.querySelectorAll('.document-collection.grid > .document-card')].map(card => ({ top: Math.round(card.getBoundingClientRect().top), start: card.classList.contains('group-start') }))
+      const cards = [...document.querySelectorAll('.document-collection.grid > .document-card')].map(card => card.getBoundingClientRect())
       const byRow = []; for (const card of cards) { const row = byRow.find(r => Math.abs(r.ref - card.top) < 30); if (row) row.items.push(card); else byRow.push({ ref: card.top, items: [card] }) }
-      const chips = [...document.querySelectorAll('.document-collection.grid .group-chip')].map(chip => { const r = chip.getBoundingClientRect(); const above = document.elementsFromPoint(r.left + 4, r.top + r.height / 2).find(e => e.classList?.contains('document-card') && e !== chip.closest('.document-card')); return { name: chip.textContent, covered: !!above } })
+      const chips = [...document.querySelectorAll('.document-collection.grid > .group-heading')].map(heading => {
+        const box = heading.getBoundingClientRect(), first = heading.nextElementSibling.getBoundingClientRect()
+        const covered = cards.some(card => card.bottom > box.top + 1 && card.top < box.bottom - 1 && card.right > box.left && card.left < box.right)
+        return { name: heading.textContent, aligned: Math.abs(box.left - first.left) <= 1, covered }
+      })
       return { offsets: byRow.map(r => Math.max(...r.items.map(i => i.top)) - Math.min(...r.items.map(i => i.top))), chips }
     })
     await page.screenshot({ path: join(out, `grid-${tag(c)}.png`), clip: { x: 230, y: 120, width: Math.min(c.width - 230, 1700), height: Math.min(c.height - 120, 900) } })
-    check(`${tag(c)} 卡片视图：同一排的卡片顶边对齐（分组里的不再低几像素），组名没被别的卡片压住`, rows.offsets.every(v => v <= 1) && rows.chips.every(ch => !ch.covered), rows)
+    check(`${tag(c)} 卡片视图：同一排的卡片顶边对齐（分组里的不再低几像素），组名没被别的卡片压住`, rows.offsets.every(v => v <= 1) && rows.chips.length && rows.chips.every(ch => ch.aligned && !ch.covered), rows)
   },
   async chip(page, c) {
     await seedOwnerLibrary(page)
     await page.evaluate(async () => { const { library } = await import('/src/sdk/index.ts'), { loadGroups, createGroup, assignGroup } = await import('/src/library/groups.ts'); await loadGroups(); const docs = await library.list(); const g = await createGroup('量子场论与粒子物理学的数学基础（含习题解答与课堂笔记，第三版）'); await assignGroup(['大学物理实验.pdf', '经典力学习题选.pdf'].map(n => docs.find(d => d.name === n)?.id).filter(Boolean), g.id); await new Promise(r => setTimeout(r, 600)) })
     await page.reload(); await page.locator('.app-shell').waitFor(); await sleep(800)
     await toLibrary(page); await setAppearance(page, { style: c.style, theme: c.theme, libraryView: 'grid' }); await sleep(900)
-    const chips = await page.evaluate(() => [...document.querySelectorAll('.document-collection.grid .group-chip')].map(chip => { const card = chip.closest('.document-card'), star = card.querySelector('.card-star').getBoundingClientRect(), r = chip.getBoundingClientRect(); return { name: chip.textContent.slice(0, 8), right: Math.round(r.right), star: Math.round(star.left), under: r.right > star.left && r.bottom > star.top && r.top < star.bottom, cut: chip.scrollWidth > chip.clientWidth + 1 } }))
-    const box = await page.locator('.document-card.group-start', { has: page.locator('.group-chip', { hasText: '量子场论' }) }).first().boundingBox()
-    await page.screenshot({ path: join(out, `chip-${tag(c)}.png`), clip: { x: box.x - 20, y: box.y - 20, width: box.width + 40, height: 140 } })
-    check(`${tag(c)} 组名黑带的右端不伸到星标下面（文字和省略号都在星标左边）`, chips.every(ch => !ch.under), chips)
+    const long = page.locator('.document-collection.grid > .group-heading', { hasText: '量子场论' })
+    await long.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    const chips = await page.evaluate(() => [...document.querySelectorAll('.document-collection.grid > .group-heading')].map(heading => {
+      const chip = heading.querySelector('.group-chip'), star = heading.nextElementSibling.querySelector('.card-star').getBoundingClientRect()
+      return { name: chip.textContent.slice(0, 8), gap: star.top - heading.getBoundingClientRect().bottom, cut: chip.scrollWidth > chip.clientWidth + 1, ellipsis: getComputedStyle(chip).textOverflow }
+    }))
+    const box = await long.boundingBox()
+    await page.screenshot({ path: join(out, `chip-${tag(c)}.png`), clip: { x: box.x - 20, y: box.y - 20, width: box.width + 100, height: 160 } })
+    check(`${tag(c)} 分组标题位于星标上方，长名截断处有省略号`, chips.every(ch => ch.gap >= 0 && (!ch.cut || ch.ellipsis === 'ellipsis')), chips)
   },
   async narrow(page, c) {
     await seed(page, { style: c.style, theme: c.theme }); await configureAi(page, model.origin, 'deepseek-v3.2-exp-thinking-long-context-preview-2026-12')
