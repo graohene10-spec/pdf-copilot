@@ -1,4 +1,4 @@
-# Windows helper for 开智
+# Windows helpers for 开智
 
 The desktop reader ships with `native-host/PdfCopilotHost.exe` in both the installer and the portable package. Keep the portable app and its `native-host` folder together. The reader starts the helper on demand and manages its lifetime. The helper uses .NET Framework 4.x and needs no separate service, SDK or Node.js runtime on the user's machine.
 
@@ -6,7 +6,7 @@ Install and sign in to the CLI for the engine you want to use. Codex uses the ex
 
 ## Build and executable selection
 
-Run `npm run build:host` from the repository root on Windows. The script compiles the C# sources with the .NET Framework compiler and runs `--self-test`. Desktop asset preparation copies `native-host/bin/PdfCopilotHost.exe` into `desktop/src-tauri/resources/`. The reader looks first in its bundled `native-host` directory and falls back to that resources directory during development.
+Run `npm run build:host` from the repository root on Windows. The script compiles `bin/PdfCopilotHost.exe` and `bin/KaizhiPdfHost.exe` separately with the .NET Framework compiler and runs each with `--self-test`. Only `Frames.cs` is shared. Desktop asset preparation copies `native-host/bin/PdfCopilotHost.exe` into `desktop/src-tauri/resources/`. The reader looks first in its bundled `native-host` directory and falls back to that resources directory during development.
 
 By default the helper discovers each CLI independently.
 
@@ -23,6 +23,17 @@ To override either choice, put an optional UTF-8 `host-config.json` beside the *
 ```
 
 **Codex CLI 0.159.2 or newer** is the verified baseline. The helper compares the numeric part of versions such as `0.159.2-alpha.1` and `0.160.0+build.7` and still verifies permissions and ephemeral threads at runtime. The 0.149.1 schema lacked the verified `thread/unsubscribe` lifecycle. Check the path and version reported by the reader before updating a CLI, since another terminal may resolve a different executable.
+
+## Browser PDF host
+
+`KaizhiPdfHost.exe` is built from `browser/*.cs` and `Frames.cs`. It has no assistant commands or CLI configuration. The native messaging manifest `browser/com.phydog.reading.pdf.json` uses a relative executable path and must sit beside the host. Building the helpers does not register the manifest.
+
+Chrome and Edge pass the exact extension origin from the manifest, optionally followed by `--parent-window=<digits>`. Each connection uses one UUID and the framing described below. All messages carry `v: 1`, `id` and `type`. A `ping` checks that the reader executable exists and returns `pong` without writing any files.
+
+- `begin {name}` creates a new UUID directory beneath `%LOCALAPPDATA%\com.phydog.reading\browser-inbox` and returns `ready`. The sanitized name is display metadata only.
+- `chunk {seq,data}` carries up to 192 KiB of PDF bytes in Base64. Wait for `ack {seq}` after each write. Sequences start at zero. The receiver checks the initial `%PDF-` across chunks and limits the file to 256 MiB.
+- `end {count,bytes}` verifies both totals, renames `body.part` to `body.pdf` and publishes `request.json` with only `v`, `id` and `name`. The host starts `..\OpenIntelligence.exe --browser-pdf <uuid>` directly from its installation layout.
+- Only a matching `result.json` with `ok: true` within 30 seconds yields `opened` and keeps the directory. A negative or missing receipt yields `failed`. Failed, cancelled and disconnected transfers release their files.
 
 ## Desktop protocol
 
@@ -97,10 +108,10 @@ From the repository root on Windows, build first so the fixture suites run. They
 
 ```powershell
 npm run build:host
-node --test tests/native-host.test.mjs tests/antigravity-notice.test.mjs
+npm test
 ```
 
-The first suite checks startup, framing, UTF-8, diagnostics, images, isolation, cancellation, process cleanup and PDF tool results. The second uses a simulated Antigravity CLI to check account-disabled notices and ordinary answers. The fixture entry points `--test-server`, `--fake-app-server` and `--fake-agy` are command-line only. Both suites run under `npm test` and need no account by default.
+The desktop suites check startup, framing, UTF-8, diagnostics, images, isolation, cancellation, process cleanup, PDF tool results and Antigravity notices. The fixture entry points `--test-server`, `--fake-app-server` and `--fake-agy` are command-line only. The browser host suite compiles a separate test entry point and a stand-in reader in a temporary directory. It checks the origin, transfer limits, file hash, cancellation, disconnects and receipts without opening the installed reader or its inbox. No accounts are needed.
 
 ## Optional checks with an installed CLI
 
