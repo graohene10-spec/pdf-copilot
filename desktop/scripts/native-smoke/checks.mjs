@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { writePdf } from '../ui-check/lib.mjs'
 import { invoke } from './runtime.mjs'
 
-const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'web-assistant']
-export const needsSamples = name => ['open', 'restart', 'web-layout'].includes(name)
+const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'web-assistant', 'paste']
+export const needsSamples = name => ['open', 'restart', 'web-layout', 'paste'].includes(name)
 
 export function plan(args) {
   const requested = new Set()
@@ -26,12 +26,17 @@ export function plan(args) {
 }
 
 const pdf = 'smoke.pdf', md = 'smoke.md', body = 'Markdown 正文'
+export const sampleText = '阅读助手粘贴测试'
+export const sampleLine = `《${sampleText}》`
 export const list = page => invoke(page, 'list_documents', { query: '' })
 const card = (page, name) => page.getByRole('button', { name: `打开 ${name}`, exact: true })
 
 export function writeSamples(dir) {
   const paths = [join(dir, pdf), join(dir, md)]
-  writeFileSync(paths[0], writePdf([[{ raw: '0 0 1 rg 100 200 300 300 re f' }]]))
+  writeFileSync(paths[0], writePdf([[
+    { text: sampleLine, x: 70, y: 620, size: 18 },
+    { raw: '0 0 1 rg 100 200 300 300 re f' },
+  ]]))
   writeFileSync(paths[1], `# Markdown\n\n${body}\n`)
   return paths
 }

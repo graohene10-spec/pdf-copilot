@@ -54,7 +54,7 @@ function fixture(marker) {
   </script>`
 }
 
-export async function withAssistantPage(page, run) {
+export async function withAssistantPage(page, run, render = fixture) {
   assert.equal(await invoke(page, 'plugin:app|identifier'), identifier)
   const marker = randomUUID()
   const events = []
@@ -67,7 +67,7 @@ export async function withAssistantPage(page, run) {
         'Content-Type': 'text/html',
         'Cache-Control': 'no-store',
         'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
-      }).end(fixture(marker))
+      }).end(render(marker))
     } else res.writeHead(404).end()
   })
   const key = 'app.preferences.v1'
@@ -93,8 +93,8 @@ export async function withAssistantPage(page, run) {
     await expectViews()
     await page.bringToFront()
     await invoke(page, 'set_setting', { key, value })
-    const reason = await run({ command, expectViews, waitFor, marker, key, value })
-    assert(!events.some(e => e.endsWith('-error')))
+    const reason = await run({ command, expectViews, waitFor, marker, key, value, customUrl, events })
+    assert(!events.some(e => e.endsWith('-error')), events.join(', '))
     return reason
   } finally {
     server.close()

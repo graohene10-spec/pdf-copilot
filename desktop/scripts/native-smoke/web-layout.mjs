@@ -50,9 +50,6 @@ async function dragDivider(page) {
 }
 
 export async function checkWebLayout({ page, pid }, output) {
-  await page.locator('html[data-view-switch]').waitFor({ state: 'detached' })
-  await page.locator('.tour.mini .tour-dismiss').click()
-  await page.locator('.tour').waitFor({ state: 'detached' })
   await page.locator('.ai-toggle').click()
   await page.locator('.ai-panel .ai-body').waitFor()
   const baseline = await windows(pid)

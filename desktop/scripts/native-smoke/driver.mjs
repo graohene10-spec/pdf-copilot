@@ -2,9 +2,16 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { openExternal } from '../../src/library/imports.ts'
 import { bindWebviewLayout } from '../../src/ui/webview-layout.ts'
 import { move, visible } from '../../src/sdk/web-assistant.ts'
+import { useSettings } from '../../src/settings/index.ts'
 
 window.nativeSmoke = {
   openExternal,
+  useCustomAssistant(customUrl) {
+    const { assistant } = useSettings().preferences.value
+    const { defaultAssistant, customUrl: url } = assistant
+    this.restoreAssistant = () => Object.assign(assistant, { defaultAssistant, customUrl: url })
+    Object.assign(assistant, { customUrl, defaultAssistant: 'custom' })
+  },
   async listenPdf() {
     await getCurrentWebview().once('browser-pdf-pending', () => { this.pending = true })
   },

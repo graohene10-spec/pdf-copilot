@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { checkedExecutable, startApp } from './native-smoke/runtime.mjs'
 import { checkWebAssistant } from './native-smoke/web-assistant.mjs'
 import { checkWebLayout } from './native-smoke/web-layout.mjs'
+import { checkPaste } from './native-smoke/paste.mjs'
 import { checkBrowserPdf } from './native-smoke/browser-pdf.mjs'
 import { plan, needsSamples, checkLaunch, checkCommands, importSamples, checkOpen, checkRestart, checkDenied, checkTemporary, openSamplePdf } from './native-smoke/checks.mjs'
 
@@ -26,7 +27,15 @@ async function run(args) {
   mkdirSync(output, { recursive: true })
   const root = resolve(tmpdir())
   const samples = mkdtempSync(join(root, 'kaizhi-smoke-'))
-  let app, ids
+  let app, ids, canvas
+  async function prepareReader() {
+    if (canvas) return canvas
+    canvas = await openSamplePdf(app.page, ids[0])
+    await app.page.locator('html[data-view-switch]').waitFor({ state: 'detached' })
+    await app.page.locator('.tour.mini .tour-dismiss').click()
+    await app.page.locator('.tour').waitFor({ state: 'detached' })
+    return canvas
+  }
   const checks = {
     async launch() {
       app = await startApp(true)
@@ -47,10 +56,13 @@ async function run(args) {
     'browser-pdf': () => checkBrowserPdf(app),
     temporary: () => checkTemporary(app.page, samples),
     async 'web-layout'() {
-      await openSamplePdf(app.page, ids[0])
+      await prepareReader()
       return checkWebLayout(app, output)
     },
     'web-assistant': () => checkWebAssistant(app.page),
+    async paste() {
+      return checkPaste(app.page, await prepareReader())
+    },
   }
 
   const results = []
