@@ -1,4 +1,5 @@
 import { MANIFOLD_IDS, LEGACY_SCENE_IDS } from '../sketch/manifolds.ts'
+import { customAssistantUrl, isAssistantMode, type Mode } from '../ai/web-assistant.ts'
 import { CX_LOOP_IDS, normalizeLoops } from '../background/loops.ts'
 import { normalizeBackground, backgroundErrors, type BackgroundImage } from './background.ts'
 import { defaultQuickPrompts, normalizeQuickPrompts, quickPromptErrors, defaultCaptureQuestions, normalizeCaptureQuestions, captureQuestionErrors, type QuickPrompt, type QuickPrompts } from './quick-prompts.ts'
@@ -125,7 +126,7 @@ export interface AppPreferences {
   appearance: { theme: ThemePreference; style: UiStyle; sketchAnswerFont: string; manifold: ManifoldPreferences; libraryView: 'grid' | 'list'; glassTransparency: number; glassBlur: number; glassHighlight: number; glassRefraction: boolean; glassLegibility: GlassLegibility; glassCompensation: number; glassTint: GlassTint; backdrop: BackdropPreset; background: BackgroundImage | null; gallery: BackgroundImage[]; uiFont: string; readingFont: string; customFonts: CustomFont[] }
   pdf: { initialZoom: 'fit-width' | number; zoomStep: number; fitOnPanelOverflow: boolean; openAssistantOnCapture: boolean; quickAskOnCapture: boolean; pageLayout: 'single' | 'spread'; coverAlone: boolean }
   markdown: { fontSize: number; contentWidth: number }
-  assistant: { quickPrompts: QuickPrompts; captureQuestions: QuickPrompt[]; avatar: AssistantAvatar; greeting: AssistantGreeting; predictQuestions: boolean; predictLevel: PredictLevel; explainVisual: boolean; /** 对话到多少千 token 自动压缩。 */ compactK: number; /** 读者已在「使用 Antigravity」的确认里选了继续使用：不再问。 */ antigravityAccepted: boolean }
+  assistant: { defaultAssistant: Mode; customUrl: string; quickPrompts: QuickPrompts; captureQuestions: QuickPrompt[]; avatar: AssistantAvatar; greeting: AssistantGreeting; predictQuestions: boolean; predictLevel: PredictLevel; explainVisual: boolean; /** 对话到多少千 token 自动压缩。 */ compactK: number; /** 读者已在「使用 Antigravity」的确认里选了继续使用：不再问。 */ antigravityAccepted: boolean }
   updates: UpdatePreferences
   shortcuts: Record<ShortcutAction, string>
 }
@@ -165,7 +166,7 @@ export const MAX_GALLERY = 6
 export function defaultPreferences(): AppPreferences {
   return { version: 4, appearance: { theme: 'system', style: 'sketch', sketchAnswerFont: 'mashanzheng', manifold: defaultManifold(), libraryView: 'grid', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] },
     pdf: { initialZoom: 'fit-width', zoomStep: 15, fitOnPanelOverflow: true, openAssistantOnCapture: true, quickAskOnCapture: true, pageLayout: 'single', coverAlone: false },
-    markdown: { fontSize: 17, contentWidth: 840 }, assistant: { quickPrompts: defaultQuickPrompts(), captureQuestions: defaultCaptureQuestions(), avatar: { kind: 'crab', image: null }, greeting: { style: 'mixed', custom: '' }, predictQuestions: true, predictLevel: 'deep', explainVisual: false, compactK: 200, antigravityAccepted: false }, updates: { autoCheck: true, prerelease: false }, shortcuts: { ...DEFAULT_SHORTCUTS } }
+    markdown: { fontSize: 17, contentWidth: 840 }, assistant: { defaultAssistant: 'builtin', customUrl: '', quickPrompts: defaultQuickPrompts(), captureQuestions: defaultCaptureQuestions(), avatar: { kind: 'crab', image: null }, greeting: { style: 'mixed', custom: '' }, predictQuestions: true, predictLevel: 'deep', explainVisual: false, compactK: 200, antigravityAccepted: false }, updates: { autoCheck: true, prerelease: false }, shortcuts: { ...DEFAULT_SHORTCUTS } }
 }
 const modifierOrder = ['Ctrl', 'Alt', 'Shift', 'Meta']
 const aliases: Record<string, string> = { control: 'Ctrl', ctrl: 'Ctrl', alt: 'Alt', option: 'Alt', shift: 'Shift', meta: 'Meta', cmd: 'Meta', command: 'Meta' }
@@ -217,24 +218,29 @@ function record(value: unknown): Record<string, any> { return value && typeof va
 export function normalizePreferences(value: unknown, legacyTheme?: string | null): AppPreferences {
   const defaults = defaultPreferences(), input = record(value)
   const appearance = record(input.appearance), pdf = record(input.pdf), markdown = record(input.markdown), shortcuts = record(input.shortcuts)
-  defaults.assistant.quickPrompts = normalizeQuickPrompts(record(input.assistant).quickPrompts)
-  defaults.assistant.captureQuestions = normalizeCaptureQuestions(record(input.assistant).captureQuestions)
-  const avatar = record(record(input.assistant).avatar)
+  const assistant = record(input.assistant)
+  defaults.assistant.customUrl = customAssistantUrl(assistant.customUrl) ?? ''
+  if (isAssistantMode(assistant.defaultAssistant) && (assistant.defaultAssistant !== 'custom' || defaults.assistant.customUrl)) {
+    defaults.assistant.defaultAssistant = assistant.defaultAssistant
+  }
+  defaults.assistant.quickPrompts = normalizeQuickPrompts(assistant.quickPrompts)
+  defaults.assistant.captureQuestions = normalizeCaptureQuestions(assistant.captureQuestions)
+  const avatar = record(assistant.avatar)
   const image = validAvatarImage(avatar.image) ? avatar.image : null
   const kind = AVATARS.some(item => item.id === avatar.kind) ? avatar.kind as AvatarKind : 'crab'
   defaults.assistant.avatar = { kind: kind === 'custom' && !image ? 'crab' : kind, image }
-  const greeting = record(record(input.assistant).greeting)
+  const greeting = record(assistant.greeting)
   const custom = typeof greeting.custom === 'string' ? greeting.custom.slice(0, MAX_GREETING_CHARS) : ''
   const style = GREETING_STYLES.some(item => item.id === greeting.style) ? greeting.style as GreetingStyle : 'mixed'
   defaults.assistant.greeting = { style: style === 'custom' && !custom.trim() ? 'mixed' : style, custom }
-  defaults.assistant.predictQuestions = record(input.assistant).predictQuestions !== false
-  defaults.assistant.compactK = Math.round(range(record(input.assistant).compactK, 8, 400, defaults.assistant.compactK))
+  defaults.assistant.predictQuestions = assistant.predictQuestions !== false
+  defaults.assistant.compactK = Math.round(range(assistant.compactK, 8, 400, defaults.assistant.compactK))
   // 自动压缩刚加上时默认 40k，第二天改成了 200k：版本 4 之前还存着 40 的，就是当初的默认值，跟着换成 200k（只换这一次）。
   if (!(Number(input.version) >= 4) && defaults.assistant.compactK === 40) defaults.assistant.compactK = 200
   // 快速解释默认就用可视化讲解（图解）。
-  defaults.assistant.explainVisual = record(input.assistant).explainVisual === true
-  defaults.assistant.predictLevel = PREDICT_LEVELS.some(item => item.id === record(input.assistant).predictLevel) ? record(input.assistant).predictLevel as PredictLevel : 'deep'
-  defaults.assistant.antigravityAccepted = record(input.assistant).antigravityAccepted === true
+  defaults.assistant.explainVisual = assistant.explainVisual === true
+  defaults.assistant.predictLevel = PREDICT_LEVELS.some(item => item.id === assistant.predictLevel) ? assistant.predictLevel as PredictLevel : 'deep'
+  defaults.assistant.antigravityAccepted = assistant.antigravityAccepted === true
   const updates = record(input.updates)
   defaults.updates.autoCheck = typeof updates.autoCheck === 'boolean' ? updates.autoCheck : true
   defaults.updates.prerelease = updates.prerelease === true
@@ -319,6 +325,8 @@ export function preferenceErrors(value: AppPreferences): string[] {
   if (!GLASS_LEGIBILITY.some(item => item.id === value.appearance.glassLegibility)) errors.push('请选择有效的可读性补偿方式。')
   if (!GLASS_TINTS.some(item => item.id === value.appearance.glassTint)) errors.push('请选择有效的玻璃底色。')
   errors.push(...backgroundErrors(value.appearance.background))
+  const customUrl = customAssistantUrl(value.assistant?.customUrl)
+  if (customUrl === null || (value.assistant?.defaultAssistant === 'custom' && !customUrl)) errors.push('网址无效')
   errors.push(...quickPromptErrors(value.assistant?.quickPrompts))
   errors.push(...captureQuestionErrors(value.assistant?.captureQuestions))
   const avatar = value.assistant?.avatar

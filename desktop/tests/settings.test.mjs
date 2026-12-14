@@ -6,6 +6,55 @@ import { defaultQuickPrompts, quickPromptLabelLength, limitQuickPromptLabel, QUI
 function key(code, modifiers = {}) { return { code, key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers } }
 function wheel(deltaY, modifiers = {}) { return { deltaY, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers } }
 
+test('older assistant preferences gain only the builtin default and an empty custom URL', () => {
+  const prior = defaultPreferences()
+  delete prior.assistant.defaultAssistant
+  delete prior.assistant.customUrl
+  prior.assistant.avatar.kind = 'claude'
+  prior.assistant.predictQuestions = false
+  prior.assistant.antigravityAccepted = true
+  const upgraded = normalizePreferences(prior)
+  assert.deepEqual(upgraded, { ...prior, assistant: { ...prior.assistant, defaultAssistant: 'builtin', customUrl: '' } })
+  assert.deepEqual(preferenceErrors(upgraded), [])
+  for (const defaultAssistant of ['unknown', 'Claude', null, 1, ['custom']]) {
+    assert.equal(normalizePreferences({ assistant: { defaultAssistant } }).assistant.defaultAssistant, 'builtin')
+  }
+})
+
+test('all assistant defaults preserve the independent custom URL across edits and resaves', () => {
+  const customUrl = 'https://chat.example.org:9443/assistant/'
+  const draft = defaultPreferences()
+  draft.assistant.customUrl = '  ' + customUrl + '  '
+  for (const defaultAssistant of ['builtin', 'claude', 'chatgpt', 'gemini', 'deepseek', 'custom']) {
+    draft.assistant.defaultAssistant = defaultAssistant
+    assert.deepEqual(preferenceErrors(draft), [])
+    const saved = normalizePreferences(draft)
+    const restored = normalizePreferences(JSON.parse(JSON.stringify(saved)))
+    restored.pdf.zoomStep = 21
+    assert.deepEqual(normalizePreferences(restored).assistant, { ...draft.assistant, customUrl })
+  }
+})
+
+test('invalid custom URLs block saving and cannot activate a damaged saved custom default', () => {
+  const draft = defaultPreferences()
+  draft.assistant.defaultAssistant = 'custom'
+  for (const url of ['', '   ', 42, null, 'chat.example.org', 'https://', 'https://bad host',
+    'http://chat.example.org', 'http://127.0.0.1:1420', 'file:///book', 'tauri://localhost', 'javascript:alert(1)',
+    'https://name:secret@chat.example.org', 'https://chat.example.org/?key=x', 'https://chat.example.org/#login',
+    'https://tauri.localhost', 'https://LOCALHOST.', 'https://localhost..', 'https://127.0.0.1..',
+    'https://chat.example.org/a\u0000b', 'https://127.1', 'https://[::1]', 'https://[::ffff:127.0.0.1]']) {
+    draft.assistant.customUrl = url
+    assert.deepEqual(preferenceErrors(draft), ['网址无效'], String(url))
+    assert.deepEqual(normalizePreferences(draft).assistant, defaultPreferences().assistant, String(url))
+  }
+  draft.assistant.defaultAssistant = 'gemini'
+  draft.assistant.customUrl = 'http://chat.example.org'
+  assert.deepEqual(preferenceErrors(draft), ['网址无效'])
+  assert.equal(normalizePreferences(draft).assistant.defaultAssistant, 'gemini')
+  draft.assistant.customUrl = ''
+  assert.deepEqual(preferenceErrors(draft), [])
+})
+
 test('existing preferences gain three default quick prompts without changing prior reading and shortcut choices', () => {
   const prior = defaultPreferences()
   delete prior.assistant
