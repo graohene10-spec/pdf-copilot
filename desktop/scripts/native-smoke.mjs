@@ -6,13 +6,17 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { checkedExecutable, startApp } from './native-smoke/runtime.mjs'
 import { checkWebAssistant } from './native-smoke/web-assistant.mjs'
-import { plan, checkLaunch, checkCommands, importSamples, checkOpen, checkRestart, checkDenied } from './native-smoke/checks.mjs'
+import { checkWebLayout } from './native-smoke/web-layout.mjs'
+import { checkPaste } from './native-smoke/paste.mjs'
+import { checkBrowserPdf } from './native-smoke/browser-pdf.mjs'
+import { plan, needsSamples, checkLaunch, checkCommands, importSamples, checkOpen, checkRestart, checkDenied, checkTemporary, openSamplePdf } from './native-smoke/checks.mjs'
 
 const desktop = resolve(import.meta.dirname, '..')
 
 async function build() {
+  execSync('npm run build:host', { cwd: dirname(desktop), stdio: 'inherit' })
   execSync('npm run tauri -- build --debug --no-bundle --config scripts/native-smoke/override.json', {
-    cwd: desktop, stdio: 'inherit', env: { ...process.env, CARGO_NET_OFFLINE: 'true', npm_config_offline: 'true' },
+    cwd: desktop, stdio: 'inherit', env: { ...process.env, CARGO_NET_OFFLINE: 'true', npm_config_offline: 'true', KAIZHI_NATIVE_SMOKE: '1' },
   })
   await checkedExecutable(process.env.CARGO_TARGET_DIR)
 }
@@ -23,7 +27,15 @@ async function run(args) {
   mkdirSync(output, { recursive: true })
   const root = resolve(tmpdir())
   const samples = mkdtempSync(join(root, 'kaizhi-smoke-'))
-  let app, ids
+  let app, ids, canvas
+  async function prepareReader() {
+    if (canvas) return canvas
+    canvas = await openSamplePdf(app.page, ids[0])
+    await app.page.locator('html[data-view-switch]').waitFor({ state: 'detached' })
+    await app.page.locator('.tour.mini .tour-dismiss').click()
+    await app.page.locator('.tour').waitFor({ state: 'detached' })
+    return canvas
+  }
   const checks = {
     async launch() {
       app = await startApp(true)
@@ -34,14 +46,23 @@ async function run(args) {
       ids = await importSamples(app.page, samples)
       return '文档库中各有一份 PDF 和 Markdown'
     },
-    open: () => checkOpen(app.page, output),
+    open: () => checkOpen(app.page, output, ids[0]),
     async restart() {
       await app.stop()
       app = await startApp(false)
       return checkRestart(app.page, ids)
     },
     denied: () => checkDenied(app.page),
+    'browser-pdf': () => checkBrowserPdf(app),
+    temporary: () => checkTemporary(app.page, samples),
+    async 'web-layout'() {
+      await prepareReader()
+      return checkWebLayout(app, output)
+    },
     'web-assistant': () => checkWebAssistant(app.page),
+    async paste() {
+      return checkPaste(app.page, await prepareReader())
+    },
   }
 
   const results = []
@@ -50,7 +71,7 @@ async function run(args) {
     for (const name of steps) {
       const result = { name, ok: false }
       const prerequisite = results.find(r => !r.ok && (r.name === 'launch' ||
-        (r.name === 'import' && ['open', 'restart'].includes(name))))
+        (r.name === 'import' && needsSamples(name))))
       if (prerequisite) {
         result.reason = `${prerequisite.name} 未通过：${prerequisite.reason}`
       } else {

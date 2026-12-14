@@ -17,6 +17,7 @@ function fixture(marker) {
     async function check() {
       if (!await denied('list_documents', {query:''}) ||
           !await denied('plugin:window|title', {label:'main'})) return report('ipc-error')
+      report('denied')
       if (window.opener) {
         window.opener.postMessage('${marker}', location.origin)
         window.close()
@@ -62,7 +63,7 @@ function fixture(marker) {
   </script>`
 }
 
-export async function checkWebAssistant(page) {
+export async function withAssistantPage(page, run, render = fixture) {
   assert.equal(await invoke(page, 'plugin:app|identifier'), identifier)
   const marker = randomUUID()
   const events = []
@@ -75,7 +76,7 @@ export async function checkWebAssistant(page) {
         'Content-Type': 'text/html',
         'Cache-Control': 'no-store',
         'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
-      }).end(fixture(marker))
+      }).end(render(marker))
     } else res.writeHead(404).end()
   })
   const key = 'app.preferences.v1'
@@ -93,17 +94,6 @@ export async function checkWebAssistant(page) {
       await sleep(50)
     }
   }
-  async function open() {
-    const id = await command('open', { site: 'custom' })
-    await expectViews('assistant-web')
-    // 跟网页栏一致，隐藏建页，导航完成后才定位和显示。
-    await page.waitForFunction(id => window.smokeStates.some(s => s.id === id && s.phase === 'ready' &&
-      s.host === '127.0.0.1' && Object.keys(s).length === 3), id)
-    assert.deepEqual(await page.evaluate(id => window.smokeStates.filter(s => s.id === id).map(s => s.phase), id), ['loading', 'ready'])
-    await command('move', { id, rect: { x: 40, y: 60, width: 400, height: 480 } })
-    await command('visible', { id, show: true })
-    return id
-  }
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const customUrl = `http://127.0.0.1:${server.address().port}/${marker}`
@@ -111,6 +101,29 @@ export async function checkWebAssistant(page) {
   try {
     await expectViews()
     await page.bringToFront()
+    await invoke(page, 'set_setting', { key, value })
+    const reason = await run({ command, expectViews, waitFor, marker, key, value, customUrl, events })
+    assert(!events.some(e => e.endsWith('-error')), events.join(', '))
+    return reason
+  } finally {
+    server.close()
+    await invoke(page, 'set_setting', { key, value: original ?? '{}' })
+  }
+}
+
+export function checkWebAssistant(page) {
+  return withAssistantPage(page, async ({ command, expectViews, waitFor, marker, key, value, events }) => {
+    async function open() {
+      const id = await command('open', { site: 'custom' })
+      await expectViews('assistant-web')
+      // 跟网页栏一致，隐藏建页，导航完成后才定位和显示。
+      await page.waitForFunction(id => window.smokeStates.some(s => s.id === id && s.phase === 'ready' &&
+        s.host === '127.0.0.1' && Object.keys(s).length === 3), id)
+      assert.deepEqual(await page.evaluate(id => window.smokeStates.filter(s => s.id === id).map(s => s.phase), id), ['loading', 'ready'])
+      await command('move', { id, rect: { x: 40, y: 60, width: 400, height: 480 } })
+      await command('visible', { id, show: true })
+      return id
+    }
     await page.evaluate(async marker => {
       window.smokeStates = []
       const api = window.__TAURI_INTERNALS__
@@ -120,7 +133,6 @@ export async function checkWebAssistant(page) {
       })
       localStorage.setItem('smoke-main', marker)
     }, marker)
-    await invoke(page, 'set_setting', { key, value })
     await command('clear')
     await expectViews()
     const first = await open()
@@ -167,10 +179,6 @@ export async function checkWebAssistant(page) {
     await expectViews()
     assert.equal(await page.evaluate(() => localStorage.getItem('smoke-main')), marker)
     assert.equal(await invoke(page, 'get_setting', { key }), value)
-    assert(!events.some(e => e.endsWith('-error')))
     return '子页与登录窗 IPC 隔离，文字和 PNG 各粘贴一次，显隐、换代与专用资料清除'
-  } finally {
-    server.close()
-    await invoke(page, 'set_setting', { key, value: original ?? '{}' })
-  }
+  })
 }

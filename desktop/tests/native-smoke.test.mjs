@@ -2,8 +2,12 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { checkedExecutable, prepareChildEnvironment, clearSmokeDirectory, identifier, smokeDirectories } from '../scripts/native-smoke/runtime.mjs'
-import { checkDenied, documentIds, plan, writeSamples } from '../scripts/native-smoke/checks.mjs'
+import { checkDenied, checkTemporary, documentIds, plan, sampleLine, sampleText, writeSamples } from '../scripts/native-smoke/checks.mjs'
+import { publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
+import { checkChild } from '../scripts/native-smoke/web-layout.mjs'
+import { pastePage } from '../scripts/native-smoke/paste.mjs'
 
 function workspace(t) {
   const root = resolve(import.meta.dirname, '../../.astra')
@@ -17,7 +21,10 @@ function workspace(t) {
 }
 
 test('单项运行只准备必要的前置步骤，空库检查先于导入', () => {
-  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied'])
+  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'paste'])
+  assert.deepEqual(plan(['paste']).steps, ['launch', 'import', 'paste'])
+  assert.deepEqual(plan(['web-layout']).steps, ['launch', 'import', 'web-layout'])
+  assert.deepEqual(plan(['temporary', 'browser-pdf']).steps, ['launch', 'browser-pdf', 'temporary'])
   assert.deepEqual(plan(['web-assistant']).steps, ['launch', 'web-assistant'])
   assert.deepEqual(plan(['restart', 'out=目录 A', 'restart']), {
     out: '目录 A', selected: ['restart'], steps: ['launch', 'import', 'restart'],
@@ -25,6 +32,122 @@ test('单项运行只准备必要的前置步骤，空库检查先于导入', ()
   assert.deepEqual(plan(['open', 'commands']).steps, ['launch', 'commands', 'import', 'open'])
   assert.deepEqual(plan(['denied']).steps, ['launch', 'denied'])
   assert.throws(() => plan(['unknown']), /未知项目/)
+})
+
+function pasteProbe() {
+  const reports = []
+  const context = {
+    drawImage(file) { this.pixel = file.pixel },
+    getImageData() { return { data: this.pixel } },
+  }
+  const document = {
+    hidden: true, hasFocus: () => true, querySelector: () => input,
+    createElement: () => ({ getContext: () => context }),
+    addEventListener(name, fn) { this[name] = fn },
+  }
+  const input = { form: {}, ownerDocument: document, focus() { document.activeElement = input } }
+  const script = pastePage('probe').match(/<script>([\s\S]+)<\/script>/)[1]
+  runInNewContext(script, {
+    document, createImageBitmap: async file => ({ ...file, close() {} }),
+    fetch(path) { reports.push(path.slice('/probe/'.length)) },
+  })
+  assert.deepEqual(reports, [])
+  document.hidden = false
+  document.visibilitychange()
+  const paste = (files, text, isTrusted = true) => document.onpaste({
+    target: input, isTrusted, preventDefault() {},
+    clipboardData: { files, getData: type => type === 'text/plain' ? text : '' },
+  })
+  const png = { type: 'image/png', size: 100, width: 150, height: 63, pixel: [0, 0, 255, 255] }
+  return { document, input, reports, png, paste }
+}
+
+test('回环输入框可见后聚焦，蓝色截图、所选原文各一次，重复粘贴失败', async () => {
+  const { paste, png, reports } = pasteProbe()
+  await paste([png], '')
+  await paste([], sampleText)
+  assert.deepEqual(reports, ['focused', 'image-1-0', 'text-2-0'])
+  await paste([], sampleText)
+  assert.equal(reports.at(-1), 'text-error')
+})
+
+test('回环页拒绝伪造事件、失焦、错图、混合内容和错误文字', async () => {
+  for (const fault of ['synthetic', 'blur', 'hidden', 'empty', 'type', 'white', 'page', 'mixed', 'duplicate', 'text']) {
+    const { paste, png, document, reports } = pasteProbe()
+    if (fault === 'blur') document.hasFocus = () => false
+    if (fault === 'hidden') document.hidden = true
+    if (fault === 'empty') png.size = 0
+    if (fault === 'type') png.type = 'text/plain'
+    if (fault === 'white') png.pixel = [255, 255, 255, 255]
+    if (fault === 'page') Object.assign(png, { width: 500, height: 700 })
+    await paste([png], fault === 'mixed' ? sampleText : '', fault !== 'synthetic')
+    if (fault === 'duplicate') await paste([png], '')
+    if (fault === 'text') await paste([], sampleLine)
+    assert.match(reports.at(-1), /-error$/, fault)
+  }
+})
+
+test('回环页记录回车与表单提交，提交计数跨两次操作保留', async () => {
+  const { document, input, paste, reports, png } = pasteProbe()
+  document.onkeydown({ key: 'Enter' })
+  input.form.onsubmit({ preventDefault() {} })
+  await paste([png], '')
+  await paste([], sampleText)
+  input.form.onsubmit({ preventDefault() {} })
+  assert.deepEqual(reports, ['focused', 'enter-error', 'submit-error', 'image-1-1', 'text-2-1', 'submit-error'])
+})
+
+test('外送 PDF 只发布到隔离的本地收件目录，请求与目录同号，不预写回执', t => {
+  const root = workspace(t)
+  const env = { APPDATA: join(root, 'roaming'), LOCALAPPDATA: join(root, 'local') }
+  const { id, name, path, result } = publishPdf(env)
+  assert.match(id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+  const dir = join(env.LOCALAPPDATA, identifier, 'browser-inbox', id)
+  assert.equal(path, join(dir, 'body.pdf'))
+  assert.match(readFileSync(path, 'ascii'), /^%PDF-.*%%EOF$/s)
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'request.json'), 'utf8')), { v: 1, id, name })
+  assert.equal(result, join(dir, 'result.json'))
+  assert(!existsSync(result) && !existsSync(env.APPDATA))
+  assert.notEqual(publishPdf(env).id, id)
+})
+
+test('临时文档检查核对两张列表，串入文档库或转正后改号均失败', async t => {
+  const dir = workspace(t)
+  function page(fault) {
+    const item = { name: 'temporary.md', id: 'sample', temporary: true }
+    const other = { name: 'other.pdf', id: 'other' }
+    return { evaluate: async (_, { command, args }) => {
+      switch (command) {
+        case 'import_documents':
+          assert.deepEqual(args, { paths: [join(dir, item.name)], temporary: true })
+          return [{ ...item, previous: 'new' }]
+        case 'list_documents': return item.temporary && fault !== 'leak' ? [other] : [other, item]
+        case 'list_temporary_documents': return item.temporary || fault === 'stale' ? [item] : []
+        case 'set_documents_temporary':
+          assert.deepEqual(args, { ids: [item.id], temporary: false })
+          item.temporary = false
+          if (fault === 'replaced') item.id = 'different'
+          return [item]
+        default: assert.fail(command)
+      }
+    } }
+  }
+  await checkTemporary(page(), dir)
+  for (const fault of ['leak', 'replaced', 'stale']) await assert.rejects(checkTemporary(page(fault), dir))
+})
+
+test('Win32 以句柄区分主视图与助手，四边各允许一个物理像素，销毁不能冒充隐藏', () => {
+  const main = { hwnd: 10, visible: true }
+  const child = { hwnd: 11, visible: true, edges: [100, 60, 520, 800] }
+  assert.equal(checkChild([child, main], 10, undefined, [99, 61, 521, 799]), 11)
+  checkChild([main, { ...child, visible: false }], 10, 11, null)
+  for (let i = 0; i < 4; i++) {
+    const off = child.edges.with(i, child.edges[i] + 2)
+    assert.throws(() => checkChild([main, child], 10, 11, off), /偏差/)
+  }
+  assert.throws(() => checkChild([main, child], 10, 11, null), /显隐/)
+  assert.throws(() => checkChild([main], 10, 11, null), /子窗口/)
+  assert.throws(() => checkChild([main, child], 10, 12, child.edges), /替换/)
 })
 
 test('只接受目标目录下带隔离标识的 debug 程序，支持标识跨读取块', async t => {
