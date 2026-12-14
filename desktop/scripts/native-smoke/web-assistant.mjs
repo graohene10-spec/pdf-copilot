@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { identifier, invoke } from './runtime.mjs'
+
+function fixture(marker) {
+  return `<!doctype html><meta charset="utf-8"><textarea autofocus></textarea>
+  <script>
+    const report = name => fetch('/${marker}/' + name, { method: 'POST' })
+    async function denied(command, args) {
+      try { await window.__TAURI_INTERNALS__.invoke(command, args) }
+      catch (e) { return /not allowed|denied/i.test(String(e)) }
+      return false
+    }
+    async function check() {
+      if (!await denied('list_documents', {query:''}) ||
+          !await denied('plugin:window|title', {label:'main'})) return report('ipc-error')
+      if (window.opener) {
+        window.opener.postMessage('${marker}', location.origin)
+        window.close()
+        return
+      }
+      const input = document.querySelector('textarea')
+      let shown = false, hidden = false
+      function visibility() {
+        if (document.hidden) {
+          hidden = shown
+          return
+        }
+        report(hidden ? 'resumed' : 'visible')
+        shown = true
+      }
+      document.addEventListener('visibilitychange', visibility)
+      visibility()
+      input.focus()
+      let count = 0
+      input.onpaste = e => {
+        e.preventDefault()
+        const ok = ++count === 1 && document.hasFocus() && e.clipboardData.getData('text/plain') === '${marker}'
+        report(ok ? 'paste' : 'paste-error')
+        if (ok) window.open('/${marker}/login', '_blank')
+      }
+      window.onmessage = e => {
+        if (e.origin === location.origin && e.data === '${marker}') report('login')
+      }
+      const saved = localStorage.getItem('assistant') === '${marker}'
+      localStorage.setItem('assistant', '${marker}')
+      report(saved ? 'saved' : 'fresh')
+    }
+    check()
+  </script>`
+}
+
+export async function checkWebAssistant(page) {
+  assert.equal(await invoke(page, 'plugin:app|identifier'), identifier)
+  const marker = randomUUID()
+  const events = []
+  const server = createServer((req, res) => {
+    if (req.method === 'POST' && req.url.startsWith('/' + marker + '/')) {
+      events.push(req.url.split('/').at(-1))
+      res.writeHead(204).end()
+    } else if (req.url === '/' + marker || req.url === '/' + marker + '/login') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
+      }).end(fixture(marker))
+    } else res.writeHead(404).end()
+  })
+  const key = 'app.preferences.v1'
+  const original = await invoke(page, 'get_setting', { key })
+  const prefs = JSON.parse(original ?? '{}')
+  const command = (name, args) => invoke(page, 'web_assistant_' + name, args)
+  async function expectViews(...labels) {
+    const views = await invoke(page, 'plugin:webview|get_all_webviews')
+    assert.deepEqual(views.map(view => view.label).sort(), ['main', ...labels].sort())
+  }
+  async function waitFor(name, count = 1) {
+    const deadline = Date.now() + 10000
+    while (events.filter(e => e === name).length < count) {
+      assert(!events.some(e => e.endsWith('-error')) && Date.now() < deadline, name + ' / ' + events.join(', '))
+      await sleep(50)
+    }
+  }
+  async function open() {
+    const id = await command('open', { site: 'custom' })
+    await expectViews('assistant-web')
+    await command('move', { id, rect: { x: 40, y: 60, width: 400, height: 480 } })
+    await command('visible', { id, show: true })
+    await page.waitForFunction(id => window.smokeStates.some(s => s.id === id && s.phase === 'ready' &&
+      s.host === '127.0.0.1' && Object.keys(s).length === 3), id)
+    return id
+  }
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const customUrl = `http://127.0.0.1:${server.address().port}/${marker}`
+  const value = JSON.stringify({ ...prefs, assistant: { ...prefs.assistant, customUrl } })
+  try {
+    await expectViews()
+    await page.bringToFront()
+    await page.evaluate(async marker => {
+      window.smokeStates = []
+      const api = window.__TAURI_INTERNALS__
+      await api.invoke('plugin:event|listen', {
+        event: 'assistant-web-state', target: { kind: 'Webview', label: 'main' },
+        handler: api.transformCallback(({ payload }) => window.smokeStates.push(payload)),
+      })
+      localStorage.setItem('smoke-main', marker)
+    }, marker)
+    await invoke(page, 'set_setting', { key, value })
+    await command('clear')
+    await expectViews()
+    const first = await open()
+    await waitFor('fresh')
+    await waitFor('visible')
+    await command('visible', { id: first, show: false })
+    await assert.rejects(command('paste', { id: first }), /stale web assistant/)
+    await page.evaluate(marker => navigator.clipboard.writeText(marker), marker)
+    await command('visible', { id: first, show: true })
+    await waitFor('resumed')
+    await command('paste', { id: first })
+    await waitFor('paste')
+    await waitFor('login')
+    await page.waitForFunction(async () => !(await window.__TAURI_INTERNALS__.invoke('plugin:webview|get_all_webviews'))
+      .some(view => view.label.startsWith('assistant-auth-')))
+    await command('destroy', { id: first })
+    await expectViews()
+    const second = await open()
+    assert.notEqual(second, first)
+    await assert.rejects(command('destroy', { id: first }), /stale web assistant/)
+    await waitFor('saved')
+    await command('clear')
+    await expectViews()
+    const third = await open()
+    await waitFor('fresh', 2)
+    await command('destroy', { id: third })
+    await expectViews()
+    assert.equal(await page.evaluate(() => localStorage.getItem('smoke-main')), marker)
+    assert.equal(await invoke(page, 'get_setting', { key }), value)
+    assert(!events.some(e => e.endsWith('-error')))
+    return '子页与登录窗 IPC 隔离，单次粘贴，显隐、换代与专用资料清除'
+  } finally {
+    server.close()
+    await invoke(page, 'set_setting', { key, value: original ?? '{}' })
+  }
+}
