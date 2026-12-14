@@ -323,7 +323,7 @@ function setCapture(value: boolean) {
   capture.value = value
   selector?.setActive(value)
 }
-function cancelCapture() { if (!capture.value) return false; setCapture(false); return true }
+function cancelCapture() { if (!capture.value) return selector?.cancelDrag() ?? false; setCapture(false); return true }
 // 右键拖动截图：不进入框选模式，按住右键直接拖出一块区域。
 watch(() => props.rightCapture, value => selector?.setSecondary(Boolean(value)))
 async function captured(rect: { x: number; y: number; width: number; height: number }) {

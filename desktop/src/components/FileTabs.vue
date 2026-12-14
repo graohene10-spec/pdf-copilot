@@ -2,6 +2,7 @@
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { vLiquidSelection } from '../ui/liquid-selection'
+import { hold } from '../ui/webview-occlusion'
 import { isConstructivist, attachTabSlider } from '../ui/constructivist'
 const props = defineProps<{ tabs: { id: string; name: string; kind: string; phase: string }[]; activeId?: string; group?: string[]; visible?: string[]; libraryOpen?: boolean }>()
 const emit = defineEmits<{
@@ -49,13 +50,13 @@ let resizeObserver: ResizeObserver | undefined
 onMounted(() => { measureFrame(); resizeObserver = new ResizeObserver(measureFrame); const element = stripElement(); if (element) resizeObserver.observe(element) })
 
 /* 拖动标签：在标签条里左右拖动排序；向下拖出标签条，可以放到某一栏的左边或右边并排。 */
-let drag: { id: string; startX: number; startY: number; pointer: number; element: HTMLElement; moved: boolean; detached: boolean; ghost?: HTMLElement } | undefined
+let drag: { id: string; startX: number; startY: number; pointer: number; element: HTMLElement; detached: boolean; ghost?: HTMLElement; release?: () => void } | undefined
 let suppressClick = false
 function down(event: PointerEvent, id: string) {
-  if (event.button !== 0 || (event.target as Element).closest('.close-tab')) return
+  if (drag || event.button !== 0 || (event.target as Element).closest('.close-tab')) return
   const element = (event.currentTarget as HTMLElement).closest<HTMLElement>('.file-tab')
   if (!element) return
-  drag = { id, startX: event.clientX, startY: event.clientY, pointer: event.pointerId, element, moved: false, detached: false }
+  drag = { id, startX: event.clientX, startY: event.clientY, pointer: event.pointerId, element, detached: false }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
   window.addEventListener('pointercancel', cancel)
@@ -63,9 +64,9 @@ function down(event: PointerEvent, id: string) {
 function move(event: PointerEvent) {
   if (!drag || event.pointerId !== drag.pointer) return
   const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY
-  if (!drag.moved) {
+  if (!drag.release) {
     if (Math.hypot(dx, dy) < 6) return
-    drag.moved = true
+    drag.release = hold()
     drag.element.classList.add('dragging')
   }
   const bounds = stripElement()?.getBoundingClientRect()
@@ -86,12 +87,14 @@ function move(event: PointerEvent) {
   } else drag.element.style.transform = `translateX(${dx}px)`
 }
 function finish(event: PointerEvent, cancelled: boolean) {
+  if (event.pointerId !== drag?.pointer) return
   const current = drag
   drag = undefined
   window.removeEventListener('pointermove', move)
   window.removeEventListener('pointerup', up)
   window.removeEventListener('pointercancel', cancel)
-  if (!current?.moved) return
+  if (!current.release) return
+  current.release()
   suppressClick = true; setTimeout(() => { suppressClick = false }, 0)
   current.element.classList.remove('dragging')
   current.ghost?.remove()
@@ -113,7 +116,7 @@ function finish(event: PointerEvent, cancelled: boolean) {
 function up(event: PointerEvent) { finish(event, false) }
 function cancel(event: PointerEvent) { finish(event, true) }
 function click(id: string) { if (!suppressClick) emit('select', id) }
-onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); drag?.ghost?.remove() })
+onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); drag?.ghost?.remove(); drag?.release?.() })
 </script>
 
 <template>

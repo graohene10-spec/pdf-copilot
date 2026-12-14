@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { LearningState, PlanNode } from '../ai/learning'
 import type { PlanEdit } from '../ai/workspace'
 import { renderMarkdown } from '../ai/render'
+import { hold } from '../ui/webview-occlusion'
 import AppIcon from './AppIcon.vue'
 import ContextMenu from './ContextMenu.vue'
 
@@ -41,6 +42,7 @@ const menuItems = computed(() => {
 // 调整模式里按住拖：越过相邻节点的中线就换位置，别的节点滑开让路；松手才把新次序记下来。
 const list = ref<{ $el: HTMLElement } | null>(null)
 const lifted = ref('')
+watch(lifted, (id, _, cleanup) => { if (id) cleanup(hold()) }, { flush: 'sync' })
 let moved = false
 function lift(node: PlanNode, event: PointerEvent) {
   if (!props.adjusting || event.button !== 0 || (event.target as Element).closest('.outline-remove')) return

@@ -6,6 +6,7 @@
 // rendered window moves, so layers follow its live views reactively through a
 // MutationObserver scoped to this reader's own scroll container.
 import './ink.css'
+import { hold } from '../../ui/webview-occlusion.ts'
 import {
   DEFAULT_COLORS, DEFAULT_SIZES, HIGHLIGHTER_OPACITY, MAX_STROKE_POINTS, PAGE_UNITS,
   normalizePoint, snapUnderline, strokeHit, strokeId, strokeInRect, strokePath,
@@ -23,7 +24,7 @@ interface Gesture {
   pointer: number; layer: Layer; tool: InkMode; color: string; size: number; seed: number
   points: number[]; path?: SVGPathElement; frame: number; erased: Set<string>; last?: [number, number]
   /** Select tool: the dashed box being dragged and how it combines with the current selection. */
-  box?: HTMLElement; combine?: 'replace' | 'add' | 'toggle'; from?: [number, number]; to?: [number, number]
+  box?: HTMLElement; release?: () => void; combine?: 'replace' | 'add' | 'toggle'; from?: [number, number]; to?: [number, number]
 }
 
 interface InkLayerOptions {
@@ -253,6 +254,7 @@ export class InkLayers {
     }
     if (tool === 'eraser') { this.erase(start, start); return }
     if (tool === 'select') {
+      this.gesture.release = hold()
       // The box lives in screen space so it can span several pages (PDF) or blocks (Markdown).
       this.gesture.combine = event.ctrlKey || event.metaKey ? 'toggle' : event.shiftKey ? 'add' : 'replace'
       this.gesture.from = this.gesture.to = [event.clientX, event.clientY]
@@ -354,7 +356,7 @@ export class InkLayers {
       this.render(layer)
       return
     }
-    if (gesture.tool === 'select') { gesture.box?.remove(); this.finishSelect(gesture); return }
+    if (gesture.tool === 'select') { gesture.release!(); gesture.box?.remove(); this.finishSelect(gesture); return }
     const rect = layer.svg.getBoundingClientRect()
     const points = gesture.points
     const span = Math.hypot((points[points.length - 2] - points[0]) * rect.width, (points[points.length - 1] - points[1]) * rect.height)
@@ -395,6 +397,7 @@ export class InkLayers {
     cancelAnimationFrame(gesture.frame)
     gesture.path?.remove()
     gesture.box?.remove()
+    gesture.release?.()
     try { if (gesture.layer.svg.hasPointerCapture(gesture.pointer)) gesture.layer.svg.releasePointerCapture(gesture.pointer) } catch { /* already released */ }
     this.render(gesture.layer)
   }

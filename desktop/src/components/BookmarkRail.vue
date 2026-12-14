@@ -8,6 +8,7 @@
 // 按住书页上的小书签（长按，或者按着拖开）可以挪位置：竖向挪到哪儿它就标记哪儿；横向靠近书页右边会吸上去，
 // 靠近左边也会吸上去并且掉头（燕尾朝左），这也是给书签掉头的办法；两边都不靠就停在松手的地方。
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { hold } from '../ui/webview-occlusion'
 import type { FunctionalComponent } from 'vue'
 import type { BookmarkArt } from '../library/bookmark-art'
 import { isBookmarkBlankTarget } from '../reader/hit-test'
@@ -144,6 +145,7 @@ PageTab.props = ['id']
 
 // ---- 按住书页上的小书签挪位置 ----
 const lift = ref<{ id: string; top: number; left: number; flip: boolean; dock: Dock } | null>(null)
+watch(() => !!lift.value || !!band.value, (moving, _, cleanup) => { if (moving) cleanup(hold()) }, { flush: 'sync' })
 const SNAP = 26
 let skipClick = false
 function tabDown(mark: Mark, event: PointerEvent) {
