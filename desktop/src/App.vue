@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, provide, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type ComponentPublicInstance, type Directive } from 'vue'
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
-import { groups, members, groupFilter, currentGroup, loadGroups, folded, loadFolds, toggleFold, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
+import { groups, members, groupFilter, currentGroup, loadGroups, TEMPORARY, folded, loadFolds, toggleFold, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
 import { buildRows, replaceVisibleOrder } from './library/sections'
 import GroupHeading from './components/GroupHeading.vue'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
 import { size, progressPercent, stemOf } from './library/document-display'
 import type { Doc, Imported } from './sdk/types'
 import { connectImports, importAndOpen } from './library/imports'
-import { applyDocument, isTemporary, loadTemporary, temporaryDocuments, updateMetadata } from './library/temporary'
-import { sweepTemporary } from './library/purge'
+import { applyDocument, isTemporary, loadTemporary, setTemporary, temporaryDocuments, temporaryShelf, updateMetadata } from './library/temporary'
+import { purgeTemporary, sweepTemporary } from './library/purge'
 import { forgetLocal, forgetSetting, removeId } from './library/shared'
 import AppIcon from './components/AppIcon.vue'
 import ClockChip from './components/ClockChip.vue'
@@ -91,7 +91,7 @@ watch(documents, list => { if (backfilled || !list.length) return; backfilled = 
 const tabs = ref<OpenTab[]>([])
 const active = ref<Doc | null>(null)
 const currentTab = computed(() => tabs.value.find(tab => tab.doc.id === active.value?.id))
-const fileTabs = computed(() => tabs.value.map(tab => ({ id: tab.doc.id, name: isCopy(tab.doc.id) ? `${tab.doc.name}（${tab.doc.id.split('~')[1]}）` : tab.doc.name, kind: tab.doc.kind, phase: chatPhase(sourceId(tab.doc.id)) })))
+const fileTabs = computed(() => tabs.value.map(tab => ({ id: tab.doc.id, name: isCopy(tab.doc.id) ? `${tab.doc.name}（${tab.doc.id.split('~')[1]}）` : tab.doc.name, kind: tab.doc.kind, temporary: isTemporary(tab.doc.id), phase: chatPhase(sourceId(tab.doc.id)) })))
 /* 工作区布局
    - group：一组并排阅读的文档（至少两份，按显示顺序）。去文档库再回来，这一组仍在；
      点组内任一标签就整组显示，点组外标签单独显示那一份。
@@ -340,6 +340,16 @@ const matchingDocuments = computed(() => {
 const groupNames = computed(() => new Map(groups.value.map(group => [group.id, group.name])))
 const libraryRows = computed(() => buildRows(matchingDocuments.value, members.value, folded.value))
 const visibleDocuments = computed(() => libraryRows.value.flatMap(row => row.type === 'document' ? [row.doc] : []))
+const shelf = computed(() => temporaryShelf(category.value, query.value, groupFilter.value))
+const changingTemporary = ref(new Set<string>())
+async function changeTemporary(id: string, action: 'add' | 'delete') {
+  changingTemporary.value.add(id)
+  try {
+    if (action === 'add') await setTemporary([id], false)
+    else await purgeTemporary(id)
+  } catch { notify(action === 'add' ? '保存失败' : '删除失败') }
+  finally { changingTemporary.value.delete(id) }
+}
 function toggleHeading(id: string) {
   void toggleFold(id).catch(error => notify(reason(error)))
   if (folded.value.has(id)) void nextTick(() => collection.value?.querySelector<HTMLButtonElement>(`[data-fold-id="${CSS.escape(id)}"]`)?.focus())
@@ -1701,6 +1711,11 @@ function tabMenu(payload: { id: string; x: number; y: number }) {
   items.push({ label: '打开所在文件夹', icon: 'folder', action: () => { void library.reveal(sourceId(id)).catch(error => notify(reason(error))) } })
   items.push({ label: '关闭标签', icon: 'close', action: () => closeTab(id) })
   if (tabs.value.length > 1) items.push({ label: '关闭其他标签', action: () => closeOtherTabs(id) })
+  if (isTemporary(id)) {
+    const source = sourceId(id)
+    items[0].separator = true
+    items.unshift({ label: '加入文档库', icon: 'plus', disabled: changingTemporary.value.has(source), action: () => changeTemporary(source, 'add') })
+  }
   contextMenu.value = { x: payload.x, y: payload.y, items }
 }
 // ---- Dragging a tab: reorder the strip, or drop beside a window ---------------
@@ -2505,12 +2520,11 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         <template v-else>
         <div v-if="query || category === 'recent'" class="library-list-heading"><span>{{ query ? `搜索「${query}」` : '按最近阅读排列' }}</span></div>
         <div v-if="loading" class="library-empty"><span class="spinner"></span><p>正在读取文档库…</p></div>
-        <div v-else-if="!libraryRows.length" class="library-empty"><div class="empty-art"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="ea-shade" d="M14 80c16-5 30-5 45 1 16-6 30-6 47-1l1 6c-17-4-31-4-47 2-16-6-30-6-45-2z" /><path class="ea-page" d="M15 22c14-6 29-6 44 2v56c-15-7-30-7-45-2z" /><path class="ea-page ea-right" d="M59 24c15-8 30-8 46-3l1 57c-16-5-31-5-47 2z" /><path class="ea-line" d="M15 22c14-6 29-6 44 2 15-8 30-8 46-3l1 57c-16-5-31-5-47 2-15-7-30-7-45-2z M59 24.500c.4 18 .2 37 .1 55.300 M24 35c8-2.500 17-2 26 1 M24 46.500c8-2.400 17-2 26 1.200 M24.500 58c7-2 14-2 21 .300 M69 36c9-3.200 18-3.400 27-1.400 M69 47.500c9-3 18-3.300 27-1.300 M69.500 59c6-2 12-2.400 18-1.500" /><path class="ea-star" d="M97 6.500c1 5 3 7.200 8 8.500-5 1.200-7 3.400-8.200 8.500-1-5-3.200-7.300-8.300-8.500 5-1.300 7.300-3.500 8.500-8.500z" /><path class="ea-line" d="M112 21.500l.4 5 M109.500 24l5.400.200 M83 4.500l.300 3.600 M81.200 6.300l3.900.100" /></svg></div><h2>{{ query ? '没有匹配的文档' : category === 'starred' ? '暂无收藏' : groupFilter ? '这个分组还是空的' : '暂无文档' }}</h2><button v-if="query" @click="query = ''; refresh()">查看全部文档</button><template v-else-if="!documents.length"><button @click="importDocuments" :disabled="importing">加入文档</button><small>加入不会移动或修改原文件</small></template></div>
-        <div v-else ref="collection" class="document-collection" :class="[display, { arrangeable: canArrange }]" :aria-description="canArrange ? '拖动卡片或按 Alt+方向键调整位置' : undefined">
+        <div v-else-if="!libraryRows.length && !shelf.length" class="library-empty"><div class="empty-art"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="ea-shade" d="M14 80c16-5 30-5 45 1 16-6 30-6 47-1l1 6c-17-4-31-4-47 2-16-6-30-6-45-2z" /><path class="ea-page" d="M15 22c14-6 29-6 44 2v56c-15-7-30-7-45-2z" /><path class="ea-page ea-right" d="M59 24c15-8 30-8 46-3l1 57c-16-5-31-5-47 2z" /><path class="ea-line" d="M15 22c14-6 29-6 44 2 15-8 30-8 46-3l1 57c-16-5-31-5-47 2-15-7-30-7-45-2z M59 24.500c.4 18 .2 37 .1 55.300 M24 35c8-2.500 17-2 26 1 M24 46.500c8-2.400 17-2 26 1.200 M24.500 58c7-2 14-2 21 .300 M69 36c9-3.200 18-3.400 27-1.400 M69 47.500c9-3 18-3.300 27-1.300 M69.500 59c6-2 12-2.400 18-1.500" /><path class="ea-star" d="M97 6.500c1 5 3 7.200 8 8.500-5 1.200-7 3.400-8.200 8.500-1-5-3.200-7.300-8.300-8.500 5-1.300 7.300-3.500 8.500-8.500z" /><path class="ea-line" d="M112 21.500l.4 5 M109.500 24l5.400.200 M83 4.500l.300 3.600 M81.200 6.300l3.900.100" /></svg></div><h2>{{ query ? '没有匹配的文档' : category === 'starred' ? '暂无收藏' : groupFilter ? '这个分组还是空的' : '暂无文档' }}</h2><button v-if="query" @click="query = ''; refresh()">查看全部文档</button><template v-else-if="!documents.length"><button @click="importDocuments" :disabled="importing">加入文档</button><small>加入不会移动或修改原文件</small></template></div>
+        <div v-else-if="libraryRows.length" ref="collection" class="document-collection" :class="[display, { arrangeable: canArrange }]" :aria-description="canArrange ? '拖动卡片或按 Alt+方向键调整位置' : undefined">
           <template v-for="row in libraryRows" :key="row.key">
-            <GroupHeading v-if="row.type === 'heading'" :data-fold-id="row.groupId" :name="groupNames.get(row.groupId)!" :expanded="!folded.has(row.groupId)" :count="row.count" @click="toggleHeading(row.groupId)" />
-            <article v-else class="document-card" :class="[row.doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === row.doc.id, picked: picked.has(row.doc.id), grouped: row.grouped, 'group-start': row.start, 'group-end': row.end }]" :data-reorder-id="row.doc.id" tabindex="0" role="button" :aria-label="`打开 ${row.doc.name}`" :aria-selected="picked.size ? picked.has(row.doc.id) : undefined" @click="cardClick($event, row.doc)" @keydown.enter.self="openDocument(row.doc)" @keydown.space.self.prevent="openDocument(row.doc)" @keydown.f2.self.prevent="startRename(row.doc)" @keydown="reorderLibrary.keydown($event, row.doc.id)" @pointerdown="reorderLibrary.pointerdown($event, row.doc.id)">
-              <i v-if="row.grouped" class="group-thread" aria-hidden="true"></i>
+            <GroupHeading v-if="row.type === 'heading'" :fold-id="row.groupId" :name="groupNames.get(row.groupId)!" :collapsed="folded.has(row.groupId)" :count="row.count" @toggle="toggleHeading(row.groupId)" />
+            <article v-else class="document-card" :class="[row.doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === row.doc.id, picked: picked.has(row.doc.id) }]" :data-reorder-id="row.doc.id" tabindex="0" role="button" :aria-label="`打开 ${row.doc.name}`" :aria-selected="picked.size ? picked.has(row.doc.id) : undefined" @click="cardClick($event, row.doc)" @keydown.enter.self="openDocument(row.doc)" @keydown.space.self.prevent="openDocument(row.doc)" @keydown.f2.self.prevent="startRename(row.doc)" @keydown="reorderLibrary.keydown($event, row.doc.id)" @pointerdown="reorderLibrary.pointerdown($event, row.doc.id)">
               <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(row.doc.id)) }"><img v-if="covers.has(sourceId(row.doc.id))" class="cover-image" :class="covers.get(sourceId(row.doc.id))!.kind" :src="covers.get(sourceId(row.doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="row.doc.kind === 'pdf' ? 'file' : 'markdown'" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': row.doc.starred, flash: starFlash.has(row.doc.id) }" @click.stop="toggleStar(row.doc, $event.currentTarget)" :data-tip="row.doc.starred ? '取消收藏' : '收藏文档'" :aria-label="row.doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
               <div class="document-card-body"><div class="document-card-title"><input v-if="renamingDoc === row.doc.id" v-model="renameText" class="card-rename" maxlength="120" aria-label="文件名" spellcheck="false" @vue:mounted="({ el }: any) => grabRename(el)" @click.stop @dblclick.stop @pointerdown.stop @keydown.stop @keydown.enter.prevent="commitRename" @keydown.esc.prevent="renamingDoc = ''" @blur="commitRename" /><h3 v-else :data-tip="row.doc.name">{{ row.doc.name.replace(/\.(pdf|md|markdown)$/i, '') }}</h3><span class="format-pill">{{ row.doc.kind === 'pdf' ? 'PDF' : 'MD' }}</span></div><p class="document-meta">{{ size(row.doc.size) }}<span>·</span>{{ row.doc.lastOpenedAt ? `阅读于 ${date(row.doc.lastOpenedAt)}` : `加入于 ${date(row.doc.addedAt)}` }}</p><div class="document-tags"><span v-for="tag in row.doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="row.doc.tags.length > 3">+{{ row.doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(row.doc)}%` }"></i></div><span>{{ row.doc.progress ? `${progressPercent(row.doc)}%` : '未读' }}</span></div><div v-if="bookProgress(row.doc.id)" class="document-progress learning"><div><i :style="{ width: `${bookProgress(row.doc.id)!.passed / bookProgress(row.doc.id)!.total * 100}%` }"></i></div><span>学习 {{ bookProgress(row.doc.id)!.passed }}/{{ bookProgress(row.doc.id)!.total }}</span></div></div>
               <button class="card-remove icon-button" @click.stop="removeTarget = row.doc" data-tip="从文档库移除" aria-label="从文档库移除"><AppIcon name="trash" :size="15" /></button>
@@ -2518,6 +2532,17 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
             </article>
           </template>
         </div>
+        <section v-if="!loading && shelf.length" class="temp-shelf" aria-label="临时" @pointerdown.stop>
+          <GroupHeading system :fold-id="TEMPORARY" name="临时" :count="shelf.length" :collapsed="folded.has(TEMPORARY)" @toggle="toggleHeading(TEMPORARY)" />
+          <TransitionGroup v-if="!folded.has(TEMPORARY)" tag="ul" name="temp" class="temp-list">
+            <li v-for="doc in shelf" :key="doc.id" class="temp-row">
+              <AppIcon :name="doc.kind === 'pdf' ? 'file-temp' : 'markdown-temp'" :size="16" />
+              <button type="button" class="temp-open" :data-tip="doc.name" :disabled="changingTemporary.has(doc.id)" @click="openDocument(doc)">{{ doc.name }}</button>
+              <button type="button" class="temp-act add" aria-label="加入文档库" data-tip="加入文档库" :disabled="changingTemporary.has(doc.id)" @click="changeTemporary(doc.id, 'add')"><AppIcon name="plus" :size="15" /></button>
+              <button type="button" class="temp-act del" aria-label="删除" data-tip="删除" :disabled="changingTemporary.has(doc.id)" @click="changeTemporary(doc.id, 'delete')"><AppIcon name="trash" :size="15" /></button>
+            </li>
+          </TransitionGroup>
+        </section>
         </template>
         <Transition name="batch">
           <div v-if="picked.size" class="batch-bar" role="toolbar" aria-label="批量操作">

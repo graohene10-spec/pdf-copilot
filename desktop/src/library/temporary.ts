@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { library, type Doc } from '../sdk'
 import { sourceId } from '../document/workspace.ts'
+import { byRecent } from './sort.ts'
 
 export const temporaryDocuments = reactive(new Map<string, Doc>())
 export function isTemporary(id: string) { return temporaryDocuments.has(sourceId(id)) }
@@ -17,6 +18,11 @@ type Workspace = {
   forgetDocument: (id: string) => Promise<void>
 }
 export let workspace: Workspace
+export function temporaryShelf(category: string, query: string, groupId: string): Doc[] {
+  if (category !== 'all' || query || groupId) return []
+  return [...temporaryDocuments.values()].filter(doc => !workspace.isOpen(doc.id)).sort(byRecent)
+}
+
 export async function loadTemporary(app: Workspace) {
   workspace = app
   const list = await library.listTemporary()

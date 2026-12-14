@@ -46,7 +46,7 @@ const RUN = {
     const long = page.locator('.document-collection.grid > .group-heading', { hasText: '量子场论' })
     await long.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
     const chips = await page.evaluate(() => [...document.querySelectorAll('.document-collection.grid > .group-heading')].map(heading => {
-      const chip = heading.querySelector('.group-chip'), star = heading.nextElementSibling.querySelector('.card-star').getBoundingClientRect()
+      const chip = heading.querySelector('.group-name'), star = heading.nextElementSibling.querySelector('.card-star').getBoundingClientRect()
       return { name: chip.textContent.slice(0, 8), gap: star.top - heading.getBoundingClientRect().bottom, cut: chip.scrollWidth > chip.clientWidth + 1, ellipsis: getComputedStyle(chip).textOverflow }
     }))
     const box = await long.boundingBox()

@@ -703,6 +703,14 @@
   to { opacity: 1; }
 }
 
+:root[data-style='sketch'] .group-name { font-size: 15px; font-weight: 400; }
+:root[data-style='sketch'] .group-heading:not(.system) .group-rule {
+  height: 0; background: none; border-top: 1.4px dashed color-mix(in srgb, var(--pencil) 40%, transparent);
+}
+:root[data-style='sketch'] .temp-list {
+  border: 1.4px dashed color-mix(in srgb, var(--pencil) 45%, transparent); border-radius: 3px; background: var(--paper);
+}
+
 /* 文档卡片：一张张便签纸，交替轻微歪着放；悬停时拿起来摆正。 */
 :root[data-style='sketch'] .document-collection:not(.list) > .document-card {
   border-width: 1.5px;
@@ -728,7 +736,7 @@
 }
 
 /* 悬停时像被手指碰了一下，轻轻歪一点；按下时压扁。 */
-:root[data-style='sketch'] button:hover:not(:disabled):not(.document-card) {
+:root[data-style='sketch'] button:hover:not(:disabled):not(.document-card, .group-toggle, .temp-open) {
   rotate: -1.2deg;
 }
 

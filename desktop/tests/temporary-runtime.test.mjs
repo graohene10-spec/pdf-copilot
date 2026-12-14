@@ -66,6 +66,26 @@ const { conversationBooks } = await import('../src/ai/workspace.ts')
 const app = { updateLocal: doc => doc, refresh: async () => {}, isOpen: () => false, forgetDocument: async () => {} }
 await runtime.loadTemporary(app)
 
+test('临时组只在全部文档末尾显示，按打开时间或加入时间倒序，关掉末签才归组', async () => {
+  const opened = new Set(['recover', 'empty', 'chat'])
+  const shelf = () => runtime.temporaryShelf('all', '', '').map(doc => doc.id)
+  app.isOpen = id => opened.has(id)
+  try {
+    assert.deepEqual(shelf(), ['backup', 'old'])
+    for (const args of [['recent', '', ''], ['starred', '', ''], ['learn', '', ''], ['all', '关键词', ''], ['all', '', 'g']]) {
+      assert.deepEqual(runtime.temporaryShelf(...args), [])
+    }
+    opened.delete('chat')
+    runtime.updateMetadata({ ...docs.get('chat'), lastOpenedAt: now + 1 })
+    assert.deepEqual(shelf(), ['chat', 'backup', 'old'])
+    opened.add('chat')
+    assert.deepEqual(shelf(), ['backup', 'old'])
+  } finally {
+    app.isOpen = () => false
+    await runtime.loadTemporary(app)
+  }
+})
+
 test('启动跳过恢复项，按文档清理落盘名册、内存和本地备份，转正后不再清理', async () => {
   await groups.loadGroups()
   await sweepTemporary(now, new Set(['recover']))

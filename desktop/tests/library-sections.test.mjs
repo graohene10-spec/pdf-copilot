@@ -8,13 +8,11 @@ const members = { a: 'A', b: 'B', c: 'A', d: 'A', e: 'B' }
 const docs = [...'axbcdye'].map((id, index) => ({ id, name: id, lastOpenedAt: 10 - index }))
 const keys = rows => rows.map(row => row.key)
 
-test('最近阅读按原排名分段，未分组文档原位保留，段首段尾独立', () => {
+test('最近阅读按原排名分段，未分组文档原位保留，每段单独插入标题', () => {
   const rows = buildRows([...docs].reverse().sort(byRecent), members, new Set())
   assert.deepEqual(keys(rows), ['group:A:a', 'a', 'x', 'group:B:b', 'b', 'group:A:c', 'c', 'd', 'y', 'group:B:e', 'e'])
-  assert.deepEqual(rows.filter(r => r.type === 'document').map(r => [r.doc.id, r.grouped, r.start, r.end]), [
-    ['a', true, true, true], ['x', false, false, false], ['b', true, true, true],
-    ['c', true, true, false], ['d', true, false, true], ['y', false, false, false], ['e', true, true, true],
-  ])
+  assert.deepEqual(rows.filter(r => r.type === 'document').map(r => r.doc), docs)
+  assert.deepEqual(rows.filter(r => r.type === 'heading').map(r => r.count), [3, 2, 3, 2])
 })
 
 test('搜索按本页统计，折叠分散的组只保留首个标题，重新展开恢复排名', () => {
