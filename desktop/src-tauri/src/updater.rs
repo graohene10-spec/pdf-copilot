@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     io::Write,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{atomic::{AtomicBool, Ordering}, OnceLock},
     time::{Duration, Instant},
 };
@@ -523,7 +523,6 @@ fn unpack(package: &Path, staging: &Path) -> Result<Vec<PathBuf>> {
     let mut names = Vec::new();
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(broken)?;
-        // enclosed_name rejects absolute paths and `..`, so nothing lands outside staging.
         let path = entry.enclosed_name().ok_or("更新包含有无效路径，已取消更新")?;
         names.push((index, path, entry.is_dir()));
     }
@@ -533,6 +532,9 @@ fn unpack(package: &Path, staging: &Path) -> Result<Vec<PathBuf>> {
     let mut total = 0_u64;
     for (index, path, dir) in names {
         let relative = match &strip { Some(root) => path.strip_prefix(root).map(Path::to_path_buf).unwrap_or_default(), None => path };
+        if relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+            return Err("更新包含有无效路径，已取消更新".into());
+        }
         if dir || relative.as_os_str().is_empty() { continue; }
         let mut entry = archive.by_index(index).map_err(broken)?;
         total += entry.size();
@@ -791,6 +793,17 @@ mod tests {
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for (name, data) in files { writer.start_file(*name, options).unwrap(); writer.write_all(data).unwrap(); }
         writer.finish().unwrap();
+    }
+
+    #[test]
+    fn portable_zip_rejects_parent_after_stripping_root() {
+        let root = std::env::temp_dir().join(format!("kaizhi-unpack-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let package = root.join("update.zip");
+        zip_with(&package, &[("Root/OpenIntelligence.exe", b"exe"), ("Root/../escape.txt", b"x")]);
+        assert_eq!(unpack(&package, &root.join("staging")).unwrap_err(), "更新包含有无效路径，已取消更新");
+        assert!(!root.join("escape.txt").exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
