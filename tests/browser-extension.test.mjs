@@ -153,8 +153,13 @@ function setup(t) {
   const webRequest = {
     onBeforeRequest: event(), onHeadersReceived: event(), onErrorOccurred: event(), onCompleted: event(),
   };
+  const session = {};
   const storage = {
     local: { async get(defaults) { return { enabled: state.enabled ?? defaults.enabled }; } },
+    session: {
+      async get(defaults) { return { ...defaults, ...session }; },
+      async set(changes) { Object.assign(session, changes); },
+    },
     onChanged: event(),
   };
   globalThis.chrome = { tabs, webNavigation, webRequest, storage, runtime };
@@ -278,6 +283,8 @@ test('host disconnect cancels a pending stream read', async t => {
 let workerId = 0;
 async function worker(t) {
   const s = setup(t);
+  s.now = 0;
+  t.mock.method(Date, 'now', () => s.now);
   let generation = 0;
   await import(`../browser-extension/worker.js?test=${++workerId}`);
   s.link = () => {
@@ -293,6 +300,23 @@ async function worker(t) {
   };
   return s;
 }
+
+test('client redirects and rapid repeat visits stay in the browser without host contact', async t => {
+  const s = await worker(t);
+  s.link();
+  await s.navigate({ transitionQualifiers: ['server_redirect', 'client_redirect'] });
+  assert.equal(s.ports.length, 0);
+  assert.deepEqual(s.actions, []);
+  await s.navigate({ transitionQualifiers: ['server_redirect'] });
+  s.now = 9_999;
+  await s.navigate();
+  assert.equal(s.ports.length, 1);
+  assert.equal(s.fetch.mock.callCount(), 1);
+  assert.deepEqual(s.actions, [['back', 2]]);
+  s.now = 10_000;
+  await s.navigate();
+  assert.equal(s.ports.length, 2);
+});
 
 test('redirect follows request ID, pairs commit before headers, opens final URL once', async t => {
   const s = await worker(t);
@@ -362,9 +386,11 @@ test('only the first PDF in a proven new link target can be closed', async t => 
   assert.deepEqual(s.actions, [['close', 2]]);
   s.link();
   s.webNavigation.onCommitted.emit({ ...commit, url: 'https://example.test/other' });
+  s.now += 10_000;
   await s.navigate();
   s.tabs.onCreated.emit({ id: 2 });
   s.noHistory = true;
+  s.now += 10_000;
   await s.navigate();
   assert.deepEqual(s.actions, [['close', 2], ['back', 2], ['back', 2]]);
 });
@@ -393,6 +419,7 @@ test('opened rechecks live document, URL, pinned state, navigation and switch', 
     s.tab = { url, status: 'complete' };
     s.frame = { ...commit };
     s.link();
+    s.now += 15_000;
     await s.navigate();
     assert.equal(s.messages.at(-1).type, 'end');
     change();
@@ -412,6 +439,7 @@ test('navigation, removal, replacement and disabling cancel transfers and ignore
     () => s.tabs.onReplaced.emit(3, 2),
     () => s.storage.onChanged.emit({ enabled: { newValue: false } }, 'local'),
   ]) {
+    s.now += 10_000;
     await s.navigate();
     const end = s.messages.at(-1);
     assert.equal(end.type, 'end');
@@ -432,6 +460,7 @@ test('failed and timed-out receipts leave the original tab intact', async t => {
   await s.navigate();
   s.ports[0].reply(s.messages.at(-1), { type: 'failed' });
   await flush();
+  s.now += 10_000;
   await s.navigate();
   const end = s.messages.at(-1);
   t.mock.timers.tick(30000);

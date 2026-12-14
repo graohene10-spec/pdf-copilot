@@ -22,7 +22,7 @@ Object.defineProperty(navigator, 'clipboard', { value: {
 } })
 export async function listen(event, fn) {
   if (event !== 'assistant-web-state') throw Error(event)
-  mock.state = (phase, id = mock.id) => fn({ id, phase, host: 'example.org' })
+  mock.state = (phase, id = mock.id, host = 'example.org') => fn({ id, phase, host })
   return () => { delete mock.state }
 }
 

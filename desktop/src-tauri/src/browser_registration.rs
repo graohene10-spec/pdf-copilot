@@ -1,7 +1,7 @@
 use std::{io, path::Path};
 
 #[cfg(windows)]
-pub use windows::{set, status};
+pub use windows::{cleanup, set, status};
 
 #[cfg(not(windows))]
 pub fn status(_: &Path) -> io::Result<bool> { Ok(false) }
@@ -12,7 +12,7 @@ pub fn set(_: &Path, _: bool) -> io::Result<()> { Err(io::ErrorKind::Unsupported
 #[cfg(windows)]
 mod windows {
     use super::*;
-    use winreg::{enums::*, types::ToRegValue, RegKey, RegValue};
+    use winreg::{enums::*, types::{FromRegValue, ToRegValue}, RegKey, RegValue};
 
     const KEYS: [&str; 2] = [
         r"Software\Google\Chrome\NativeMessagingHosts\com.phydog.reading.pdf",
@@ -24,9 +24,18 @@ mod windows {
     trait Registry {
         fn read(&self, key: &str, view: u32) -> io::Result<Option<RegValue<'static>>>;
         fn write(&mut self, key: &str, view: u32, value: Option<&RegValue>) -> io::Result<()>;
+        fn delete_default(&mut self, key: &str, view: u32, expected: &RegValue) -> io::Result<()>;
     }
 
     impl Registry for RegKey {
+        fn delete_default(&mut self, key: &str, view: u32, expected: &RegValue) -> io::Result<()> {
+            let entry = self.open_subkey_with_flags(key, KEY_QUERY_VALUE | KEY_SET_VALUE | view)?;
+            if &entry.get_raw_value("")? == expected {
+                entry.delete_value("")?;
+            }
+            Ok(())
+        }
+
         fn read(&self, key: &str, view: u32) -> io::Result<Option<RegValue<'static>>> {
             match self.open_subkey_with_flags(key, KEY_QUERY_VALUE | view)
                 .and_then(|entry| entry.get_raw_value(""))
@@ -108,6 +117,26 @@ mod windows {
         crate::files::plain_path(&root.join(MANIFEST))
     }
 
+    fn remove_stale(reg: &mut impl Registry, owner: &str) {
+        for key in KEYS {
+            for view in VIEWS {
+                let Ok(Some(value)) = reg.read(key, view) else { continue };
+                if value.vtype != REG_SZ { continue; }
+                let Ok(path) = String::from_reg_value(&value) else { continue };
+                let path = Path::new(&path);
+                if path.is_absolute() && !crate::files::plain_path(path).eq_ignore_ascii_case(owner)
+                    && matches!(path.try_exists(), Ok(false))
+                {
+                    let _ = reg.delete_default(key, view, &value);
+                }
+            }
+        }
+    }
+
+    pub fn cleanup(root: &Path) {
+        remove_stale(&mut RegKey::predef(HKEY_CURRENT_USER), &manifest_path(root));
+    }
+
     pub fn status(root: &Path) -> io::Result<bool> {
         registered(&RegKey::predef(HKEY_CURRENT_USER), &manifest_path(root).to_reg_value())
     }
@@ -147,6 +176,13 @@ mod windows {
         }
 
         impl Registry for Memory {
+            fn delete_default(&mut self, key: &str, view: u32, expected: &RegValue) -> io::Result<()> {
+                if self.read(key, view)?.as_ref() == Some(expected) {
+                    self.write(key, view, None)?;
+                }
+                Ok(())
+            }
+
             fn read(&self, key: &str, view: u32) -> io::Result<Option<RegValue<'static>>> {
                 Ok(self.values.get(&(key.into(), view)).map(copy_value))
             }
@@ -158,6 +194,28 @@ mod windows {
                 else { self.values.remove(&address); }
                 Ok(())
             }
+        }
+
+        #[test]
+        fn startup_only_removes_missing_foreign_manifests_in_both_browsers() {
+            let mut reg = Memory::default();
+            let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let owner = manifest_path(&root);
+            let old = manifest_path(&root.join("old"));
+            let file = std::env::current_exe().unwrap().into_os_string();
+            let missing = old.to_reg_value();
+            let existing = file.to_reg_value();
+            reg.write(KEYS[0], VIEWS[0], Some(&owner.to_reg_value())).unwrap();
+            reg.write(KEYS[0], VIEWS[1], Some(&missing)).unwrap();
+            reg.write(KEYS[1], VIEWS[0], Some(&missing)).unwrap();
+            reg.write(KEYS[1], VIEWS[1], Some(&existing)).unwrap();
+            reg.write("other", VIEWS[0], Some(&missing)).unwrap();
+
+            remove_stale(&mut reg, &owner);
+            assert_eq!(reg.values.len(), 3);
+            assert_eq!(reg.read(KEYS[0], VIEWS[0]).unwrap(), Some(owner.to_reg_value()));
+            assert_eq!(reg.read(KEYS[1], VIEWS[1]).unwrap(), Some(existing));
+            assert_eq!(reg.read("other", VIEWS[0]).unwrap(), Some(missing));
         }
 
         #[test]

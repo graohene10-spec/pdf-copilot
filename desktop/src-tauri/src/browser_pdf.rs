@@ -36,7 +36,22 @@ struct Pending {
 
 #[derive(Default)]
 pub struct Inbox {
-    queue: Mutex<VecDeque<Pending>>,
+    queue: Mutex<Queue>,
+}
+
+#[derive(Default)]
+struct Queue {
+    pending: VecDeque<Pending>,
+    accepted: Vec<Instant>,
+}
+
+impl Queue {
+    fn admit(&mut self, now: Instant) -> bool {
+        self.accepted.retain(|&at| now.duration_since(at) < Duration::from_secs(60));
+        if self.accepted.len() >= 10 { return false; }
+        self.accepted.push(now);
+        true
+    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -45,28 +60,41 @@ fn valid_id(id: &str) -> bool {
 
 impl Inbox {
     pub fn enqueue(&self, args: &[String]) -> bool {
+        self.enqueue_from(args, None)
+    }
+
+    pub fn enqueue_from(&self, args: &[String], root: Option<&Path>) -> bool {
         let [_, flag, id] = args else { return false };
         if flag != "--browser-pdf" || !valid_id(id) {
             return false;
         }
         let Ok(mut queue) = self.queue.lock() else { return false };
-        queue.retain(|item| item.queued.elapsed() < TIMEOUT);
-        if queue.iter().any(|item| item.id == *id) {
+        let now = Instant::now();
+        queue.pending.retain(|item| now.duration_since(item.queued) < TIMEOUT);
+        if queue.pending.iter().any(|item| item.id == *id) {
             return false;
         }
-        queue.push_back(Pending { id: id.clone(), queued: Instant::now(), delivered: false });
+        let item = Pending { id: id.clone(), queued: now, delivered: false };
+        if !queue.admit(now) {
+            drop(queue);
+            if let Some(root) = root {
+                let _ = item.reply(root, || false);
+            }
+            return false;
+        }
+        queue.pending.push_back(item);
         true
     }
 
     // 页面重载后仍可取回队首，直到回执或超时。坏件不挡住后面的请求。
     pub fn next(&self, root: &Path) -> Result<Option<ExternalPdf>> {
         let mut queue = self.queue.lock().map_err(|e| e.to_string())?;
-        while let Some(item) = queue.front_mut() {
+        while let Some(item) = queue.pending.front_mut() {
             if let Some(pdf) = item.read(root) {
                 item.delivered = true;
                 return Ok(Some(pdf));
             }
-            queue.pop_front();
+            queue.pending.pop_front();
         }
         Ok(None)
     }
@@ -74,21 +102,28 @@ impl Inbox {
     pub fn finish(&self, root: &Path, id: &str, ready: bool, focus: impl FnOnce() -> bool) -> Result<()> {
         // 只允许完成已交给阅读器的队首。窗口操作期间不持锁。
         let mut queue = self.queue.lock().map_err(|e| e.to_string())?;
-        if !queue.front().is_some_and(|item| item.delivered && item.id == id) {
+        if !queue.pending.front().is_some_and(|item| item.delivered && item.id == id) {
             return Err(io::ErrorKind::InvalidInput.to_string());
         }
-        let item = queue.pop_front().unwrap();
+        let item = queue.pending.pop_front().unwrap();
         drop(queue);
-        let pdf = item.read(root).ok_or_else(|| io::ErrorKind::InvalidData.to_string())?;
-        let ok = ready && focus();
+        let ok = item.reply(root, || ready && focus())?;
+        if ready && !ok { return Err("打开失败".into()); }
+        Ok(())
+    }
+}
+
+impl Pending {
+    fn reply(&self, root: &Path, outcome: impl FnOnce() -> bool) -> Result<bool> {
+        let pdf = self.read(root).ok_or_else(|| io::ErrorKind::InvalidData.to_string())?;
+        let ok = outcome();
         let dir = pdf.path.parent().unwrap();
         let tmp = dir.join("result.tmp");
-        let bytes = serde_json::to_vec(&serde_json::json!({ "id": id, "ok": ok })).unwrap();
+        let bytes = serde_json::to_vec(&serde_json::json!({ "id": self.id, "ok": ok })).unwrap();
         fs::File::create_new(&tmp).and_then(|mut file| file.write_all(&bytes))
             .and_then(|_| fs::rename(tmp, dir.join("result.json")))
             .map_err(|e| e.to_string())?;
-        if ready && !ok { return Err("打开失败".into()); }
-        Ok(())
+        Ok(ok)
     }
 }
 
@@ -220,6 +255,36 @@ mod tests {
 
     fn args(id: &str) -> [String; 3] {
         ["OpenIntelligence.exe".into(), "--browser-pdf".into(), id.into()]
+    }
+
+    #[test]
+    fn admission_uses_a_rolling_minute() {
+        let start = Instant::now();
+        let mut queue = Queue::default();
+        for second in 0..10 {
+            assert!(queue.admit(start + Duration::from_secs(second)));
+        }
+        assert!(!queue.admit(start + Duration::from_millis(59_999)));
+        assert!(queue.admit(start + Duration::from_secs(60)));
+        assert!(!queue.admit(start + Duration::from_secs(60)));
+        assert!(queue.admit(start + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn completed_requests_still_count_and_overflow_replies_without_delivery() {
+        let f = Fixture::new();
+        let inbox = Inbox::default();
+        for _ in 0..10 {
+            let id = f.request();
+            assert!(inbox.enqueue(&args(&id)));
+            assert!(!inbox.enqueue_from(&args(&id), Some(&f.0)));
+            assert_eq!(inbox.next(&f.0).unwrap().unwrap().id, id);
+            inbox.finish(&f.0, &id, true, || true).unwrap();
+        }
+        let id = f.request();
+        assert!(!inbox.enqueue_from(&args(&id), Some(&f.0)));
+        assert_eq!(f.result(&id), json!({"id":id, "ok":false}));
+        assert!(inbox.next(&f.0).unwrap().is_none());
     }
 
     #[test]

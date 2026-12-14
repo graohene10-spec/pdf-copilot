@@ -1,12 +1,14 @@
 import { ref } from 'vue'
+import { assistantHostLabel } from './web-assistant.ts'
 import type { Box, Site, WebState } from '../sdk/web-assistant'
 
 type Bridge = typeof import('../sdk/web-assistant')
-type Page = { id: number; site: Site; url: string; phase: WebState['phase']; bounds?: Box }
+type Page = WebState & { site: Site; url: string; bounds?: Box }
 
 // 主窗口只持有一个原生页。bounds 只记录已经显示的矩形，恢复时总要重新定位。
 export function createWebSession(api: Bridge) {
   const phase = ref<WebState['phase']>('loading')
+  const hostLabel = ref('')
   const uncovered = ref(false)
   const clearing = ref(false)
   const navigation = ref(0)
@@ -15,7 +17,7 @@ export function createWebSession(api: Bridge) {
   let rect: Box | null = null
   let page: Page | undefined
   let unlisten: (() => void) | undefined
-  let opening: Map<number, WebState['phase']> | undefined
+  let opening: Map<number, WebState> | undefined
   let replace = false
   let failed = false
   let revision = 0
@@ -23,10 +25,11 @@ export function createWebSession(api: Bridge) {
 
   function receive(state: WebState) {
     // 首次导航可能比 open 的返回值先到。
-    if (opening) opening.set(state.id, state.phase)
+    if (opening) opening.set(state.id, state)
     else if (state.id === page?.id) {
       if (page.phase === 'ready' && state.phase !== 'ready') ++navigation.value
       page.phase = state.phase
+      page.host = state.host
       schedule()
     }
   }
@@ -54,12 +57,14 @@ export function createWebSession(api: Bridge) {
       const site = target, entry = url
       opening = new Map()
       const id = await api.open(site)
-      page = { id, site, url: entry, phase: opening.get(id) ?? 'loading' }
+      const initial = opening.get(id)
+      page = { id, site, url: entry, phase: initial?.phase ?? 'loading', host: initial?.host ?? '' }
       opening = undefined
       if (turn !== revision) return
     }
     if (!page) return
     phase.value = page.phase
+    hostLabel.value = target ? assistantHostLabel(page.site, page.url, page.host) : ''
     if (!target || !rect || page.phase !== 'ready') {
       if (page.bounds) {
         await api.visible(page.id, false)
@@ -92,6 +97,7 @@ export function createWebSession(api: Bridge) {
   function select(site: Site | null, customUrl: string) {
     if (target !== site || (site === 'custom' && url !== customUrl)) {
       failed = false
+      hostLabel.value = ''
       if (site) phase.value = 'loading'
     }
     target = site
@@ -107,6 +113,7 @@ export function createWebSession(api: Bridge) {
     ++navigation.value
     failed = false
     replace = true
+    hostLabel.value = ''
     phase.value = 'loading'
     return schedule()
   }
@@ -129,6 +136,7 @@ export function createWebSession(api: Bridge) {
     ++revision
     await queue
     page = undefined
+    hostLabel.value = ''
     replace = failed = false
     try {
       await api.clear()
@@ -146,5 +154,5 @@ export function createWebSession(api: Bridge) {
     await schedule()
     unlisten?.()
   }
-  return { phase, uncovered, clearing, navigation, select, layout, retry, paste, clear, dispose }
+  return { phase, hostLabel, uncovered, clearing, navigation, select, layout, retry, paste, clear, dispose }
 }

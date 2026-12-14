@@ -1,6 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
+import { assistantHostLabel, assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
+
+test('助手顶栏只显示与所选站点不同的主机名，自定义地址忽略端口和路径', () => {
+  for (const [site, host] of Object.entries({
+    claude: 'claude.ai', chatgpt: 'chatgpt.com', gemini: 'gemini.google.com', deepseek: 'chat.deepseek.com',
+  })) {
+    assert.equal(assistantHostLabel(site, '', host), '')
+    assert.equal(assistantHostLabel(site, '', 'login.' + host), 'login.' + host)
+    assert.equal(assistantHostLabel(site, '', host + '.example.org'), host + '.example.org')
+  }
+  const custom = 'https://Chat.Example.org:8443/app'
+  assert.equal(assistantHostLabel('custom', custom, 'chat.example.org'), '')
+  assert.equal(assistantHostLabel('custom', custom, 'example.org'), 'example.org')
+  assert.equal(assistantHostLabel('custom', custom, ''), '')
+})
 
 test('the first open uses the saved default, then reopens keep the session choice until the default changes', () => {
   const saved = { defaultAssistant: 'claude', customUrl: '' }
