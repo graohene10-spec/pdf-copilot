@@ -4,6 +4,7 @@ mod credentials;
 mod db;
 mod files;
 mod http_stream;
+mod main_navigation;
 mod native_bridge;
 mod render_guard;
 mod updater;
@@ -286,7 +287,7 @@ pub fn run() {
             browser_pdf::cleanup(&inbox_dir, &library, std::time::SystemTime::now());
             let resource_dir = app.path().resource_dir()?;
             let bundled_host = resource_dir.join("native-host").join("PdfCopilotHost.exe");
-            let host = if bundled_host.is_file() { bundled_host } else {
+            let host = if bundled_host.is_file() || !cfg!(debug_assertions) { bundled_host } else {
                 // Development builds use the same fixed copied resource, never a caller-provided executable.
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("PdfCopilotHost.exe")
             };
@@ -303,7 +304,10 @@ pub fn run() {
             let config = app.config().app.windows.iter().find(|window| window.label == "main").cloned().ok_or("缺少主窗口配置")?;
             let graphite = render_guard::graphite_enabled(&data_dir);
             let args = render_guard::browser_args(config.additional_browser_args.as_deref().unwrap_or(""), graphite);
-            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.additional_browser_args(&args);
+            let dev_url = app.config().build.dev_url.as_ref().filter(|_| tauri::is_dev()).cloned();
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .additional_browser_args(&args)
+                .on_navigation(main_navigation::policy(dev_url, config.use_https_scheme));
             #[cfg(windows)]
             let builder = {
                 app.manage(web_assistant::Sessions::default());

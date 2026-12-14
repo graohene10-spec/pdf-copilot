@@ -5,6 +5,14 @@ import { readFileSync } from 'node:fs'
 const read = path => readFileSync(new URL('../src-tauri/' + path, import.meta.url), 'utf8')
 const quotedNames = list => Array.from(list.matchAll(/"(\w+)"/g), match => match[1])
 
+test('Tauri CSP blocks base URL changes and form submissions', () => {
+  const { csp } = JSON.parse(read('tauri.conf.json')).app.security
+  const directives = csp.split(';').map(rule => rule.trim().split(/\s+/))
+  for (const name of ['base-uri', 'form-action']) {
+    assert.deepEqual(directives.find(([key]) => key === name), [name, "'none'"])
+  }
+})
+
 test('browser PDF commands are limited to the local main webview', () => {
   const capability = JSON.parse(read('capabilities/main.json'))
   assert.deepEqual(capability.webviews, ['main'])
