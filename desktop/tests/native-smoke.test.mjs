@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, toNamespacedPath } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { checkedExecutable, prepareChildEnvironment, clearSmokeDirectory, identifier, smokeDirectories } from '../scripts/native-smoke/runtime.mjs'
 import { checkDenied, checkTemporary, documentIds, plan, sampleLine, sampleText, writeSamples } from '../scripts/native-smoke/checks.mjs'
-import { publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
+import { checkBrowserPdf, publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
 import { checkChild } from '../scripts/native-smoke/web-layout.mjs'
 import { pastePage } from '../scripts/native-smoke/paste.mjs'
 
@@ -109,6 +109,47 @@ test('外送 PDF 只发布到隔离的本地收件目录，请求与目录同号
   assert.equal(result, join(dir, 'result.json'))
   assert(!existsSync(result) && !existsSync(env.APPDATA))
   assert.notEqual(publishPdf(env).id, id)
+})
+
+test('外送 PDF 只观察自动收件，回执、选中标签和临时记录必须对应同一份文件', async t => {
+  const root = workspace(t)
+  const env = { APPDATA: join(root, 'roaming'), LOCALAPPDATA: join(root, 'local') }
+  function app(fault) {
+    const doc = { id: 'document', temporary: true, kind: 'pdf', name: 'external.pdf' }
+    const nativeSmoke = { listenPdf() { this.pending = false } }
+    const observe = fn => runInNewContext(`(${fn})()`, { window: { nativeSmoke } })
+    const page = {
+      evaluate(fn, args) {
+        if (!args) return observe(fn)
+        if (args.command === 'list_temporary_documents') return [doc]
+        if (args.command === 'list_documents') return fault === 'library' ? [doc] : []
+        assert.fail('检查不得代应用取件、打开或回执')
+      },
+      waitForFunction(fn) { assert.equal(observe(fn), true) },
+      getByRole(role, options) {
+        assert.equal(role, 'tab')
+        assert.deepEqual(options, { name: doc.name, selected: true, exact: true })
+        return { waitFor() {} }
+      },
+      locator(selector) {
+        if (selector === '.file-tab.selected') return { getAttribute: () => fault === 'tab' ? 'other' : doc.id }
+        assert.match(selector, /data-pane-id="document".*data-page="1".*canvas/)
+        return { waitFor() {} }
+      },
+    }
+    function forwardPdf(id) {
+      assert.equal(nativeSmoke.pending, false)
+      nativeSmoke.pending = true
+      const dir = join(env.LOCALAPPDATA, identifier, 'browser-inbox', id)
+      doc.path = toNamespacedPath(join(dir, fault === 'path' ? 'other.pdf' : 'body.pdf'))
+      const receipt = { id: fault === 'id' ? 'other' : id, ok: fault !== 'failed' }
+      setImmediate(() => writeFileSync(join(dir, 'result.json'), JSON.stringify(receipt)))
+      return 123
+    }
+    return { page, forwardPdf }
+  }
+  await checkBrowserPdf(app(), env)
+  for (const fault of ['failed', 'id', 'tab', 'path', 'library']) await assert.rejects(checkBrowserPdf(app(fault), env))
 })
 
 test('临时文档检查核对两张列表，串入文档库或转正后改号均失败', async t => {

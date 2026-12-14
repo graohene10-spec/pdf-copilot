@@ -1,11 +1,9 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { openExternal } from '../../src/library/imports.ts'
 import { bindWebviewLayout } from '../../src/ui/webview-layout.ts'
 import { move, visible } from '../../src/sdk/web-assistant.ts'
 import { useSettings } from '../../src/settings/index.ts'
 
 window.nativeSmoke = {
-  openExternal,
   useCustomAssistant(customUrl) {
     const { assistant } = useSettings().preferences.value
     const { defaultAssistant, customUrl: url } = assistant
