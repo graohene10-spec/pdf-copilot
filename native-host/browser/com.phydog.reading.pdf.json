@@ -1,0 +1,7 @@
+{
+  "name": "com.phydog.reading.pdf",
+  "description": "开智 PDF",
+  "path": "KaizhiPdfHost.exe",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://djhdniphcpkiofebhplibdbldgmnamdi/"]
+}
