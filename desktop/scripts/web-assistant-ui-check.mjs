@@ -10,6 +10,14 @@ const out = outDir('../.astra/out/web-assistant'), checks = passed(out)
 const port = vitePort(1692), origin = 'http://127.0.0.1:' + port
 const server = await createServer(viteOptions('web-assistant', {
   cacheDir: join(out, 'vite'),
+  plugins: [{
+    name: 'count-assistant-requests', enforce: 'pre',
+    transform(code, id) {
+      if (!/\/src\/ai\/(workspace\.ts|predict\.ts|providers\.mjs)$/.test(id)) return
+      return code.replace(/^export async function (sendChat|predictQuestion|streamChat)\(.*\).*\{\s*$/gm,
+        (start, name) => start + `\nwindow.assistantRequests.push('${name}')\n`)
+    },
+  }],
   resolve: { alias: { './web-assistant-bridge.ts': join(import.meta.dirname, 'fixtures/web-assistant-bridge.mjs').replaceAll('\\', '/') } },
   server: { host: '127.0.0.1', port, strictPort: true, watch: null, hmr: false },
 }))
@@ -64,11 +72,38 @@ async function drag(selector, to) {
   await page.mouse.up()
   return checkBounds()
 }
+async function rightCrop(x, y) {
+  await page.mouse.move(x, y)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(x + 110, y + 48, { steps: 6 })
+  await visible(false)
+  await page.mouse.up({ button: 'right' })
+}
+async function pdfPoint() {
+  const paper = await page.locator('#page-surface.page-ready').boundingBox()
+  const scroll = await page.locator('.pdf-scroll').boundingBox()
+  return [Math.max(paper.x, scroll.x) + 50, Math.max(paper.y, scroll.y) + 60]
+}
+async function expectPaste(count, kind, source) {
+  await page.waitForFunction(n => window.webMock.writes.length >= n, count + 1)
+  await page.waitForFunction(() => !document.querySelector('#app').__vue_app__._instance.setupState.selection)
+  await frames()
+  const pastes = (await calls()).filter(c => c.command.endsWith('_paste'))
+  assert.equal(pastes.length, count)
+  const last = pastes.at(-1)
+  assert(last.visible && !last.moving && last.matches)
+  assert.equal(last.kind, kind)
+  assert.equal(last.source, source)
+  assert.equal(last.copied, count + 1) // 首次复制故意失败。
+  assert.equal(await page.evaluate(() => window.webMock.writes.length), count + 1)
+  assert.equal(await page.locator('.capture-quick-overlay').count(), 0)
+}
 
 try {
   browser = await chromium.launch({ channel: 'msedge', headless: true })
   const session = await newSession(browser, { allowed: [origin], width: 1440, height: 900 })
   page = session.page
+  await page.addInitScript(() => { window.assistantRequests = [] })
   await page.goto(origin)
   await showLibrary(page)
   const chooser = page.waitForEvent('filechooser')
@@ -171,19 +206,69 @@ try {
   await checkBounds()
   checks.push('固定栏不显示切换器、不截走网页入口，快捷发送不串栏')
 
-  await page.locator('.pdf-reader .crop-toggle').click()
-  const paper = await page.locator('#page-surface.page-ready').boundingBox()
-  const scroll = await page.locator('.pdf-scroll').boundingBox()
-  const x = Math.max(paper.x, scroll.x) + 50, y = Math.max(paper.y, scroll.y) + 60
+  const pdfCrop = page.locator('.pdf-reader .crop-toggle')
+  await pdfCrop.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '开启右键拖动截图' }).click()
+  await pdfCrop.click()
+  const [x, y] = await pdfPoint()
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + 110, y + 52, { steps: 5 })
   await visible(false)
   await page.mouse.up()
+  const ask = page.locator('.selection-context').getByRole('button', { name: '问阅读助手' })
+  await ask.waitFor()
   await checkBounds()
   assert.equal(await page.locator('.capture-quick-overlay').count(), 0)
   assert(!(await commands()).includes('paste'))
-  checks.push('工具框选时让位，不弹内置快捷提问，不粘贴')
+  assert.equal(await page.evaluate(() => window.webMock.writes.length), 0)
+  await page.evaluate(() => { window.webMock.fail = 'copy' })
+  await ask.click()
+  await page.locator('.toast-message').getByText('复制失败', { exact: true }).waitFor()
+  await ask.waitFor()
+  assert(!(await commands()).includes('paste'))
+  await page.locator('.toast-message [aria-label="关闭提示"]').click()
+  await ask.click()
+  await expectPaste(1, 'png', 'tool')
+  await checkBounds()
+  checks.push('工具框选让位，点问前零写入，复制失败保留截图，重试仅粘贴所选 PNG')
+
+  await page.mouse.click(...await pdfPoint(), { button: 'right' })
+  await page.getByRole('menuitem', { name: '关闭右键拖动截图' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.context-menu').waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(() => window.webMock.writes.length), 2)
+  await toggle()
+  await page.locator('.web-pane').waitFor({ state: 'detached' })
+  await page.locator('#page-surface.page-ready').waitFor()
+  await page.keyboard.down('Shift')
+  await rightCrop(...await pdfPoint())
+  await page.keyboard.up('Shift')
+  await expectPaste(2, 'png', 'right')
+  await checkBounds()
+  checks.push('普通右击只开菜单，Shift 右划只交付本次截图，展开并显示后单次粘贴')
+
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (done, ...args) {
+      HTMLCanvasElement.prototype.toBlob = encode
+      encode.call(this, blob => { window.finishCrop = () => done(blob) }, ...args)
+    }
+  })
+  await rightCrop(...await pdfPoint())
+  await page.waitForFunction(() => !!window.finishCrop)
+  await md.click()
+  await page.locator('.markdown-paper:visible').waitFor()
+  await page.evaluate(() => window.finishCrop())
+  await frames()
+  await pdf.click()
+  await page.locator('#page-surface.page-ready').waitFor()
+  await checkBounds()
+  assert.equal(await page.evaluate(() => window.webMock.writes.length), 3)
+  assert.equal((await commands()).filter(c => c === 'paste').length, 2)
+  await button('清除选区').click()
+  await checkBounds()
+  checks.push('切书后完成的编码不写入剪贴板，切回不补发')
 
   const wider = await drag('.panel-resizer', x => x - 86)
   assert(wider.width > initial.width + 60)
@@ -207,6 +292,38 @@ try {
   await md.click()
   await page.locator('.markdown-paper:visible').waitFor()
   await checkBounds()
+  const paragraph = page.locator('.markdown-paper:visible p').first()
+  await paragraph.evaluate(node => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    window.webMock.expectedText = selection.toString()
+  })
+  await frames()
+  assert.equal(await page.evaluate(() => window.webMock.expectedText), '测试正文。')
+  assert.equal(await page.evaluate(() => window.webMock.writes.length), 3)
+  await paragraph.click({ button: 'right', position: { x: 8, y: 12 } })
+  await page.getByRole('menuitem', { name: '问阅读助手' }).click()
+  await expectPaste(3, 'text')
+  await page.locator('.markdown-reader .crop-toggle').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '开启右键拖动截图' }).click()
+  await pdf.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '在右侧并排打开' }).click()
+  await page.locator('.reader-pane.focused:not(.entering) #page-surface.page-ready').waitFor()
+  await checkBounds()
+  const region = await paragraph.boundingBox()
+  await rightCrop(region.x + 2, region.y + 1)
+  await expectPaste(4, 'png', 'right')
+  assert.equal(await md.getAttribute('aria-selected'), 'true')
+  await page.locator('.reader-pane:has(.pdf-reader) .pill-close').click()
+  await page.locator('.reader-pane.focused').waitFor({ state: 'detached' })
+  await checkBounds()
+  assert.deepEqual(await page.evaluate(() => window.assistantRequests), [])
+  assert.equal(await page.locator('.toast-message').getByText('复制失败').count(), 0)
+  checks.push('普通选字零写入，菜单点问粘贴原文，非焦点分屏 Markdown 右划仅 PNG，无内置发送、预判或模型调用')
   await page.locator('.tab-library').click()
   await visible(false)
   await page.locator('.library-view').waitFor()

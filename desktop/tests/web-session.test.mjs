@@ -12,11 +12,34 @@ function fixture() {
     async open(site) { calls.push(['open', site]); state('ready', ++id); return id },
     async move(id, box) { calls.push(['move', id, box]) },
     async visible(id, show) { calls.push(['visible', id, show]) },
+    async paste(id) { calls.push(['paste', id]) },
     async destroy(id) { calls.push(['destroy', id]) },
     async clear() { calls.push(['clear']) },
   }
   return { api, state, calls, session: createWebSession(api) }
 }
+
+test('等待定位与显示完成才粘贴，载荷不进原生命令，过期动作不再派发', async () => {
+  const { api, calls, session, state } = fixture()
+  const started = Promise.withResolvers(), release = Promise.withResolvers()
+  const visible = api.visible
+  api.visible = async (...args) => { started.resolve(); await release.promise; await visible(...args) }
+  await session.select('claude', '')
+  const layout = session.layout(rect)
+  await started.promise
+  const paste = session.paste('claude', () => true)
+  assert.deepEqual(calls.at(-1), ['move', 1, rect])
+  release.resolve()
+  await Promise.all([layout, paste])
+  assert.deepEqual(calls.slice(-2), [['visible', 1, true], ['paste', 1]])
+  const navigation = session.navigation.value
+  const stale = session.paste('claude', () => navigation === session.navigation.value)
+  state('loading')
+  state('ready')
+  await stale
+  await session.paste('gemini', () => true)
+  assert.equal(calls.filter(([op]) => op === 'paste').length, 1)
+})
 
 test('没有网页时零调用，先到的导航事件按代次匹配，收起或回内置后同站复用', async () => {
   const { calls, session, state } = fixture()

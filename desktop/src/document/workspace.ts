@@ -3,7 +3,8 @@ import type { View } from '../reader/contract'
 import type { createReaderBindings } from '../reader/bindings'
 
 export type CaptureFrame = { left: number; top: number; width: number; height: number }
-export type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame }
+export type CaptureSource = 'right' | 'tool'
+export type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame; captureSource?: CaptureSource }
 export type SelectionPayload = { documentId: string; selection: DocumentSelection }
 export type OpenTab = { doc: Doc; view?: View; selection?: DocumentSelection }
 export type ReaderEntry = { id: string; doc: Doc; size: number; bindings: ReturnType<typeof createReaderBindings> }

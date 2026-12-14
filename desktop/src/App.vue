@@ -13,7 +13,7 @@ import { sweepTemporary } from './library/purge'
 import { forgetLocal, forgetSetting, removeId } from './library/shared'
 import AppIcon from './components/AppIcon.vue'
 import WebAssistantPane from './components/WebAssistantPane.vue'
-import { assistantOnOpen, routeAssistant, selectAssistant, type Mode } from './ai/web-assistant'
+import { assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant, writeWebClipboard, type Mode } from './ai/web-assistant'
 import { createWebSession } from './ai/web-session'
 import * as webApi from './sdk/web-assistant'
 import ClockChip from './components/ClockChip.vue'
@@ -227,6 +227,12 @@ function bindReader(id: string, value: Element | ComponentPublicInstance | null)
 const pendingReads = new Map<string, Promise<Uint8Array>>()
 const selectionAction = ref<{ left: number; top: number }>()
 const selection = shallowRef<DocumentSelection>()
+let webSequence = 0
+const offering = shallowRef<DocumentSelection>()
+function cancelWebOffer() { ++webSequence; offering.value = undefined }
+watch([() => active.value?.id, () => !!active.value?.temporary, assistantMode, () => preferences.value.assistant.customUrl,
+  web.clearing, web.navigation, () => toRaw(selection.value)], cancelWebOffer, { flush: 'sync' })
+onBeforeUnmount(cancelWebOffer)
 type CaptureQuick = SelectionPayload & { frame: CaptureFrame; pending: boolean; status: string; ownedRequest?: ReturnType<typeof chatState>['request'] }
 const captureQuick = shallowRef<CaptureQuick>()
 let captureQuickFrame = 0
@@ -708,6 +714,7 @@ function readDocument(id: string) {
   return promise
 }
 function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
+  let captureSequence: number
   const present = () => readerCache.value.includes(entry) && tabs.value.some(tab => tab.doc.id === entry.id)
   const focused = () => present() && active.value?.id === entry.id
   const shown = () => present() && paneVisible(entry.id)
@@ -721,7 +728,16 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
   }, {
     onReady: () => { if (focused()) opening.value = false },
     onProgress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
-    onSelection: value => { if (focused()) selectedContext(value) },
+    onCaptureStart: source => {
+      if (!shown()) return
+      if (source === 'right') focusPane(entry.id)
+      cancelWebOffer()
+      captureSequence = webSequence
+      if (assistantMode.value !== 'builtin') window.getSelection()?.removeAllRanges()
+    },
+    onSelection: value => {
+      if (focused() && (!value.captureSource || captureSequence === webSequence)) selectedContext(value)
+    },
     onText: value => { if (shown()) indexText(entry.id, value) },
     onError: message => { if (shown()) { if (focused()) opening.value = false; notify(message) } },
     onFontSizeChange: value => { if (focused()) setMarkdownFontSize(value) },
@@ -1002,7 +1018,7 @@ function toggleRightCapture(id: string) {
   const next = new Set(rightCaptureDocs.value)
   if (!next.delete(id)) next.add(id)
   rightCaptureDocs.value = next
-  try { localStorage.setItem(RIGHT_CAPTURE_KEY, JSON.stringify([...next])) } catch { /* 存不下也照常用到关闭为止 */ }
+  try { localStorage.setItem(RIGHT_CAPTURE_KEY, JSON.stringify([...next].filter(key => !isTemporary(key)))) } catch { /* 存不下也照常用到关闭为止 */ }
   if (next.has(id)) hintLearned('right-capture')
   notify(next.has(id) ? '已开启：在这份文档里按住右键拖动即可截图给阅读助手。' : '已关闭右键拖动截图。')
 }
@@ -1485,6 +1501,7 @@ function openBuiltin(id: string) {
   return panel
 }
 function closeAiPanel(key: string) {
+  if (key === following.value?.key) cancelWebOffer()
   pendingAssistant.delete(key)
   aiPanels.value = aiPanels.value.filter(panel => panel.key !== key)
   aiInstances.delete(key)
@@ -1665,7 +1682,18 @@ function appContextMenu(event: MouseEvent) {
     const explainAt = target.closest('.reader-pane') ? explainTarget() : undefined
     if (explainAt) items.push({ label: '解释', icon: 'book', hint: '鼠标中键', action: () => runExplain(explainAt, event.clientX, event.clientY) })
     if (explainAt) items.push({ label: '用图解释', icon: 'visual', hint: 'Shift + 中键', action: () => runExplain(explainAt, event.clientX, event.clientY, undefined, true) })
-    if (active.value && target.closest('.reader-pane')) items.push({ label: '问阅读助手', icon: 'sparkle', action: () => openAssistant(true) })
+    const pane = target.closest<HTMLElement>('.reader-pane')
+    const doc = active.value
+    if (doc && pane) {
+      const ownsText = pane.contains(window.getSelection()!.getRangeAt(0).commonAncestorContainer)
+      const sequence = webSequence
+      items.push({ label: '问阅读助手', icon: 'sparkle', action: () => {
+        if (assistantMode.value === 'builtin') { openAssistant(true); return }
+        if (!ownsText || sequence !== webSequence || pane.dataset.paneId !== doc.id) return
+        if (!selection.value || selection.value.captureSource) selectedContext({ text, page: doc.page })
+        void askSelection(text)
+      } })
+    }
     if (active.value && target.closest('.reader-pane')) items.push({ label: '总结这份文档…', icon: 'doc', action: () => { void summarizeDocument() } })
     if (active.value && target.closest('.reader-pane')) { const pane = target.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId; items.push({ label: '在这里加书签', icon: 'star', hint: shortcut('bookmark'), action: () => addBookmarkHere(pane || active.value?.id) }) }
     if (active.value && target.closest('.reader-pane')) items.push(...captureMenuItems(target))
@@ -1797,6 +1825,27 @@ let shiftCapture = false
 function trackShift(event: PointerEvent) { shiftCapture = event.shiftKey }
 window.addEventListener('pointerdown', trackShift, true)
 onBeforeUnmount(() => window.removeEventListener('pointerdown', trackShift, true))
+async function askSelection(text?: string) {
+  const mode = assistantMode.value
+  if (mode === 'builtin' || routeAssistant(aiPanels.value, active.value!.id, mode).kind === 'full') { openAssistant(true); return }
+  const tabId = active.value!.id, selected = toRaw(selection.value!)
+  dismissHint()
+  const action = { tabId, mode, sequence: ++webSequence, selection: selected }
+  const current = () => isCurrentWebAction(action, {
+    tabId: active.value?.id, mode: assistantMode.value, sequence: webSequence, selection: toRaw(selection.value),
+  })
+  offering.value = selected
+  await offerWebSelection(action, {
+    current, write: writeWebClipboard, failed: () => notify('复制失败'),
+    async paste() {
+      if (!openAssistant()) return
+      await nextTick()
+      await web.paste(mode, current)
+    },
+    consume: () => consumeSelection({ documentId: tabId, selection: selected }),
+  }, text)
+  if (current()) offering.value = undefined
+}
 function selectedContext(value: typeof selection.value) {
   dismissCaptureQuick()
   const previous = selection.value
@@ -1819,14 +1868,17 @@ function selectedContext(value: typeof selection.value) {
     const pending = value
     void pending.imagePending!.then(image => {
       if (toRaw(selection.value) !== toRaw(pending)) return
-      if (!image && !pending.text) { clearSelection(); notify('这块区域没有可发给阅读助手的内容，请换个位置框选。'); return }
+      if (!image && (!builtin || !pending.text)) { clearSelection(); if (builtin) notify('这块区域没有可发给阅读助手的内容，请换个位置框选。'); return }
       triggerRef(selection)
     }, () => { if (toRaw(selection.value) === toRaw(pending)) clearSelection() })
   }
   // A framed region: a PDF crop, or a Markdown region (its screenshot plus the text under it).
   if (value?.image || value?.imagePending || value?.rect?.space === 'markdown') {
     selectionAction.value = undefined
-    if (!builtin) return
+    if (!builtin) {
+      if (value.captureSource === 'right') void askSelection()
+      return
+    }
     if (preferences.value.pdf.quickAskOnCapture && active.value) {
       const frame = reader.value?.getCaptureFrame?.(value) || value.captureFrame
       if (frame) {
@@ -2619,7 +2671,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
             </section>
             <SummaryDraft v-if="draft && showDraft" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documentById(draft.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
           </TransitionGroup>
-          <div v-if="selection && !captureQuick && !aiOpen && selection.image" class="selection-context"><AppIcon name="crop" :size="16" /><span>{{ captureLabel(selection) }}</span><button @click="openAssistant(true)"><AppIcon name="sparkle" :size="15" />问阅读助手</button><button class="icon-button" @click="clearSelection" data-tip="清除选区" aria-label="清除选区"><AppIcon name="close" :size="14" /></button></div>
+          <div v-if="selection?.image && !captureQuick && (assistantMode === 'builtin' ? !aiOpen : offering !== toRaw(selection))" class="selection-context"><AppIcon name="crop" :size="16" /><span>{{ captureLabel(selection) }}</span><button @click="askSelection()"><AppIcon name="sparkle" :size="15" />问阅读助手</button><button class="icon-button" @click="clearSelection" data-tip="清除选区" aria-label="清除选区"><AppIcon name="close" :size="14" /></button></div>
         </section>
         <Transition name="pane" @before-enter="paneResizeStart($event, true)" @before-leave="paneResizeStart($event, false)" @after-enter="paneResizeEnd" @after-leave="paneResizeEnd" @enter-cancelled="paneResizeEnd($event, true)" @leave-cancelled="paneResizeEnd($event, true)">
 

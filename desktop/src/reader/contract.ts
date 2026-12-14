@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { CaptureFrame, DocumentSelection } from '../document/workspace'
+import type { CaptureFrame, CaptureSource, DocumentSelection } from '../document/workspace'
 import type { BookmarkPosition as Mark } from '../library/bookmarks'
 import type { InkTool } from './ink/model'
 
@@ -43,6 +43,7 @@ type Box = { x: number; y: number; width: number; height: number }
 export type Jump = { page?: number; line?: number; rect?: Box & { space?: 'pdf-points' | 'markdown' } }
 type Selection<Space extends string> = Omit<DocumentSelection, 'rect'> & { rect?: Box & { space: Space } }
 type CommonEvents = {
+  captureStart: [source: CaptureSource]
   progress: [value: { page: number; pageCount: number; progress: number }]
   text: [value: string]
   error: [value: string]

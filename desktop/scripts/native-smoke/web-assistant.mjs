@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { identifier, invoke } from './runtime.mjs'
 
 function fixture(marker) {
-  return `<!doctype html><meta charset="utf-8"><textarea autofocus></textarea>
+  return `<!doctype html><meta charset="utf-8"><form><textarea autofocus></textarea></form>
   <script>
     const report = name => fetch('/${marker}/' + name, { method: 'POST' })
     async function denied(command, args) {
@@ -36,11 +36,20 @@ function fixture(marker) {
       visibility()
       input.focus()
       let count = 0
-      input.onpaste = e => {
+      input.form.onsubmit = e => { e.preventDefault(); report('submit-error') }
+      input.onpaste = async e => {
         e.preventDefault()
-        const ok = ++count === 1 && document.hasFocus() && e.clipboardData.getData('text/plain') === '${marker}'
-        report(ok ? 'paste' : 'paste-error')
-        if (ok) window.open('/${marker}/login', '_blank')
+        if (!document.hasFocus()) return report('focus-error')
+        if (++count === 1 && e.clipboardData.getData('text/plain') === '${marker}') {
+          report('paste')
+          window.open('/${marker}/login', '_blank')
+          return
+        }
+        const [file] = e.clipboardData.files
+        if (count !== 2 || file?.type !== 'image/png' || e.clipboardData.getData('text/plain')) return report('paste-error')
+        const image = await createImageBitmap(file)
+        report(image.width === 17 && image.height === 9 ? 'png' : 'png-error')
+        image.close()
       }
       window.onmessage = e => {
         if (e.origin === location.origin && e.data === '${marker}') report('login')
@@ -130,6 +139,20 @@ export async function checkWebAssistant(page) {
     await waitFor('login')
     await page.waitForFunction(async () => !(await window.__TAURI_INTERNALS__.invoke('plugin:webview|get_all_webviews'))
       .some(view => view.label.startsWith('assistant-auth-')))
+    await command('visible', { id: first, show: false })
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 17
+      canvas.height = 9
+      canvas.getContext('2d').fillRect(0, 0, 17, 9)
+      const png = await new Promise(done => canvas.toBlob(done, 'image/png'))
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    })
+    await command('visible', { id: first, show: true })
+    await waitFor('resumed', 2)
+    await command('paste', { id: first })
+    await waitFor('png')
+    assert.deepEqual(events.filter(name => ['paste', 'png'].includes(name)), ['paste', 'png'])
     await command('destroy', { id: first })
     await expectViews()
     const second = await open()
@@ -145,7 +168,7 @@ export async function checkWebAssistant(page) {
     assert.equal(await page.evaluate(() => localStorage.getItem('smoke-main')), marker)
     assert.equal(await invoke(page, 'get_setting', { key }), value)
     assert(!events.some(e => e.endsWith('-error')))
-    return '子页与登录窗 IPC 隔离，单次粘贴，显隐、换代与专用资料清除'
+    return '子页与登录窗 IPC 隔离，文字和 PNG 各粘贴一次，显隐、换代与专用资料清除'
   } finally {
     server.close()
     await invoke(page, 'set_setting', { key, value: original ?? '{}' })

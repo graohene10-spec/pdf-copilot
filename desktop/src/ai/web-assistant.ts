@@ -58,3 +58,34 @@ export function isCurrentWebAction(action: WebAction, current: {
   return action.sequence === current.sequence && action.tabId === current.tabId
     && action.mode === current.mode && action.selection === current.selection
 }
+
+export async function writeWebClipboard(content: string | Blob) {
+  if (typeof content === 'string') await navigator.clipboard.writeText(content)
+  else await navigator.clipboard.write([new ClipboardItem({ 'image/png': content })])
+}
+
+export async function offerWebSelection(action: WebAction, io: {
+  current: () => boolean
+  write: typeof writeWebClipboard
+  failed: () => void
+  paste: () => Promise<void>
+  consume: () => void
+}, text?: string) {
+  let content: string | Blob
+  if (text !== undefined) content = text
+  else {
+    const { image, imagePending } = action.selection
+    const png = imagePending ? await imagePending.catch(() => '') : image
+    if (!png) return
+    const binary = atob(png.slice('data:image/png;base64,'.length))
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; ++i) bytes[i] = binary.charCodeAt(i)
+    content = new Blob([bytes], { type: 'image/png' })
+  }
+  if (!io.current()) return
+  try { await io.write(content) }
+  catch { if (io.current()) io.failed(); return }
+  if (!io.current()) return
+  await io.paste()
+  if (io.current()) io.consume()
+}

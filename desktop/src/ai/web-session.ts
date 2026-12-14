@@ -9,6 +9,7 @@ export function createWebSession(api: Bridge) {
   const phase = ref<WebState['phase']>('loading')
   const uncovered = ref(false)
   const clearing = ref(false)
+  const navigation = ref(0)
   let target: Site | null = null
   let url = ''
   let rect: Box | null = null
@@ -24,6 +25,7 @@ export function createWebSession(api: Bridge) {
     // 首次导航可能比 open 的返回值先到。
     if (opening) opening.set(state.id, state.phase)
     else if (state.id === page?.id) {
+      if (page.phase === 'ready' && state.phase !== 'ready') ++navigation.value
       page.phase = state.phase
       schedule()
     }
@@ -102,10 +104,25 @@ export function createWebSession(api: Bridge) {
     return schedule()
   }
   function retry() {
+    ++navigation.value
     failed = false
     replace = true
     phase.value = 'loading'
     return schedule()
+  }
+  // 只等本次开栏、菜单退场和定位。导航、遮挡超时或原生拒绝时不重派。
+  async function paste(site: Site, current: () => boolean) {
+    const deadline = performance.now() + 1500
+    while (current() && target === site && !clearing.value && !failed) {
+      const turn = revision
+      await queue
+      if (!current() || performance.now() >= deadline || phase.value === 'failed') return
+      if (turn === revision && page?.site === site && rect && page.bounds === rect && page.phase === 'ready') {
+        await api.paste(page.id).catch(() => { /* 登录窗或焦点变化，保留剪贴板 */ })
+        return
+      }
+      await new Promise(requestAnimationFrame)
+    }
   }
   async function clear() {
     clearing.value = true
@@ -129,5 +146,5 @@ export function createWebSession(api: Bridge) {
     await schedule()
     unlisten?.()
   }
-  return { phase, uncovered, clearing, select, layout, retry, clear, dispose }
+  return { phase, uncovered, clearing, navigation, select, layout, retry, paste, clear, dispose }
 }

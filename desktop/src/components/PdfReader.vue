@@ -58,7 +58,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   ready: [value: { pdf: any; page: number }]
   progress: [value: { page: number; pageCount: number; progress: number }]
-  selection: [value: { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: { left: number; top: number; width: number; height: number } }]
+  captureStart: PdfEvents['captureStart']
+  selection: PdfEvents['selection']
   text: [value: string]
   error: [value: string]
   pageLayout: [value: { pageLayout: 'single' | 'spread'; coverAlone: boolean }]
@@ -751,8 +752,8 @@ function outlineResizeEnd(element: Element) {
   restoreLeavingPanel(element)
   holdOutlineResize(false)
 }
-function selectedText() {
-  if (!active) return
+function selectedText(event: MouseEvent | KeyboardEvent) {
+  if (!active || (event instanceof MouseEvent && event.button === 2)) return
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !container.value?.contains(selection.anchorNode)) return
   const text = selection.toString().trim().slice(0, 16000)
@@ -864,14 +865,15 @@ onMounted(async () => {
       indexedText.set(view.number, text); indexedCharacters += text.length
       if (active && visible === activation) emit('text', collectedText())
     },
-    onSelect(view: any, rect: any) {
+    onCaptureStart(source: PdfEvents['captureStart'][0]) { emit('captureStart', source) },
+    onSelect(view: any, rect: any, captureSource: PdfEvents['captureStart'][0]) {
       if (!active) return
       const [x1, y1] = view.viewport.convertToPdfPoint(rect.x, rect.y)
       const [x2, y2] = view.viewport.convertToPdfPoint(rect.x + rect.width, rect.y + rect.height)
-      const area = { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1), space: 'pdf-points' }
+      const area = { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1), space: 'pdf-points' as const }
       // 选区立刻发出去，提问卡片马上弹出；截图在后台编码，好了再补进同一个选区（imagePending 期间位置照常可算）。
       const current = epoch
-      const selected: { text: string; page: number; image: string; rect: any; imagePending?: Promise<string>; captureFrame?: any } = { text: '', page: view.number, image: '', rect: area }
+      const selected: PdfEvents['selection'][0] = { text: '', page: view.number, image: '', rect: area, captureSource }
       selected.imagePending = cropImageAsync(view.canvas, rect, view.viewport.width, view.viewport.height).then(image => { selected.image = image; delete selected.imagePending; return image })
       selected.imagePending.catch((reason: any) => { if (active && current === epoch) emit('error', reason?.message || '无法截取选区。') })
       selected.captureFrame = getCaptureFrame(selected)

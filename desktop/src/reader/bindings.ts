@@ -26,7 +26,7 @@ export function createReaderBindings(doc: Doc, bytes: Uint8Array, view: Start | 
       data: bytes, documentId, initialPage: doc.page || 1,
       zoomStep: settings.preferences.pdf.zoomStep / 100,
       findShortcut: settings.findShortcut, shortcuts: settings.shortcuts, rightCapture: settings.rightCapture,
-      onReady: actions.onReady, onProgress: actions.onProgress, onSelection: actions.onSelection,
+      onReady: actions.onReady, onProgress: actions.onProgress, onCaptureStart: actions.onCaptureStart, onSelection: actions.onSelection,
       onText: actions.onText, onError: actions.onError, onLeave, onZoomStep: actions.onZoomStep,
     }
     const pdfOnly = {
@@ -67,6 +67,7 @@ export function createReaderBindings(doc: Doc, bytes: Uint8Array, view: Start | 
       'right-capture': bindings.rightCapture,
       onReady: bindings.onReady,
       onProgress: bindings.onProgress,
+      onCaptureStart: bindings.onCaptureStart,
       onSelection: bindings.onSelection,
       onText: bindings.onText,
       onError: bindings.onError,
