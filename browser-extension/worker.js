@@ -1,8 +1,9 @@
 import { classify, eligible, header } from './detect.mjs';
-import { decide, sameDocument } from './tab.mjs';
+import { allowedTransition, createPdfLimiter, decide, sameDocument } from './tab.mjs';
 import { sendPdf } from './transfer.mjs';
 
 const { tabs, webNavigation, webRequest, storage } = chrome;
+const reservePdf = createPdfLimiter(storage.session);
 const filter = { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] };
 const requests = new Map();
 const excluded = new Set();
@@ -105,12 +106,11 @@ webNavigation.onCommitted.addListener(details => {
   const request = requests.get(tabId);
   if (!request || (request.commit && request.commit.documentId === documentId)) return;
   if (request.commit || !documentId || documentLifecycle !== 'active' || timeStamp < request.timeStamp
-      || withoutHash(url) !== request.url || transitionQualifiers.includes('forward_back')) {
+      || withoutHash(url) !== request.url || !allowedTransition(transitionQualifiers)) {
     discard(tabId);
     return;
   }
-  const firstTarget = fresh?.target === request.initial && transitionType === 'link'
-    && !transitionQualifiers.includes('client_redirect');
+  const firstTarget = fresh?.target === request.initial && transitionType === 'link';
   request.commit = { documentId, url, firstTarget };
   start(request);
 });
@@ -137,7 +137,7 @@ async function evidence(request) {
 async function open(request) {
   try {
     const before = await evidence(request);
-    if (!sameDocument(before)) return;
+    if (!sameDocument(before) || !await reservePdf(request.tabId)) return;
     const job = { url: request.url, disposition: request.disposition, title: before.tab.title };
     if (!await sendPdf(job, request.controller.signal)) return;
     const action = decide(await evidence(request));

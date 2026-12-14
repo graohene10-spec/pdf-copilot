@@ -47,6 +47,19 @@ pub fn set_graphite(dir: &Path, graphite: bool) -> std::io::Result<()> {
     fs::write(settings_path(dir), serde_json::to_string(&RenderSettings { graphite })?)
 }
 
+#[cfg(any(windows, test))]
+pub fn clear_webview_overrides(debug: bool, mut remove: impl FnMut(&'static str)) {
+    if debug { return; }
+    for name in [
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+        "WEBVIEW2_USER_DATA_FOLDER",
+        "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
+        "WEBVIEW2_RELEASE_CHANNEL_PREFERENCE",
+    ] {
+        remove(name);
+    }
+}
+
 /// 启动参数：Graphite 关掉时去掉 --enable-features=SkiaGraphite，其余照旧。
 pub fn browser_args(configured: &str, graphite: bool) -> String {
     if graphite { return configured.to_string(); }
@@ -172,6 +185,18 @@ fn reason_name(reason: webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIE
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_release_clears_webview_overrides() {
+        let mut removed = Vec::new();
+        clear_webview_overrides(true, |name| removed.push(name));
+        assert!(removed.is_empty());
+        clear_webview_overrides(false, |name| removed.push(name));
+        assert_eq!(removed, [
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WEBVIEW2_USER_DATA_FOLDER",
+            "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_RELEASE_CHANNEL_PREFERENCE",
+        ]);
+    }
+
     #[test]
     fn graphite_switch_only_touches_its_flag() {
         let configured = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-features=SkiaGraphite";

@@ -258,6 +258,8 @@ fn browser_pdf_folder(window: tauri::Window) -> Result<()> {
 pub fn run() {
     // 0.10.1 → 0.10.2 改名过渡：以旧名 开智.exe 启动的新程序转交给 OpenIntelligence.exe 后退出。
     #[cfg(windows)] if updater::migrate_legacy() { return; }
+    #[cfg(windows)]
+    render_guard::clear_webview_overrides(cfg!(debug_assertions), |name| std::env::remove_var(name));
     // 单实例回调可能早于 setup 和主窗口，冷、热启动共用同一个队列。
     let inbox = Arc::new(browser_pdf::Inbox::default());
     let args = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>();
@@ -269,8 +271,11 @@ pub fn run() {
         move |app, argv, _cwd| {
             if argv.len() == 1 {
                 let _ = focus_main(app);
-            } else if inbox.enqueue(&argv) {
-                let _ = app.emit_to("main", "browser-pdf-pending", ());
+            } else {
+                let root = app.path().app_local_data_dir().map(|dir| dir.join("browser-inbox"));
+                if inbox.enqueue_from(&argv, root.as_deref().ok()) {
+                    let _ = app.emit_to("main", "browser-pdf-pending", ());
+                }
             }
         }
     }));
@@ -285,6 +290,10 @@ pub fn run() {
             let inbox_dir = local_data_dir.join("browser-inbox");
             browser_pdf::cleanup(&inbox_dir, &library, std::time::SystemTime::now());
             let resource_dir = app.path().resource_dir()?;
+            #[cfg(windows)]
+            if app.config().identifier == "com.phydog.reading" {
+                browser_registration::cleanup(&resource_dir);
+            }
             let bundled_host = resource_dir.join("native-host").join("PdfCopilotHost.exe");
             let host = if bundled_host.is_file() { bundled_host } else {
                 // Development builds use the same fixed copied resource, never a caller-provided executable.
