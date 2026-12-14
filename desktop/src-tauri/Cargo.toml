@@ -14,7 +14,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["unstable"] }
 tauri-plugin-dialog = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "system-proxy"] }
 tokio = { version = "1", features = ["rt", "time"] }
@@ -27,6 +27,7 @@ uuid = { version = "1", features = ["v4"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"
 windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
 # 与 Tauri 自带的版本一致，用来接 WebView2 的 ProcessFailed 事件。
 webview2-com = "0.39"
