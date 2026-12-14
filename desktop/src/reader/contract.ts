@@ -23,6 +23,7 @@ type CommonProps = {
 }
 export type PdfProps = CommonProps & {
   documentId?: string
+  externalPending?: boolean
   sidebarFitEnabled?: boolean
   initialZoom?: 'fit' | number
   fitRequest?: number
