@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, provide, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, toRaw, triggerRef, type ComponentPublicInstance, type Directive } from 'vue'
 import { library, isDesktop, importDroppedDocuments, renderGuard } from './sdk'
-import { groups, members, groupFilter, currentGroup, loadGroups, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
+import { groups, members, groupFilter, currentGroup, loadGroups, folded, loadFolds, toggleFold, createGroup, renameGroup, removeGroup, assignGroup, snapshotGroups, restoreGroups } from './library/groups'
+import { buildRows, replaceVisibleOrder } from './library/sections'
+import GroupHeading from './components/GroupHeading.vue'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
 import { size, progressPercent, stemOf } from './library/document-display'
 import type { Doc } from './sdk/types'
@@ -315,7 +317,7 @@ function arranged(list: Doc[]) {
   const rank = new Map(libraryOrder.value.map((id, index) => [id, index]))
   return list.sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1) || byRecent(a, b))
 }
-const visibleDocuments = computed(() => {
+const matchingDocuments = computed(() => {
   let list = [...documents.value]
   if (category.value === 'starred') list = list.filter(doc => doc.starred)
   if (category.value === 'recent') list = list.filter(doc => doc.lastOpenedAt)
@@ -327,23 +329,18 @@ const visibleDocuments = computed(() => {
   list.forEach((doc, index) => { const group = members.value[doc.id]; if (group && !first.has(group)) first.set(group, index) })
   return list.map((doc, index) => ({ doc, index, at: first.get(members.value[doc.id] || '') ?? index })).sort((a, b) => a.at - b.at || a.index - b.index).map(item => item.doc)
 })
-/** 文档库里每本书在它那一组里的位置：第一本上方写组名，整组左边连一条淡淡的细线。 */
-const groupMarks = computed(() => {
-  const marks = new Map<string, { name: string; start: boolean; end: boolean }>()
-  if (groupFilter.value) return marks
-  const list = visibleDocuments.value
-  list.forEach((doc, index) => {
-    const group = members.value[doc.id], name = group && groups.value.find(item => item.id === group)?.name
-    if (name) marks.set(doc.id, { name, start: members.value[list[index - 1]?.id || ''] !== group, end: members.value[list[index + 1]?.id || ''] !== group })
-  })
-  return marks
-})
+const groupNames = computed(() => new Map(groups.value.map(group => [group.id, group.name])))
+const libraryRows = computed(() => buildRows(matchingDocuments.value, members.value, folded.value))
+const visibleDocuments = computed(() => libraryRows.value.flatMap(row => row.type === 'document' ? [row.doc] : []))
+function toggleHeading(id: string) {
+  void toggleFold(id).catch(error => notify(reason(error)))
+  if (folded.value.has(id)) void nextTick(() => collection.value?.querySelector<HTMLButtonElement>(`[data-fold-id="${CSS.escape(id)}"]`)?.focus())
+}
 // 搜索结果和「最近阅读」的顺序是算出来的，不能手排；其余时候都可以拖——正按名称、大小等排序时，一拖就改成自己排的顺序。
 const canArrange = computed(() => !query.value && category.value !== 'recent' && visibleDocuments.value.length > 1)
 function beginArrange() {
   if (librarySort.value.key === 'default') return
-  const shown = visibleDocuments.value.map(doc => doc.id), seen = new Set(shown)
-  libraryOrder.value = [...shown, ...[...documents.value].sort((a, b) => (librarySort.value.descending ? -1 : 1) * sortValue(a, b, librarySort.value.key) || byRecent(a, b)).map(doc => doc.id).filter(id => !seen.has(id))]
+  libraryOrder.value = replaceVisibleOrder(arranged([...documents.value]), visibleDocuments.value.map(doc => doc.id))
   librarySort.value = { key: 'default', descending: true }
   notify('已改为手动排序，可在排序菜单里改回。')
 }
@@ -406,10 +403,8 @@ async function tagPicked() {
 function removePicked() { if (pickedDocs.value.length) removeBatch.value = [...pickedDocs.value] }
 function pickAll() { picked.value = new Set(visibleDocuments.value.map(doc => doc.id)) }
 function arrangeLibrary(visible: string[]) {
-  // 只在筛选结果内调整顺序：被筛掉的文档保持原来的位置。
-  const shown = new Set(visible)
-  let index = 0
-  libraryOrder.value = arranged([...documents.value]).map(doc => shown.has(doc.id) ? visible[index++] : doc.id)
+  beginArrange()
+  libraryOrder.value = replaceVisibleOrder(arranged([...documents.value]), visible)
 }
 function saveLibraryOrder() { void library.setSetting(LIBRARY_ORDER_KEY, JSON.stringify(libraryOrder.value)).catch(error => notify(reason(error))) }
 async function loadLibraryOrder() {
@@ -426,7 +421,12 @@ const reorderLibrary = useReorder({
   hold: 320,
   prepare: beginArrange,
 })
-watch(visibleDocuments, docs => { if (!picked.value.size) return; const ids = new Set(docs.map(doc => doc.id)); if ([...picked.value].some(id => !ids.has(id))) picked.value = new Set([...picked.value].filter(id => ids.has(id))) })
+watch(visibleDocuments, docs => {
+  if (!picked.value.size && !pickAnchor) return
+  const ids = new Set(docs.map(doc => doc.id))
+  if (pickAnchor && !ids.has(pickAnchor)) pickAnchor = undefined
+  if ([...picked.value].some(id => !ids.has(id))) picked.value = new Set([...picked.value].filter(id => ids.has(id)))
+})
 watch(active, value => { if (value) { clearPicked(); batchTag.value = null } })
 const currentTitle = computed(() => currentGroup.value?.name || (category.value === 'starred' ? '我的收藏' : category.value === 'recent' ? '最近阅读' : category.value === 'learn' ? '学习进度' : '文档库'))
 const totalPages = computed(() => documents.value.filter(doc => doc.kind === 'pdf' && doc.lastOpenedAt).reduce((sum, doc) => sum + (doc.pageCount || 0), 0))
@@ -2139,7 +2139,7 @@ function keydown(event: KeyboardEvent) {
   const binding = shortcutFromEvent(event)
   // 文档库：Ctrl+A 全选，Delete 移除选中的文档（焦点在输入框里时不管）。
   if (!active.value && !settingsOpen.value && !detailsId.value && !removeTarget.value && !removeBatch.value && !(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyA' && visibleDocuments.value.length) { event.preventDefault(); pickAll(); return }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyA' && libraryRows.value.length) { event.preventDefault(); pickAll(); return }
     if (event.key === 'Delete' && picked.value.size) { event.preventDefault(); removePicked(); return }
   }
   if (settingsOpen.value || removeTarget.value || removeBatch.value || detailsId.value) {
@@ -2313,7 +2313,7 @@ onMounted(async () => {
   // 打开应用时先只看到底板（流形或机器），文档库收着；点「文档库」再展开。
   if (!active.value && (manifoldVisible.value || machineVisible.value)) libraryShown.value = false
   await loadLibraryOrder()
-  await loadGroups()
+  await Promise.all([loadGroups(), loadFolds()])
   void loadCovers()
   await refresh()
   await recoverSession()
@@ -2405,7 +2405,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
       <Transition name="view">
       <div v-if="!active && libraryShown" ref="libraryView" class="library-view" :class="{ 'rubber-banding': band.active.value, 'ui-mode': category === 'learn' }" key="library" data-reorder-scroll @pointerdown="band.pointerdown">
         <header class="library-header">
-          <div class="library-heading"><h1>{{ currentTitle }}<span class="heading-count">{{ category === 'learn' ? Object.keys(sessions).length : visibleDocuments.length }}</span></h1></div>
+          <div class="library-heading"><h1>{{ currentTitle }}<span class="heading-count">{{ category === 'learn' ? Object.keys(sessions).length : matchingDocuments.length }}</span></h1></div>
           <div class="library-tools">
             <div class="library-search"><AppIcon name="search" :size="17" /><input ref="search" v-model="query" @input="searchDocuments" placeholder="搜索标题、标签或打开过的正文" aria-label="搜索文档" /><button v-if="query" @click="query = ''; refresh()" data-tip="清除搜索" aria-label="清除搜索"><AppIcon name="close" :size="14" /></button><kbd v-else-if="preferences.shortcuts.search">{{ shortcut('search') }}</kbd></div>
             <button v-if="libraryOrder.length && canArrange" class="icon-button arrange-reset" @click="resetLibraryOrder" data-tip="恢复按最近阅读排列" aria-label="恢复按最近阅读排列"><AppIcon name="clock" :size="16" /></button><button class="library-sort" data-tip="排序方式（再选一次切换升降序）" aria-label="排序方式" aria-haspopup="menu" @click="openSortMenu($event)"><AppIcon name="list" :size="15" /><span>{{ SORTS.find(item => item.key === librarySort.key)?.label }}</span><AppIcon name="down" :size="12" /></button><button v-if="librarySort.key !== 'default'" class="icon-button sort-direction" :data-tip="librarySort.descending ? '降序（单击改为升序）' : '升序（单击改为降序）'" :aria-label="librarySort.descending ? '降序' : '升序'" @click="chooseSort(librarySort.key)"><span aria-hidden="true">{{ librarySort.descending ? '↓' : '↑' }}</span></button><div v-liquid-selection class="view-switch"><button :class="{ selected: display === 'grid' }" @click="setDisplay('grid')" data-tip="卡片视图" aria-label="卡片视图"><AppIcon name="grid" :size="16" /></button><button :class="{ selected: display === 'list' }" @click="setDisplay('list')" data-tip="列表视图" aria-label="列表视图"><AppIcon name="list" :size="17" /></button></div>
@@ -2416,15 +2416,18 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         <template v-else>
         <div v-if="query || category === 'recent'" class="library-list-heading"><span>{{ query ? `搜索「${query}」` : '按最近阅读排列' }}</span></div>
         <div v-if="loading" class="library-empty"><span class="spinner"></span><p>正在读取文档库…</p></div>
-        <div v-else-if="!visibleDocuments.length" class="library-empty"><div class="empty-art"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="ea-shade" d="M14 80c16-5 30-5 45 1 16-6 30-6 47-1l1 6c-17-4-31-4-47 2-16-6-30-6-45-2z" /><path class="ea-page" d="M15 22c14-6 29-6 44 2v56c-15-7-30-7-45-2z" /><path class="ea-page ea-right" d="M59 24c15-8 30-8 46-3l1 57c-16-5-31-5-47 2z" /><path class="ea-line" d="M15 22c14-6 29-6 44 2 15-8 30-8 46-3l1 57c-16-5-31-5-47 2-15-7-30-7-45-2z M59 24.500c.4 18 .2 37 .1 55.300 M24 35c8-2.500 17-2 26 1 M24 46.500c8-2.400 17-2 26 1.200 M24.500 58c7-2 14-2 21 .300 M69 36c9-3.200 18-3.400 27-1.400 M69 47.500c9-3 18-3.300 27-1.300 M69.500 59c6-2 12-2.400 18-1.500" /><path class="ea-star" d="M97 6.500c1 5 3 7.200 8 8.500-5 1.200-7 3.400-8.200 8.500-1-5-3.200-7.300-8.300-8.500 5-1.300 7.300-3.500 8.500-8.500z" /><path class="ea-line" d="M112 21.500l.4 5 M109.500 24l5.400.200 M83 4.500l.300 3.600 M81.200 6.300l3.900.100" /></svg></div><h2>{{ query ? '没有匹配的文档' : category === 'starred' ? '暂无收藏' : groupFilter ? '这个分组还是空的' : '暂无文档' }}</h2><button v-if="query" @click="query = ''; refresh()">查看全部文档</button><template v-else-if="!documents.length"><button @click="importDocuments" :disabled="importing">加入文档</button><small>加入不会移动或修改原文件</small></template></div>
+        <div v-else-if="!libraryRows.length" class="library-empty"><div class="empty-art"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="ea-shade" d="M14 80c16-5 30-5 45 1 16-6 30-6 47-1l1 6c-17-4-31-4-47 2-16-6-30-6-45-2z" /><path class="ea-page" d="M15 22c14-6 29-6 44 2v56c-15-7-30-7-45-2z" /><path class="ea-page ea-right" d="M59 24c15-8 30-8 46-3l1 57c-16-5-31-5-47 2z" /><path class="ea-line" d="M15 22c14-6 29-6 44 2 15-8 30-8 46-3l1 57c-16-5-31-5-47 2-15-7-30-7-45-2z M59 24.500c.4 18 .2 37 .1 55.300 M24 35c8-2.500 17-2 26 1 M24 46.500c8-2.400 17-2 26 1.200 M24.500 58c7-2 14-2 21 .300 M69 36c9-3.200 18-3.400 27-1.400 M69 47.500c9-3 18-3.300 27-1.300 M69.500 59c6-2 12-2.400 18-1.500" /><path class="ea-star" d="M97 6.500c1 5 3 7.200 8 8.500-5 1.200-7 3.400-8.200 8.500-1-5-3.200-7.300-8.300-8.500 5-1.300 7.300-3.500 8.500-8.500z" /><path class="ea-line" d="M112 21.500l.4 5 M109.500 24l5.400.200 M83 4.500l.300 3.600 M81.200 6.300l3.900.100" /></svg></div><h2>{{ query ? '没有匹配的文档' : category === 'starred' ? '暂无收藏' : groupFilter ? '这个分组还是空的' : '暂无文档' }}</h2><button v-if="query" @click="query = ''; refresh()">查看全部文档</button><template v-else-if="!documents.length"><button @click="importDocuments" :disabled="importing">加入文档</button><small>加入不会移动或修改原文件</small></template></div>
         <div v-else ref="collection" class="document-collection" :class="[display, { arrangeable: canArrange }]" :aria-description="canArrange ? '拖动卡片或按 Alt+方向键调整位置' : undefined">
-          <article v-for="doc in visibleDocuments" :key="doc.id" class="document-card" :class="[doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === doc.id, picked: picked.has(doc.id), grouped: groupMarks.has(doc.id), 'group-start': groupMarks.get(doc.id)?.start, 'group-end': groupMarks.get(doc.id)?.end }]" :data-reorder-id="doc.id" tabindex="0" role="button" :aria-label="`打开 ${doc.name}`" :aria-selected="picked.size ? picked.has(doc.id) : undefined" @click="cardClick($event, doc)" @keydown.enter.self="openDocument(doc)" @keydown.space.self.prevent="openDocument(doc)" @keydown.f2.self.prevent="startRename(doc)" @keydown="reorderLibrary.keydown($event, doc.id)" @pointerdown="reorderLibrary.pointerdown($event, doc.id)">
-            <i v-if="groupMarks.has(doc.id)" class="group-thread" aria-hidden="true"></i><span v-if="groupMarks.get(doc.id)?.start" class="group-chip">{{ groupMarks.get(doc.id)!.name }}</span>
-            <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(doc.id)) }"><img v-if="covers.has(sourceId(doc.id))" class="cover-image" :class="covers.get(sourceId(doc.id))!.kind" :src="covers.get(sourceId(doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="doc.kind === 'pdf' ? 'file' : 'markdown'" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': doc.starred, flash: starFlash.has(doc.id) }" @click.stop="toggleStar(doc, $event.currentTarget)" :data-tip="doc.starred ? '取消收藏' : '收藏文档'" :aria-label="doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
-            <div class="document-card-body"><div class="document-card-title"><input v-if="renamingDoc === doc.id" v-model="renameText" class="card-rename" maxlength="120" aria-label="文件名" spellcheck="false" @vue:mounted="({ el }: any) => grabRename(el)" @click.stop @dblclick.stop @pointerdown.stop @keydown.stop @keydown.enter.prevent="commitRename" @keydown.esc.prevent="renamingDoc = ''" @blur="commitRename" /><h3 v-else :data-tip="doc.name">{{ doc.name.replace(/\.(pdf|md|markdown)$/i, '') }}</h3><span class="format-pill">{{ doc.kind === 'pdf' ? 'PDF' : 'MD' }}</span></div><p class="document-meta">{{ size(doc.size) }}<span>·</span>{{ doc.lastOpenedAt ? `阅读于 ${date(doc.lastOpenedAt)}` : `加入于 ${date(doc.addedAt)}` }}</p><div class="document-tags"><span v-for="tag in doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="doc.tags.length > 3">+{{ doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(doc)}%` }"></i></div><span>{{ doc.progress ? `${progressPercent(doc)}%` : '未读' }}</span></div><div v-if="bookProgress(doc.id)" class="document-progress learning"><div><i :style="{ width: `${bookProgress(doc.id)!.passed / bookProgress(doc.id)!.total * 100}%` }"></i></div><span>学习 {{ bookProgress(doc.id)!.passed }}/{{ bookProgress(doc.id)!.total }}</span></div></div>
-            <button class="card-remove icon-button" @click.stop="removeTarget = doc" data-tip="从文档库移除" aria-label="从文档库移除"><AppIcon name="trash" :size="15" /></button>
-            <span v-if="picked.has(doc.id)" class="card-pick" aria-hidden="true"><AppIcon name="check" :size="13" /></span>
-          </article>
+          <template v-for="row in libraryRows" :key="row.key">
+            <GroupHeading v-if="row.type === 'heading'" :data-fold-id="row.groupId" :name="groupNames.get(row.groupId)!" :expanded="!folded.has(row.groupId)" :count="row.count" @click="toggleHeading(row.groupId)" />
+            <article v-else class="document-card" :class="[row.doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === row.doc.id, picked: picked.has(row.doc.id), grouped: row.grouped, 'group-start': row.start, 'group-end': row.end }]" :data-reorder-id="row.doc.id" tabindex="0" role="button" :aria-label="`打开 ${row.doc.name}`" :aria-selected="picked.size ? picked.has(row.doc.id) : undefined" @click="cardClick($event, row.doc)" @keydown.enter.self="openDocument(row.doc)" @keydown.space.self.prevent="openDocument(row.doc)" @keydown.f2.self.prevent="startRename(row.doc)" @keydown="reorderLibrary.keydown($event, row.doc.id)" @pointerdown="reorderLibrary.pointerdown($event, row.doc.id)">
+              <i v-if="row.grouped" class="group-thread" aria-hidden="true"></i>
+              <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(row.doc.id)) }"><img v-if="covers.has(sourceId(row.doc.id))" class="cover-image" :class="covers.get(sourceId(row.doc.id))!.kind" :src="covers.get(sourceId(row.doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="row.doc.kind === 'pdf' ? 'file' : 'markdown'" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': row.doc.starred, flash: starFlash.has(row.doc.id) }" @click.stop="toggleStar(row.doc, $event.currentTarget)" :data-tip="row.doc.starred ? '取消收藏' : '收藏文档'" :aria-label="row.doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
+              <div class="document-card-body"><div class="document-card-title"><input v-if="renamingDoc === row.doc.id" v-model="renameText" class="card-rename" maxlength="120" aria-label="文件名" spellcheck="false" @vue:mounted="({ el }: any) => grabRename(el)" @click.stop @dblclick.stop @pointerdown.stop @keydown.stop @keydown.enter.prevent="commitRename" @keydown.esc.prevent="renamingDoc = ''" @blur="commitRename" /><h3 v-else :data-tip="row.doc.name">{{ row.doc.name.replace(/\.(pdf|md|markdown)$/i, '') }}</h3><span class="format-pill">{{ row.doc.kind === 'pdf' ? 'PDF' : 'MD' }}</span></div><p class="document-meta">{{ size(row.doc.size) }}<span>·</span>{{ row.doc.lastOpenedAt ? `阅读于 ${date(row.doc.lastOpenedAt)}` : `加入于 ${date(row.doc.addedAt)}` }}</p><div class="document-tags"><span v-for="tag in row.doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="row.doc.tags.length > 3">+{{ row.doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(row.doc)}%` }"></i></div><span>{{ row.doc.progress ? `${progressPercent(row.doc)}%` : '未读' }}</span></div><div v-if="bookProgress(row.doc.id)" class="document-progress learning"><div><i :style="{ width: `${bookProgress(row.doc.id)!.passed / bookProgress(row.doc.id)!.total * 100}%` }"></i></div><span>学习 {{ bookProgress(row.doc.id)!.passed }}/{{ bookProgress(row.doc.id)!.total }}</span></div></div>
+              <button class="card-remove icon-button" @click.stop="removeTarget = row.doc" data-tip="从文档库移除" aria-label="从文档库移除"><AppIcon name="trash" :size="15" /></button>
+              <span v-if="picked.has(row.doc.id)" class="card-pick" aria-hidden="true"><AppIcon name="check" :size="13" /></span>
+            </article>
+          </template>
         </div>
         </template>
         <Transition name="batch">
