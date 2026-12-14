@@ -13,11 +13,11 @@ const MEMBERS = ['大学物理实验.pdf', '经典力学习题选.pdf']
 
 const { server, origin } = await startVite(port)
 const browser = await launch(GPU_ARGS)
-const chips = page => page.evaluate(() => [...document.querySelectorAll('.document-collection .group-chip')].map(chip => {
-  const heading = chip.parentElement, first = heading.nextElementSibling
+const chips = page => page.evaluate(() => [...document.querySelectorAll('.document-collection .group-name')].map(chip => {
+  const heading = chip.closest('.group-heading'), first = heading.nextElementSibling
   const box = heading.getBoundingClientRect(), card = first.getBoundingClientRect(), star = first.querySelector('.card-star').getBoundingClientRect()
   return { name: chip.textContent, cut: chip.scrollWidth > chip.clientWidth + 1, ellipsis: getComputedStyle(chip).textOverflow,
-    overflow: getComputedStyle(chip).overflowX, aligned: first.matches('.document-card.group-start') && Math.abs(box.left - card.left) <= 1,
+    overflow: getComputedStyle(chip).overflowX, aligned: first.matches('.document-card') && Math.abs(box.left - card.left) <= 1,
     above: box.bottom <= card.top + 1 && box.bottom <= star.top + 1, width: Math.round(box.width) }
 }))
 
@@ -38,10 +38,13 @@ try {
           await toLibrary(page); await setAppearance(page, { style, theme, libraryView: 'grid' }); await sleep(900)
           const card = page.locator(`.document-collection.grid > .group-heading:has-text("${LONG}") + .document-card`)
           await card.evaluate(e => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(500); await page.mouse.move(5, size.height - 5); await sleep(300)
-          const all = await chips(page), long = all.find(c => c.name === LONG)
+          const all = await chips(page)
           const box = await card.boundingBox()
           await page.screenshot({ path: join(out, `${style}-${tone(theme)}-${size.width}x${size.height}-卡片.png`), clip: { x: Math.max(0, box.x - 40), y: Math.max(0, box.y - 60), width: Math.min(size.width - Math.max(0, box.x - 40), box.width * 2.4 + 80), height: Math.min(size.height - Math.max(0, box.y - 60), box.height + 100) } })
-          check(`${style} ${tone(theme)} ${size.width}×${size.height}：长组名省略、与首卡对齐、不压星标`, long.cut && long.ellipsis === 'ellipsis' && ['hidden', 'clip'].includes(long.overflow) && all.every(c => c.aligned && c.above), all)
+          const narrow = await page.addStyleTag({ content: '.document-collection.grid { max-width: 460px }' })
+          const long = (await chips(page)).find(c => c.name === LONG)
+          await narrow.evaluate(el => el.remove())
+          check(`${style} ${tone(theme)} ${size.width}×${size.height}：窄栏长组名省略、与首卡对齐、不压星标`, long.cut && long.ellipsis === 'ellipsis' && ['hidden', 'clip'].includes(long.overflow) && all.every(c => c.aligned && c.above), { all, long })
           check(`${style} ${tone(theme)} ${size.width}×${size.height}：短组名不截`, all.filter(c => c.name !== LONG).every(c => !c.cut), all.filter(c => c.name !== LONG).map(c => [c.name, c.cut]))
           if (sizeName === 'wide') {
             // 列表视图照旧：组名放得下，不截

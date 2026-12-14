@@ -327,7 +327,7 @@ function restoreAll() { draft.value.shortcuts = { ...DEFAULT_SHORTCUTS }; record
 function resetTab() {
   const defaults = defaultPreferences()
   if (tab.value === 'appearance') { restoreBackground(); draft.value.appearance = defaults.appearance }
-  if (tab.value === 'reading') { draft.value.pdf = defaults.pdf; draft.value.markdown = defaults.markdown }
+  if (tab.value === 'reading') { draft.value.importMode = defaults.importMode; draft.value.pdf = defaults.pdf; draft.value.markdown = defaults.markdown }
   if (tab.value === 'shortcuts') restoreAll()
   if (tab.value === 'updates') draft.value.updates = defaults.updates
   status.value = ''
@@ -475,7 +475,10 @@ function failureText(item: RenderFailure) {
             <HelpTip>阅读字体用于 Markdown 正文和阅读助手的回答，PDF 保持原排版。导入的字体只保存在本机。<template v-if="isGlassStyle(draft.appearance.style)">透明度只影响侧栏、工具栏和面板，正文保持实色；系统开了「减少透明度」时一律用实色。</template><template v-else-if="draft.appearance.style === 'sketch'">回答字体只用于阅读助手的回答。</template><template v-else>玻璃和底板设置只在液态玻璃风格下出现。</template></HelpTip>
           </template>
           <template v-else-if="tab === 'reading'">
-            <h3>PDF</h3>
+            <div class="settings-group">
+              <label class="setting-row"><span>导入方式</span><select v-model="draft.importMode" :disabled="saving" aria-label="导入方式"><option value="library">加入文档库</option><option value="temporary">临时打开</option></select></label>
+            </div>
+            <h3 class="section-heading">PDF</h3>
             <div class="settings-group">
             <label class="setting-row"><span>初始缩放</span><select v-model="zoomMode" aria-label="PDF 初始缩放模式"><option value="fit-width">适应宽度</option><option value="custom">自定义</option></select></label>
             <label v-if="zoomMode === 'custom'" class="setting-row"><span>缩放比例</span><span class="number-control"><input v-model.number="draft.pdf.initialZoom" type="number" min="25" max="400" step="5" aria-label="PDF 初始缩放比例" /><span>%</span></span></label>

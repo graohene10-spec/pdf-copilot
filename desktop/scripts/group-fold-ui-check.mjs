@@ -27,7 +27,7 @@ async function fixture(page, style, theme) {
 
 async function exercise(page, label, view) {
   const root = page.locator('.document-collection.' + view)
-  const heads = root.locator(':scope > button[data-fold-id="one"]'), first = heads.first()
+  const heads = root.locator(':scope > .group-heading[role="heading"][aria-level="2"] > .group-toggle[data-fold-id="one"]'), first = heads.first()
   const card = name => root.locator(`:scope > .document-card[aria-label="打开 ${name}.md"]`)
   const names = async (filter = '') => (await root.locator(':scope > .document-card' + filter + ' h3').allTextContents()).join('')
   const selected = () => names('.picked')
@@ -37,6 +37,9 @@ async function exercise(page, label, view) {
   const cancel = () => page.getByRole('button', { name: '取消选择', exact: true }).click()
   const verify = (name, ok) => check(`${label} ${view} ${name}`, ok)
   await first.waitFor()
+  verify('标题按钮占满整行，箭头和细线各一处', await first.evaluate((button, height) =>
+    button.offsetHeight === height && button.offsetWidth >= button.parentElement.clientWidth - 8 &&
+    button.querySelectorAll('.group-caret').length === 1 && button.querySelector('.group-rule').offsetWidth > 0, view === 'grid' ? 32 : 34))
   verify('默认聚拢，空组只在侧栏，标题不参加拖排', await names() === 'ACEBDF' && await root.locator(':scope > .group-heading').count() === 2 &&
     await root.locator(':scope > [data-reorder-id]').count() === 6 && await page.locator('.group-nav [data-group-id="empty"]').count() === 1)
   await first.focus()
@@ -118,7 +121,7 @@ try {
       await fixture(page, style, theme)
       await exercise(page, label, 'grid')
       await page.locator('.view-switch [aria-label="列表视图"]').click()
-      const folded = page.locator('.document-collection.list > [data-fold-id="one"][aria-expanded="false"]')
+      const folded = page.locator('.document-collection.list > .group-heading.collapsed > [data-fold-id="one"][aria-expanded="false"]')
       await folded.waitFor()
       check(label + ' 切换视图沿用折叠', await folded.isVisible())
       await page.reload()

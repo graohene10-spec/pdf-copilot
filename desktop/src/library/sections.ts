@@ -2,7 +2,7 @@ import type { Doc } from '../sdk/types'
 
 export type Row =
   | { type: 'heading'; key: string; groupId: string; count: number }
-  | { type: 'document'; key: string; doc: Doc; grouped: boolean; start: boolean; end: boolean }
+  | { type: 'document'; key: string; doc: Doc }
 
 export function buildRows(docs: Doc[], members: Record<string, string>, folded: ReadonlySet<string>): Row[] {
   const counts = new Map<string, number>()
@@ -23,8 +23,7 @@ export function buildRows(docs: Doc[], members: Record<string, string>, folded: 
         return
       }
     }
-    const end = !!groupId && (index === docs.length - 1 || members[docs[index + 1].id] !== groupId)
-    rows.push({ type: 'document', key: doc.id, doc, grouped: !!groupId, start, end })
+    rows.push({ type: 'document', key: doc.id, doc })
   })
   return rows
 }

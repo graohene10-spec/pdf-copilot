@@ -4,7 +4,7 @@ import AppIcon from './AppIcon.vue'
 import { vLiquidSelection } from '../ui/liquid-selection'
 import { hold } from '../ui/webview-occlusion'
 import { isConstructivist, attachTabSlider } from '../ui/constructivist'
-const props = defineProps<{ tabs: { id: string; name: string; kind: string; phase: string }[]; activeId?: string; group?: string[]; visible?: string[]; libraryOpen?: boolean }>()
+const props = defineProps<{ tabs: { id: string; name: string; kind: string; temporary: boolean; phase: string }[]; activeId?: string; group?: string[]; visible?: string[]; libraryOpen?: boolean }>()
 const emit = defineEmits<{
   select: [id: string]; close: [id: string]; library: []
   menu: [value: { id: string; x: number; y: number }]
@@ -125,7 +125,12 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener
     <TransitionGroup ref="strip" v-liquid-selection="'.file-tab.selected'" tag="div" name="tab" class="tab-strip" role="tablist" aria-label="打开的文件" @before-leave="retire" @after-leave="revealAfterLeave">
       <div v-if="frame" key="__group-frame" class="group-frame" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }" aria-hidden="true" />
       <div v-for="(tab, index) in tabs" :key="tab.id" :data-id="tab.id" class="file-tab" data-glass-interactive="tab" :class="{ selected: tab.id === activeId, grouped: inGroup(tab.id), 'on-screen': (visible || []).includes(tab.id) && tab.id !== activeId }" @mousedown.middle.prevent @auxclick.prevent="$event.button === 1 && emit('close', tab.id)" @contextmenu.prevent="emit('menu', { id: tab.id, x: $event.clientX, y: $event.clientY })" @pointerdown="down($event, tab.id)">
-        <button role="tab" :aria-label="tab.name" :aria-description="[inGroup(tab.id) ? '并排组' : '', tab.phase ? (tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中') : ''].filter(Boolean).join('，') || undefined" :aria-selected="tab.id === activeId" :tabindex="tab.id === activeId || (!activeId && index === 0) ? 0 : -1" :data-tip="`${tab.name}`" @click="click(tab.id)" @keydown="navigate($event, index)"><AppIcon :name="tab.kind === 'pdf' ? 'file' : 'markdown'" :size="14" /><span>{{ tab.name }}</span><i v-if="tab.phase" class="tab-task" :class="tab.phase" :data-tip="tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中'" aria-hidden="true"></i></button>
+        <button role="tab" :aria-label="tab.name" :aria-description="[tab.temporary ? '临时' : '', inGroup(tab.id) ? '并排组' : '', tab.phase ? (tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中') : ''].filter(Boolean).join('，') || undefined" :aria-selected="tab.id === activeId" :tabindex="tab.id === activeId || (!activeId && index === 0) ? 0 : -1" :data-tip="tab.temporary ? `${tab.name} · 临时` : tab.name" @click="click(tab.id)" @keydown="navigate($event, index)">
+          <Transition name="promote">
+            <AppIcon v-if="tab.temporary" :name="tab.kind === 'pdf' ? 'file-temp' : 'markdown-temp'" :size="14" />
+            <AppIcon v-else class="permanent" :name="tab.kind === 'pdf' ? 'file' : 'markdown'" :size="14" />
+          </Transition>
+          <span>{{ tab.name }}</span><i v-if="tab.phase" class="tab-task" :class="tab.phase" :data-tip="tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中'" aria-hidden="true"></i></button>
         <button class="close-tab" :aria-label="`关闭 ${tab.name} 标签`" :data-tip="`关闭 ${tab.name}`" @click="emit('close', tab.id)"><AppIcon name="close" :size="12" /></button>
       </div>
     </TransitionGroup>
@@ -158,6 +163,10 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener
 .file-tab>[role=tab]:hover:not(:disabled){background:transparent}
 .file-tab>[role=tab]>span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .file-tab svg{flex-shrink:0}
+.promote-leave-active{display:none}
+@media(prefers-reduced-motion:no-preference){
+  .permanent.promote-enter-active{animation:zg-icon-pop var(--dur-bounce) var(--spring-bouncy)}
+}
 .close-tab{flex:0 0 22px;width:22px;height:22px;padding:0;border:0;background:none;box-shadow:none;color:var(--control-ink);border-radius:50%;opacity:.55;transition:background var(--dur-1) var(--ease-soft),opacity var(--dur-1) var(--ease-soft)}
 .file-tab:hover .close-tab,.file-tab.selected .close-tab{opacity:.85}
 .close-tab:hover:not(:disabled){background:var(--fill-2);color:var(--control-ink);opacity:1}

@@ -57,10 +57,10 @@ const measureGroups = (page, view) => page.evaluate(view => {
     return ''
   }
   const cards = [...document.querySelectorAll(`.document-collection.${view} > .document-card`)]
-  return [...document.querySelectorAll(`.document-collection.${view} .group-chip`)].map(chip => {
-    const heading = chip.parentElement, own = heading.nextElementSibling
+  return [...document.querySelectorAll(`.document-collection.${view} .group-name`)].map(chip => {
+    const heading = chip.closest('.group-heading'), own = heading.nextElementSibling
     heading.scrollIntoView({ block: 'center', behavior: 'instant' })
-    const box = heading.getBoundingClientRect(), star = own.querySelector('.card-star').getBoundingClientRect(), thread = own.querySelector('.group-thread')
+    const box = heading.getBoundingClientRect(), star = own.querySelector('.card-star').getBoundingClientRect(), thread = heading.querySelector('.group-rule')
     const overlaps = cards.filter(card => { const r = card.getBoundingClientRect(); return r.left < box.right - .5 && r.right > box.left + .5 && r.top < box.bottom - .5 && r.bottom > box.top + .5 }).map(card => card.querySelector('h3')?.textContent.slice(0, 8))
     const above = [...document.querySelectorAll('.library-summary, .library-list-heading, .library-header')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top }).map(el => el.className)
     const under = [box.left + 2, box.left + box.width / 2, box.right - 2].map(x => document.elementFromPoint(x, box.top + box.height / 2)?.closest('.document-card')).filter(Boolean).map(card => card.querySelector('h3')?.textContent.slice(0, 8))

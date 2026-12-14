@@ -8,7 +8,7 @@ import { forgetSetting, removeId } from './shared.ts'
 type Group = { id: string; name: string }
 const KEY = 'library.groups.v1'
 const FOLDS_KEY = 'library.folds.v1'
-const TEMPORARY = '@temporary'
+export const TEMPORARY = '@temporary'
 const folds = ref<Record<string, boolean>>({})
 export const folded = computed(() => {
   const ids = new Set(Object.keys(folds.value).filter(id => folds.value[id]))

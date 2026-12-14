@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { library, type Doc } from '../sdk'
 import { sourceId } from '../document/workspace.ts'
+import { byRecent } from './sort.ts'
 
 export const temporaryDocuments = reactive(new Map<string, Doc>())
 export function isTemporary(id: string) { return temporaryDocuments.has(sourceId(id)) }
@@ -17,6 +18,11 @@ type Workspace = {
   forgetDocument: (id: string) => Promise<void>
 }
 export let workspace: Workspace
+export function temporaryShelf(category: string, query: string, groupId: string): Doc[] {
+  if (category !== 'all' || query || groupId) return []
+  return [...temporaryDocuments.values()].filter(doc => !workspace.isOpen(doc.id)).sort(byRecent)
+}
+
 export async function loadTemporary(app: Workspace) {
   workspace = app
   const list = await library.listTemporary()
@@ -40,9 +46,12 @@ export function inOrder<T>(operation: () => Promise<T>): Promise<T> {
   return result
 }
 
-export function setTemporary(ids: string[], value: boolean): Promise<void> {
+export function setTemporary(ids: Iterable<string>, value: boolean): Promise<void> {
   return inOrder(async () => {
-    const docs = await library.setTemporary([...new Set(ids.map(id => sourceId(id)))], value)
+    // 排队期间可能已关签或重导，轮到本批时再读取剩余目标。
+    const targets = new Set(Array.from(ids, id => sourceId(id)))
+    if (!targets.size) return
+    const docs = await library.setTemporary([...targets], value)
     for (const doc of docs) applyDocument(doc)
     await workspace.refresh()
   })

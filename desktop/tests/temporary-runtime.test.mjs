@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { register } from 'node:module'
+import { effectScope, nextTick } from 'vue'
 
 // 使用真实名册模块。只替换 SDK 和不会挂载的 Vue 组件。
 const sdk = 'export const library = globalThis.mockLibrary; export const importExternal = file => library.receive(file); export const isDesktop = false'
@@ -58,13 +59,34 @@ globalThis.mockLibrary = {
 }
 const runtime = await import('../src/library/temporary.ts')
 const { purgeTemporary, sweepTemporary } = await import('../src/library/purge.ts')
-const { connectImports, openExternal } = await import('../src/library/imports.ts')
+const { connectImports, importAndOpen, importNotice, switchImport, useImportCountdown } = await import('../src/library/imports.ts')
+connectImports(async (_, external) => { assert.equal(external, false) })
 const groups = await import('../src/library/groups.ts')
 const { memory } = await import('../src/ai/memory.ts')
 const { sessions } = await import('../src/ai/learning-map.ts')
 const { conversationBooks } = await import('../src/ai/workspace.ts')
 const app = { updateLocal: doc => doc, refresh: async () => {}, isOpen: () => false, forgetDocument: async () => {} }
 await runtime.loadTemporary(app)
+
+test('临时组只在全部文档末尾显示，按打开时间或加入时间倒序，关掉末签才归组', async () => {
+  const opened = new Set(['recover', 'empty', 'chat'])
+  const shelf = () => runtime.temporaryShelf('all', '', '').map(doc => doc.id)
+  app.isOpen = id => opened.has(id)
+  try {
+    assert.deepEqual(shelf(), ['backup', 'old'])
+    for (const args of [['recent', '', ''], ['starred', '', ''], ['learn', '', ''], ['all', '关键词', ''], ['all', '', 'g']]) {
+      assert.deepEqual(runtime.temporaryShelf(...args), [])
+    }
+    opened.delete('chat')
+    runtime.updateMetadata({ ...docs.get('chat'), lastOpenedAt: now + 1 })
+    assert.deepEqual(shelf(), ['chat', 'backup', 'old'])
+    opened.add('chat')
+    assert.deepEqual(shelf(), ['backup', 'old'])
+  } finally {
+    app.isOpen = () => false
+    await runtime.loadTemporary(app)
+  }
+})
 
 test('启动跳过恢复项，按文档清理落盘名册、内存和本地备份，转正后不再清理', async () => {
   await groups.loadGroups()
@@ -131,7 +153,35 @@ test('释义备份损坏时保留对应文档，不影响其他空文档的清�
   } finally { local.set(key, original) }
 })
 
+test('提示只累计未悬停、无焦点的八秒，换批后旧计时器失效', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  t.mock.method(performance, 'now', () => Date.now())
+  const expired = []
+  const old = effectScope()
+  old.run(() => useImportCountdown(() => expired.push('old')))
+  t.mock.timers.tick(1000)
+  old.stop()
+  const current = effectScope()
+  const { hovering, focused } = current.run(() => useImportCountdown(() => expired.push('current')))
+  t.mock.timers.tick(2500)
+  hovering.value = true
+  await nextTick()
+  t.mock.timers.tick(9000)
+  focused.value = true
+  hovering.value = false
+  await nextTick()
+  t.mock.timers.tick(9000)
+  focused.value = false
+  await nextTick()
+  t.mock.timers.tick(5499)
+  assert.deepEqual(expired, [])
+  t.mock.timers.tick(1)
+  assert.deepEqual(expired, ['current'])
+  current.stop()
+})
+
 test('连续外送等到启动完成才逐份导入并打开，失败不阻塞下一份', async () => {
+  const { connectImports, openExternal, importNotice } = await import('../src/library/imports.ts?startup')
   const events = []
   mockLibrary.receive = async file => {
     events.push('import ' + file.name)
@@ -150,4 +200,53 @@ test('连续外送等到启动完成才逐份导入并打开，失败不阻塞�
   assert.deepEqual(events, ['import one', 'open one', 'import bad', 'import two', 'open two'])
   assert.equal(result[1].reason.message, 'bad')
   assert.deepEqual(result[2].value, { id: 'two', path: 'two.md', name: 'two', temporary: true })
+  assert.equal(importNotice.value.mode, 'temporary')
+  assert.deepEqual([...importNotice.value.targets], ['two'])
+})
+
+function batch(mode, previous) {
+  return importAndOpen(async () => {
+    const items = Object.entries(previous).map(([id, before]) => {
+      const doc = { id, temporary: mode === 'temporary' && before !== 'library' }
+      docs.set(id, doc)
+      return { ...doc, previous: before }
+    })
+    return { docs: items, mode }
+  })
+}
+
+test('提示只切换本批新增和原临时项，永久重复项没有动作，取消不替换提示', async () => {
+  await batch('library', { kept: 'library', fresh: 'new', again: 'temporary' })
+  const current = importNotice.value
+  assert.equal(current.count, 3)
+  assert.deepEqual([...current.targets], ['fresh', 'again'])
+  await batch('temporary', {})
+  assert.equal(importNotice.value, current)
+  await switchImport(current)
+  assert.equal(importNotice.value, undefined)
+  assert.deepEqual(['kept', 'fresh', 'again'].map(id => docs.get(id).temporary), [false, true, true])
+  await batch('temporary', { kept: 'library', fresh: 'temporary', again: 'temporary' })
+  importNotice.value.targets.delete('again')
+  await switchImport(importNotice.value)
+  assert.deepEqual(['kept', 'fresh', 'again'].map(id => docs.get(id).temporary), [false, false, true])
+  await batch('temporary', { kept: 'library' })
+  assert.equal(importNotice.value.targets.size, 0)
+})
+
+test('重导先于旧动作排队时，旧动作不能改写新批次；重复点击只写一次', async () => {
+  await batch('library', { repeat: 'new' })
+  const old = importNotice.value
+  const writes = []
+  const save = mockLibrary.setTemporary
+  mockLibrary.setTemporary = async (ids, value) => { writes.push([ids, value]); return save(ids, value) }
+  try {
+    const next = batch('library', { repeat: 'library', other: 'new' })
+    await Promise.resolve()
+    await Promise.all([next, switchImport(old)])
+    assert.deepEqual(writes, [])
+    assert.equal(docs.get('repeat').temporary, false)
+    const current = importNotice.value
+    await Promise.all([switchImport(old), switchImport(current), switchImport(current)])
+    assert.deepEqual(writes, [[['other'], true]])
+  } finally { mockLibrary.setTemporary = save }
 })
