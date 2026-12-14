@@ -90,6 +90,7 @@ CHECKS.push(
 
 /** 在浏览器预览里测不了的：默认不跑，入口只列出来。 */
 export const MANUAL = [
+  { name: 'native-smoke', file: 'native-smoke.mjs', manual: '隔离调试版与 WebView2：node scripts/native-smoke.mjs build 后运行 node scripts/native-smoke.mjs run' },
   { name: 'native-ai-smoke', file: 'native-ai-smoke.mjs', manual: '要打包好的应用（会启动 release 里的 exe），连真应用的 WebView' },
   { name: 'native-controls-smoke', file: 'native-controls-smoke.mjs', manual: '要打包好的应用，会读写真应用的设置（先备份后恢复）' },
   { name: 'native-drop-check', file: 'native-drop-check.mjs', manual: '要打包好的应用，走真应用的拖放和 SQLite 导入' },
