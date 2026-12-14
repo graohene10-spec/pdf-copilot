@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-render-recovered"
+description = "Enables the render_recovered command without any pre-configured scope."
+commands.allow = ["render_recovered"]
+
+[[permission]]
+identifier = "deny-render-recovered"
+description = "Denies the render_recovered command without any pre-configured scope."
+commands.deny = ["render_recovered"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-render-set-graphite"
+description = "Enables the render_set_graphite command without any pre-configured scope."
+commands.allow = ["render_set_graphite"]
+
+[[permission]]
+identifier = "deny-render-set-graphite"
+description = "Denies the render_set_graphite command without any pre-configured scope."
+commands.deny = ["render_set_graphite"]
