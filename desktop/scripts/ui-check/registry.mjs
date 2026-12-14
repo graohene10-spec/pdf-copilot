@@ -11,6 +11,7 @@
 //   result  读结果的方式，见 ui-check.mjs 的 READERS
 //   minutes 超时（分钟），默认 20
 export const CHECKS = [
+  { name: 'markdown-safety', file: 'markdown-safety-ui-check.mjs', what: 'Markdown 源码切换、助手和草稿图片、Mermaid SVG、草稿外链' },
   { name: 'temporary-storage', file: 'temporary-storage-ui-check.mjs', what: '临时文档存储：旧库兼容、混批查重、转正、并发删除、桌面命令参数' },
   { name: 'temporary-lifecycle', file: 'temporary-lifecycle-ui-check.mjs', what: '临时文档运行时：启动清理、七天期限、共享记录和备份、转正、外送打开' },
   // ---- 新的检查（各自有逐项的报告） ------------------------------------------------------------------

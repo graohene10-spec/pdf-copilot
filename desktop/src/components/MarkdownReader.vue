@@ -46,6 +46,7 @@ const emit = defineEmits<{
 /** A framed region in the article's own (unzoomed) CSS pixels. */
 type MarkdownRect = { space: 'markdown'; x: number; y: number; width: number; height: number }
 const sections = ref<string[]>([])
+const sectionsRaw = ref(false)
 const error = ref('')
 const body = ref<HTMLElement>()
 const scroll = ref<HTMLElement>()
@@ -593,6 +594,7 @@ async function renderDocument() {
       const ready = streaming === 'ready'
       if (end < tokens.length && (performance.now() - began > 6 || pending >= (ready ? Math.max(8, batch) : 2))) {
         if (pending >= (ready ? batch : 1)) {
+          sectionsRaw.value = false
           sections.value = groups.slice()
           blockCache = undefined
           if (!ready) {
@@ -614,8 +616,14 @@ async function renderDocument() {
         began = performance.now()
       }
     }
+    sectionsRaw.value = false
     sections.value = groups
-  } else sections.value = [raw.value ? text : markdown.renderer.render(tokens, markdown.options, {})]
+  } else {
+    const asSource = raw.value
+    const content = asSource ? text : markdown.renderer.render(tokens, markdown.options, {})
+    sectionsRaw.value = asSource
+    sections.value = [content]
+  }
   blockCache = undefined
   if (active) {
     if (streaming !== 'ready') emit('ready', { text, headings: headings.value })
@@ -963,7 +971,7 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
     <div class="reader-engine-body">
       <aside v-if="outlineOpen" ref="outlinePanel" class="document-outline" @keydown="outlineKeydown"><p class="outline-heading">目录</p><button v-for="(item, index) in headings" :key="item.id" :class="[`depth-${Math.min(3, Math.max(0, item.level - 1))}`, { current: index === currentHeading }]" :style="{ '--depth': Math.max(0, item.level - 1) }" :aria-current="index === currentHeading ? 'location' : undefined" @click="goToHeading(item.id)"><span class="outline-title">{{ item.title }}</span></button><p v-if="!headings.length" class="subtle">此文档没有目录。</p></aside>
       <div class="markdown-viewport">
-        <div ref="scroll" class="markdown-scroll" @scroll="scrolled" @wheel.passive="stopGlide" @pointerdown="stopGlide" @keydown="glideKey" @pointerover="linkOver" @pointerout="linkOut"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': raw, heavy }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @keydown="refKeydown" @click="linkClick"><pre v-if="raw" style="font-size: inherit">{{ sections[0] }}</pre><template v-else><div v-for="(html, index) in sections" :key="index" v-html="html"></div></template></article></div></div>
+        <div ref="scroll" class="markdown-scroll" @scroll="scrolled" @wheel.passive="stopGlide" @pointerdown="stopGlide" @keydown="glideKey" @pointerover="linkOver" @pointerout="linkOut"><div ref="stage" class="markdown-stage"><article ref="body" class="markdown-paper" tabindex="-1" :class="{ 'source-view': sectionsRaw, heavy }" :style="{ fontSize: `${displayFontSize}px`, maxWidth: `${clampMarkdownContentWidth(props.contentWidth)}px`, zoom }" @mouseup="selectedText" @keyup="selectedText" @keydown="refKeydown" @click="linkClick"><pre v-if="sectionsRaw" style="font-size: inherit">{{ sections[0] }}</pre><template v-else><div v-for="(html, index) in sections" :key="index" v-html="html"></div></template></article></div></div>
         <InkPalette v-if="ink.state.enabled" :mode="ink.state.mode" :colors="ink.state.colors" :last-tool="ink.state.lastTool" :can-undo="ink.state.canUndo" :page-has-ink="ink.state.pageHasInk" :selected="ink.state.selected" :status="ink.state.status" clear-label="清除全部标记（可撤销）" @mode="ink.setMode" @color="ink.setColor" @delete-selected="ink.deleteSelection" @undo="ink.undo" @clear="ink.clearPage" @close="ink.exit" />
       </div>
       <div v-if="error" class="reader-overlay error-state"><AppIcon name="file" :size="34" /><p>{{ error }}</p><button @click="render">重试</button></div>
