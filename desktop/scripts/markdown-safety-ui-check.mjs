@@ -62,7 +62,13 @@ try {
 
   await page.getByRole('button', { name: '阅读助手', exact: true }).click()
   await page.locator('.ai-pane').waitFor()
-  await page.evaluate(async name => {
+  const unsafeDiagrams = [
+    'flowchart TD\nA@{ img: "https://example.invalid/node", label: "图" }',
+    'sequenceDiagram\nparticipant A\nproperties A: {"icon":"https://example.invalid/icon"}',
+    'flowchart TD\nA["<img src=//example.invalid/label>"]',
+    '%%{init: {"htmlLabels":true,"themeCSS":"rect {fill: url(https://example.invalid/css)}"}}%%\nflowchart TD\nA --> B',
+  ]
+  await page.evaluate(async ({ name, unsafeDiagrams }) => {
     const { library } = await import('/src/sdk/index.ts')
     const { chatState, loadConversations } = await import('/src/ai/workspace.ts')
     const { emptySummaryOptions } = await import('/src/ai/summary.ts')
@@ -70,16 +76,19 @@ try {
     await loadConversations(id)
     const state = chatState(id)
     state.summary = { options: emptySummaryOptions(), started: true }
+    const fences = unsafeDiagrams.map(source => '```mermaid\n' + source + '\n```')
     const content = [
       '![图 <img src=x> & 说明](https://example.invalid/answer)![](//example.invalid/empty)',
+      ...fences,
       '```mermaid\nflowchart TD\nA --> B\n```',
       '<summary-doc>',
       '![草稿图](http://example.invalid/draft) <img src="//example.invalid/html" alt="插图">',
+      ...fences,
       '[甲](https://example.invalid/one) <a href="https://example.invalid/two" target="_self">乙</a>',
       '</summary-doc>',
     ].join('\n\n')
     state.messages = [{ id: 'answer', role: 'assistant', content, sources: [], finishedAt: Date.now() }]
-  }, name)
+  }, { name, unsafeDiagrams })
   const answer = page.locator('.ai-pane .answer-body')
   await answer.locator('.draft-chip').waitFor()
   assert.match(await answer.textContent(), /图 <img src=x> & 说明/)
@@ -88,6 +97,9 @@ try {
 
   const diagram = answer.locator('.answer-diagram.rendered')
   await diagram.waitFor()
+  const sources = async locator => (await locator.allTextContents()).map(text => text.trim())
+  assert.deepEqual(await sources(answer.locator('.answer-diagram.failed pre code')), unsafeDiagrams)
+  checks.push('带图片、图标或远程样式的图示保留原文，后续普通图示正常绘制')
   const images = await diagram.evaluate(async figure => {
     const { renderDiagrams } = await import('/src/ai/render.ts')
     const inspect = () => [...figure.querySelectorAll('svg image')].map(image => image.getAttribute('href'))
@@ -109,6 +121,7 @@ try {
   const draft = page.locator('.draft-paper')
   await draft.waitFor()
   assert.match(await draft.textContent(), /草稿图 插图/)
+  assert.deepEqual(await sources(draft.locator('pre code.language-mermaid')), unsafeDiagrams)
   assert.equal(await draft.locator('img').count(), 0)
   assert.deepEqual(blocked.filter(item => item.url.includes('example.invalid')), [])
   checks.push('草稿的 Markdown 和 HTML 图片均只留说明，无远程图片请求')

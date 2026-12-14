@@ -8,7 +8,7 @@ import MarkdownIt from 'markdown-it'
 import { installMarkdownMath } from '../components/markdown-math'
 import { installCjkEmphasis } from '../components/markdown-cjk'
 import { installFold } from '../components/markdown-fold'
-import { cleanDiagramSvg, installAssistantMedia } from './markdown-media'
+import { assistantDiagramConfig, cleanDiagramSvg, hasDiagramMedia, installAssistantMedia } from './markdown-media'
 
 // 代码块右上角的复制按钮：一枚小图标，复制成功后换成对勾（AiPane 切换 .copied）。
 const icon = (d: string, name: string) => `<svg class="copy-${name}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`
@@ -62,7 +62,7 @@ let renderQueue: Promise<void> = Promise.resolve()
 type DiagramStyle = 'glass' | 'warm' | 'sketch' | 'constructivist'
 // 图示跟着界面风格走：暖色用象牙白与陶土色，草稿用 Mermaid 的手绘线条，构成主义用墨黑与朱红、Bahnschrift；字和线条都保持足够的对比度。
 function mermaidConfig(dark: boolean, style: DiagramStyle) {
-  const base = { startOnLoad: false, securityLevel: 'strict', fontFamily: 'inherit', flowchart: { htmlLabels: false }, suppressErrorRendering: true }
+  const base = assistantDiagramConfig
   if (style === 'warm') return { ...base, theme: 'base', fontFamily: "'Anthropic Sans', 'Segoe UI', 'Microsoft YaHei UI', sans-serif", themeVariables: dark
     ? { background: '#30302e', primaryColor: '#3a3a37', primaryBorderColor: '#d97757', primaryTextColor: '#faf9f5', secondaryColor: '#262624', tertiaryColor: '#2a2a28', lineColor: '#c2c0b6', textColor: '#faf9f5', noteBkgColor: '#4a3229', noteTextColor: '#faf9f5', fontSize: '14px' }
     : { background: '#faf9f5', primaryColor: '#f5f4ed', primaryBorderColor: '#c96442', primaryTextColor: '#141413', secondaryColor: '#ebdbbc', tertiaryColor: '#f0eee6', lineColor: '#5e5d59', textColor: '#141413', noteBkgColor: '#f2dfd3', noteTextColor: '#141413', fontSize: '14px' } }
@@ -74,6 +74,10 @@ function mermaidConfig(dark: boolean, style: DiagramStyle) {
     ? { background: '#2e2c28', primaryColor: '#5e5427', primaryBorderColor: '#ece6d6', primaryTextColor: '#ece6d6', secondaryColor: '#36503a', tertiaryColor: '#34322d', lineColor: '#ece6d6', textColor: '#ece6d6', noteBkgColor: '#5e5427', noteTextColor: '#ece6d6', fontSize: '15px' }
     : { background: '#fbf8f0', primaryColor: '#fff2a8', primaryBorderColor: '#2e2d2a', primaryTextColor: '#2e2d2a', secondaryColor: '#d6ecd2', tertiaryColor: '#ffd9cc', lineColor: '#2e2d2a', textColor: '#2e2d2a', noteBkgColor: '#fff2a8', noteTextColor: '#2e2d2a', fontSize: '15px' } }
   return { ...base, theme: dark ? 'dark' : 'neutral' }
+}
+function showDiagramSource(figure: HTMLElement) {
+  figure.classList.add('failed')
+  figure.insertAdjacentHTML('beforeend', '<figcaption>图示语法有误，显示原文</figcaption>')
 }
 export function renderDiagrams(root: HTMLElement, dark: boolean, style: DiagramStyle = 'glass'): Promise<void> {
   const pending: HTMLElement[] = []
@@ -94,6 +98,10 @@ async function renderPending(figures: HTMLElement[], dark: boolean, style: Diagr
     if (!figure.isConnected || figure.dataset.rendered) continue
     figure.dataset.rendered = 'true'
     const source = figure.dataset.diagram || '', key = `${style}:${dark}:${source}`
+    if (hasDiagramMedia(source)) {
+      showDiagramSource(figure)
+      continue
+    }
     try {
       const svg = svgCache.get(key) || cleanDiagramSvg((await mermaid.render(`answer-diagram-${++diagramSeed}`, source)).svg)
       if (svgCache.size > 60) svgCache.delete(svgCache.keys().next().value!)
@@ -102,8 +110,7 @@ async function renderPending(figures: HTMLElement[], dark: boolean, style: Diagr
       figure.innerHTML = svg
       figure.classList.add('rendered')
     } catch {
-      figure.classList.add('failed')
-      figure.insertAdjacentHTML('beforeend', '<figcaption>图示语法有误，显示原文</figcaption>')
+      showDiagramSource(figure)
     }
   }
 }
