@@ -26,9 +26,23 @@ struct AppState {
     render: Arc<render_guard::Guard>,
 }
 
-fn main_window(window: &tauri::Window) -> Result<()> {
-    if window.label() != "main" { return Err("只有主阅读窗口能够使用此功能".into()); }
+fn trusted(webview: &str, window: &str) -> bool {
+    webview == "main" && window == "main"
+}
+
+fn main_window(caller: &tauri::Webview) -> Result<()> {
+    if !trusted(caller.label(), caller.window().label()) {
+        return Err("只有主阅读窗口能够使用此功能".into());
+    }
     Ok(())
+}
+
+#[test]
+fn only_the_main_view_in_the_main_window_can_invoke() {
+    assert!(trusted("main", "main"));
+    assert!(!trusted("assistant-web", "main"));
+    assert!(!trusted("assistant-auth-1", "assistant-auth-1"));
+    assert!(!trusted("main", "other"));
 }
 
 async fn library_operation<T: Send + 'static>(
@@ -42,40 +56,40 @@ async fn library_operation<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn list_documents(window: tauri::Window, state: State<'_,AppState>, query: Option<String>) -> Result<Vec<Document>> {
-    main_window(&window)?;
+async fn list_documents(caller: tauri::Webview, state: State<'_,AppState>, query: Option<String>) -> Result<Vec<Document>> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.list(query.as_deref())).await
 }
 
 #[tauri::command]
-async fn import_documents(window: tauri::Window, state: State<'_,AppState>, paths: Vec<String>, temporary: Option<bool>, external_name: Option<String>) -> Result<Vec<Imported>> {
-    main_window(&window)?;
+async fn import_documents(caller: tauri::Webview, state: State<'_,AppState>, paths: Vec<String>, temporary: Option<bool>, external_name: Option<String>) -> Result<Vec<Imported>> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.import_documents(paths, temporary.unwrap_or(false), external_name.as_deref())).await
 }
 
 #[tauri::command]
-async fn list_temporary_documents(window: tauri::Window, state: State<'_,AppState>) -> Result<Vec<Document>> {
-    main_window(&window)?;
+async fn list_temporary_documents(caller: tauri::Webview, state: State<'_,AppState>) -> Result<Vec<Document>> {
+    main_window(&caller)?;
     library_operation(state.library.clone(), |library| library.list_temporary()).await
 }
 
 #[tauri::command]
-async fn set_documents_temporary(window: tauri::Window, state: State<'_,AppState>, ids: Vec<String>, temporary: bool) -> Result<Vec<Document>> {
-    main_window(&window)?;
+async fn set_documents_temporary(caller: tauri::Webview, state: State<'_,AppState>, ids: Vec<String>, temporary: bool) -> Result<Vec<Document>> {
+    main_window(&caller)?;
     library_operation(state.library.clone(), move |library| library.set_temporary(ids, temporary)).await
 }
 
 #[tauri::command]
-async fn purge_temporary_document(window: tauri::Window, state: State<'_,AppState>, id: String) -> Result<()> {
-    main_window(&window)?;
+async fn purge_temporary_document(caller: tauri::Webview, state: State<'_,AppState>, id: String) -> Result<()> {
+    main_window(&caller)?;
     library_operation(state.library.clone(), move |library| library.purge_temporary(&id)).await
 }
 
 /// 把助手写的总结存成 Markdown，放在原文档旁边，再加入文档库。只能写在文档库里某份文档所在的文件夹里，文件名由这里生成。
 /// `replace` 是这段对话上次存出来的那份文档的 id：还在原处就覆盖它。
 #[tauri::command]
-async fn save_summary(window: tauri::Window, state: State<'_,AppState>, id: String, text: String, replace: Option<String>, name: Option<String>) -> Result<Document> {
-    main_window(&window)?;
+async fn save_summary(caller: tauri::Webview, state: State<'_,AppState>, id: String, text: String, replace: Option<String>, name: Option<String>) -> Result<Document> {
+    main_window(&caller)?;
     if text.trim().is_empty() { return Err("总结还是空的".into()); }
     if text.len() > 4 * 1024 * 1024 { return Err("总结太长，无法保存".into()); }
     library_operation(state.library.clone(),move |library| {
@@ -88,40 +102,40 @@ async fn save_summary(window: tauri::Window, state: State<'_,AppState>, id: Stri
 }
 
 #[tauri::command]
-async fn reveal_document(window: tauri::Window, state: State<'_,AppState>, id: String) -> Result<()> {
-    main_window(&window)?;
+async fn reveal_document(caller: tauri::Webview, state: State<'_,AppState>, id: String) -> Result<()> {
+    main_window(&caller)?;
     let doc = library_operation(state.library.clone(),move |library| library.get(&id)).await?;
     files::reveal(Path::new(&doc.path))
 }
 
 #[tauri::command]
-async fn read_document(window: tauri::Window, state: State<'_,AppState>, id: String) -> Result<Response> {
-    main_window(&window)?;
+async fn read_document(caller: tauri::Webview, state: State<'_,AppState>, id: String) -> Result<Response> {
+    main_window(&caller)?;
     let doc = library_operation(state.library.clone(),move |library| library.get(&id)).await?;
     tauri::async_runtime::spawn_blocking(move || files::read_bounded(Path::new(&doc.path),if doc.kind == "pdf" { 256 * 1024 * 1024 } else { 16 * 1024 * 1024 }).map(Response::new)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn update_document(window: tauri::Window, state: State<'_,AppState>, id: String, patch: DocumentPatch) -> Result<Document> {
-    main_window(&window)?;
+async fn update_document(caller: tauri::Webview, state: State<'_,AppState>, id: String, patch: DocumentPatch) -> Result<Document> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.update(&id,patch)).await
 }
 
 #[tauri::command]
-async fn rename_document(window: tauri::Window, state: State<'_,AppState>, id: String, name: String) -> Result<Document> {
-    main_window(&window)?;
+async fn rename_document(caller: tauri::Webview, state: State<'_,AppState>, id: String, name: String) -> Result<Document> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.rename(&id,&name)).await
 }
 
 #[tauri::command]
-async fn remove_document(window: tauri::Window, state: State<'_,AppState>, id: String) -> Result<()> {
-    main_window(&window)?;
+async fn remove_document(caller: tauri::Webview, state: State<'_,AppState>, id: String) -> Result<()> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.remove(&id)).await
 }
 
 #[tauri::command]
-async fn read_asset(window: tauri::Window, state: State<'_,AppState>, id: String, relative_path: String) -> Result<Response> {
-    main_window(&window)?;
+async fn read_asset(caller: tauri::Webview, state: State<'_,AppState>, id: String, relative_path: String) -> Result<Response> {
+    main_window(&caller)?;
     let doc = library_operation(state.library.clone(),move |library| library.get(&id)).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = files::resolve_asset(Path::new(&doc.path),&relative_path)?;
@@ -130,87 +144,87 @@ async fn read_asset(window: tauri::Window, state: State<'_,AppState>, id: String
 }
 
 #[tauri::command]
-async fn index_document(window: tauri::Window, state: State<'_,AppState>, id: String, text: String) -> Result<()> {
-    main_window(&window)?;
+async fn index_document(caller: tauri::Webview, state: State<'_,AppState>, id: String, text: String) -> Result<()> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.index(&id,&text)).await
 }
 
 #[tauri::command]
-async fn get_setting(window: tauri::Window, state: State<'_,AppState>, key: String) -> Result<Option<String>> {
-    main_window(&window)?;
+async fn get_setting(caller: tauri::Webview, state: State<'_,AppState>, key: String) -> Result<Option<String>> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.get_setting(&key)).await
 }
 
 #[tauri::command]
-async fn set_setting(window: tauri::Window, state: State<'_,AppState>, key: String, value: String) -> Result<()> {
-    main_window(&window)?;
+async fn set_setting(caller: tauri::Webview, state: State<'_,AppState>, key: String, value: String) -> Result<()> {
+    main_window(&caller)?;
     library_operation(state.library.clone(),move |library| library.set_setting(&key,&value)).await
 }
 
 #[tauri::command]
-async fn get_credential(window: tauri::Window, state: State<'_,AppState>, provider: String) -> Result<Option<String>> {
-    main_window(&window)?;
+async fn get_credential(caller: tauri::Webview, state: State<'_,AppState>, provider: String) -> Result<Option<String>> {
+    main_window(&caller)?;
     let credentials = state.credentials.clone();
     tauri::async_runtime::spawn_blocking(move || credentials.lock().map_err(|_| "凭据存储不可用")?.get(&provider)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn set_credential(window: tauri::Window, state: State<'_,AppState>, provider: String, key: String) -> Result<()> {
-    main_window(&window)?;
+async fn set_credential(caller: tauri::Webview, state: State<'_,AppState>, provider: String, key: String) -> Result<()> {
+    main_window(&caller)?;
     let credentials = state.credentials.clone();
     tauri::async_runtime::spawn_blocking(move || credentials.lock().map_err(|_| "凭据存储不可用")?.set(&provider,&key)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn native_connect(window: tauri::Window, state: State<'_,AppState>, channel: Channel<serde_json::Value>) -> Result<String> {
-    main_window(&window)?;
+async fn native_connect(caller: tauri::Webview, state: State<'_,AppState>, channel: Channel<serde_json::Value>) -> Result<String> {
+    main_window(&caller)?;
     let bridge = state.bridge.clone(); let host = state.host.clone();
     tauri::async_runtime::spawn_blocking(move || bridge.connect(&host,channel)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn native_send(window: tauri::Window, state: State<'_,AppState>, session_id: String, message: serde_json::Value) -> Result<()> {
-    main_window(&window)?;
+async fn native_send(caller: tauri::Webview, state: State<'_,AppState>, session_id: String, message: serde_json::Value) -> Result<()> {
+    main_window(&caller)?;
     let bridge = state.bridge.clone();
     tauri::async_runtime::spawn_blocking(move || bridge.send(&session_id,message)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn native_disconnect(window: tauri::Window, state: State<'_,AppState>, session_id: String) -> Result<()> {
-    main_window(&window)?;
+async fn native_disconnect(caller: tauri::Webview, state: State<'_,AppState>, session_id: String) -> Result<()> {
+    main_window(&caller)?;
     let bridge = state.bridge.clone();
     tauri::async_runtime::spawn_blocking(move || bridge.disconnect(&session_id)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn http_start(window: tauri::Window,state: State<'_,AppState>,id: String,url: String,method: String,headers: Vec<(String,String)>,body: Option<String>,channel: Channel<http_stream::HttpEvent>) -> Result<()> {
-    main_window(&window)?;
+async fn http_start(caller: tauri::Webview,state: State<'_,AppState>,id: String,url: String,method: String,headers: Vec<(String,String)>,body: Option<String>,channel: Channel<http_stream::HttpEvent>) -> Result<()> {
+    main_window(&caller)?;
     state.http.start(id,url,method,headers,body,channel)
 }
 
 /// 页面进程刚出过错并已自动重新载入：取一次（取走就清掉），前端据此提示并恢复刚才打开的文档。
 #[tauri::command]
-fn render_recovered(window: tauri::Window, state: State<'_,AppState>) -> Result<Option<render_guard::Failure>> {
-    main_window(&window)?;
+fn render_recovered(caller: tauri::Webview, state: State<'_,AppState>) -> Result<Option<render_guard::Failure>> {
+    main_window(&caller)?;
     Ok(state.render.pending.lock().map_err(|_| "不可用")?.take())
 }
 
 /// Graphite 开关（重启后生效）和最近的页面故障记录。
 #[tauri::command]
-fn render_status(window: tauri::Window, state: State<'_,AppState>) -> Result<serde_json::Value> {
-    main_window(&window)?;
+fn render_status(caller: tauri::Webview, state: State<'_,AppState>) -> Result<serde_json::Value> {
+    main_window(&caller)?;
     Ok(serde_json::json!({ "graphite": render_guard::graphite_enabled(&state.data_dir), "failures": render_guard::recent(&state.data_dir, 20), "log": render_guard::log_path(&state.data_dir).to_string_lossy() }))
 }
 
 #[tauri::command]
-fn render_set_graphite(window: tauri::Window, state: State<'_,AppState>, enabled: bool) -> Result<()> {
-    main_window(&window)?;
+fn render_set_graphite(caller: tauri::Webview, state: State<'_,AppState>, enabled: bool) -> Result<()> {
+    main_window(&caller)?;
     render_guard::set_graphite(&state.data_dir, enabled).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn http_cancel(window: tauri::Window,state: State<'_,AppState>,id: String) -> Result<()> {
-    main_window(&window)?;
+async fn http_cancel(caller: tauri::Webview,state: State<'_,AppState>,id: String) -> Result<()> {
+    main_window(&caller)?;
     state.http.cancel(&id).await
 }
 
@@ -222,35 +236,35 @@ fn focus_main(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 #[tauri::command]
-fn browser_pdf_next(window: tauri::Window, state: State<'_,AppState>) -> Result<Option<browser_pdf::ExternalPdf>> {
-    main_window(&window)?;
+fn browser_pdf_next(caller: tauri::Webview, state: State<'_,AppState>) -> Result<Option<browser_pdf::ExternalPdf>> {
+    main_window(&caller)?;
     state.inbox.next(&state.inbox_dir)
 }
 
 #[tauri::command]
-fn browser_pdf_finish(window: tauri::Window, state: State<'_,AppState>, id: String, ok: bool) -> Result<()> {
-    main_window(&window)?;
-    state.inbox.finish(&state.inbox_dir, &id, ok, || focus_main(window.app_handle()).is_ok())
+fn browser_pdf_finish(caller: tauri::Webview, state: State<'_,AppState>, id: String, ok: bool) -> Result<()> {
+    main_window(&caller)?;
+    state.inbox.finish(&state.inbox_dir, &id, ok, || focus_main(caller.app_handle()).is_ok())
 }
 
 #[tauri::command]
-fn browser_pdf_status(window: tauri::Window) -> Result<bool> {
-    main_window(&window)?;
-    browser_registration::status(&window.path().resource_dir().map_err(|_| "登记失败")?)
+fn browser_pdf_status(caller: tauri::Webview) -> Result<bool> {
+    main_window(&caller)?;
+    browser_registration::status(&caller.path().resource_dir().map_err(|_| "登记失败")?)
         .map_err(|_| "登记失败".into())
 }
 
 #[tauri::command]
-fn browser_pdf_set(window: tauri::Window, enabled: bool) -> Result<()> {
-    main_window(&window)?;
-    browser_registration::set(&window.path().resource_dir().map_err(|_| "登记失败")?, enabled)
+fn browser_pdf_set(caller: tauri::Webview, enabled: bool) -> Result<()> {
+    main_window(&caller)?;
+    browser_registration::set(&caller.path().resource_dir().map_err(|_| "登记失败")?, enabled)
         .map_err(|_| "登记失败".into())
 }
 
 #[tauri::command]
-fn browser_pdf_folder(window: tauri::Window) -> Result<()> {
-    main_window(&window)?;
-    let folder = window.path().resource_dir().map_err(|_| "打开失败")?.join("browser-extension");
+fn browser_pdf_folder(caller: tauri::Webview) -> Result<()> {
+    main_window(&caller)?;
+    let folder = caller.path().resource_dir().map_err(|_| "打开失败")?.join("browser-extension");
     if !folder.join("manifest.json").is_file() { return Err("打开失败".into()); }
     files::open_folder(None, &folder).map_err(|_| "打开失败".into())
 }

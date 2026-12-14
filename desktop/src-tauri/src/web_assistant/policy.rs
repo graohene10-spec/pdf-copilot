@@ -2,10 +2,6 @@ use crate::db::Result;
 use serde::Deserialize;
 use tauri::Url;
 
-pub fn trusted(webview: &str, window: &str) -> bool {
-    webview == "main" && window == "main"
-}
-
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Site {
@@ -37,15 +33,23 @@ pub fn start(site: Site, preferences: Option<&str>) -> Result<Url> {
 }
 
 fn custom(url: &Url) -> bool {
-    if !url.username().is_empty() || url.password().is_some()
-        || url.query().is_some() || url.fragment().is_some() {
-        return false;
-    }
+    url.username().is_empty() && url.password().is_none()
+        && url.query().is_none() && url.fragment().is_none() && allow_login(url)
+}
+
+pub fn allow_login(url: &Url) -> bool {
     #[cfg(debug_assertions)]
     if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
         return true;
     }
-    if url.scheme() != "https" { return false; }
+    url.scheme() == "https" && remote_host(url)
+}
+
+pub fn allow(url: &Url) -> bool {
+    allow_login(url) || (url.scheme() == "http" && remote_host(url))
+}
+
+fn remote_host(url: &Url) -> bool {
     let host = url.host_str().unwrap().trim_end_matches('.');
     if host == "localhost" || host.ends_with(".localhost") { return false; }
     match host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
@@ -55,10 +59,6 @@ fn custom(url: &Url) -> bool {
         }
         Err(_) => true,
     }
-}
-
-pub fn allow(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub fn popup(site: &Url, target: &Url) -> Popup {
         || matches!(target.host_str(), Some("accounts.google.com" | "appleid.apple.com"
             | "login.microsoftonline.com" | "login.live.com" | "auth.openai.com" | "github.com"))
     {
-        Popup::Login
+        if allow_login(target) { Popup::Login } else { Popup::Deny }
     } else {
         Popup::External
     }
@@ -96,14 +96,6 @@ mod tests {
 
     fn url(raw: &str) -> Url {
         Url::parse(raw).unwrap()
-    }
-
-    #[test]
-    fn only_the_main_view_in_the_main_window_can_invoke() {
-        assert!(trusted("main", "main"));
-        assert!(!trusted("assistant-web", "main"));
-        assert!(!trusted("assistant-auth-1", "assistant-auth-1"));
-        assert!(!trusted("main", "other"));
     }
 
     #[test]
@@ -129,11 +121,48 @@ mod tests {
     }
 
     #[test]
+    fn both_views_reject_local_hosts_and_loopback_addresses() {
+        let site = url("https://claude.ai");
+        for host in ["localhost", "LOCALHOST.", "tauri.localhost", "ipc.localhost.",
+                     "a.b.localhost", "127.1", "127.255.255.254", "2130706433", "0x7f000001",
+                     "[::1]", "[::ffff:127.0.0.1]", "[::ffff:7fff:1234]", "0.0.0.0", "[::]"] {
+            for scheme in ["https", "http"] {
+                let target = url(&format!("{scheme}://{host}:8080/path"));
+                let debug_page = cfg!(debug_assertions) && scheme == "http"
+                    && matches!(host, "127.1" | "2130706433" | "0x7f000001");
+                assert_eq!(allow(&target), debug_page, "{scheme}://{host}");
+                assert_eq!(allow_login(&target), debug_page, "{scheme}://{host}");
+                if !debug_page { assert_eq!(popup(&site, &target), Popup::Deny); }
+            }
+        }
+        let local = url("http://127.0.0.1:4567");
+        assert_eq!(allow(&local), cfg!(debug_assertions));
+        assert_eq!(allow_login(&local), cfg!(debug_assertions));
+        assert_eq!(popup(&local, &local.join("/login").unwrap()),
+            if cfg!(debug_assertions) { Popup::Login } else { Popup::Deny });
+        assert!(!allow(&url("https://127.0.0.1")));
+        assert!(allow(&url("https://localhost.example.org")));
+    }
+
+    #[test]
+    fn login_requires_https_at_creation_and_on_redirects() {
+        let site = url("https://claude.ai");
+        assert!(allow_login(&url("https://example.org/callback?code=123")));
+        let login = url("http://accounts.google.com/login");
+        assert!(allow(&login));
+        assert!(!allow_login(&login));
+        assert_eq!(popup(&site, &login), Popup::Deny);
+        assert_eq!(popup(&site, &url("http://example.org")), Popup::External);
+        assert!(!allow_login(&url("http://example.org")));
+    }
+
+    #[test]
     fn redirects_do_not_grant_popup_or_paste_access() {
         let site = url("https://chatgpt.com");
         for raw in ["javascript:void(0)", "file:///a", "data:text/plain,x", "tauri://localhost",
                     "ipc://localhost", "example:run", "about:blank", "blob:https://chatgpt.com/a"] {
             assert!(!allow(&url(raw)));
+            assert!(!allow_login(&url(raw)));
             assert_eq!(popup(&site, &url(raw)), Popup::Deny);
             assert!(!can_paste(&site, &url(raw)));
         }

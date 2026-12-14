@@ -7,7 +7,8 @@ use policy::Site;
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
-    sync::{atomic::{AtomicBool, Ordering::SeqCst}, Arc, Mutex},
+    sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, Arc, Mutex},
+    time::{Duration, Instant},
 };
 use tauri::{
     webview::{PageLoadEvent, PageLoadPayload, WebviewBuilder},
@@ -43,6 +44,11 @@ struct WebState {
     host: String,
 }
 
+enum PopupSource {
+    Assistant,
+    Login,
+}
+
 struct Page {
     id: u32,
     site: Url,
@@ -50,6 +56,8 @@ struct Page {
     visible: AtomicBool,
     focused: AtomicBool,
     popup: AtomicBool,
+    started: Instant,
+    next_external_ns: AtomicU64,
     load: Mutex<(u64, WebState)>,
 }
 
@@ -59,12 +67,31 @@ impl Page {
         Self {
             id, site, active: AtomicBool::new(true), visible: AtomicBool::new(false),
             focused: AtomicBool::new(false), popup: AtomicBool::new(false),
+            started: Instant::now(), next_external_ns: AtomicU64::new(0),
             load: Mutex::new((0, state)),
         }
     }
 
     fn login_label(&self) -> String {
         format!("assistant-auth-{}", self.id)
+    }
+
+    fn popup_target(&self, source: PopupSource, url: &Url, now: Instant) -> policy::Popup {
+        use policy::Popup;
+        if !self.active.load(SeqCst) || (matches!(source, PopupSource::Assistant)
+            && (!self.visible.load(SeqCst) || !self.focused.load(SeqCst))) {
+            return Popup::Deny;
+        }
+        let target = policy::popup(&self.site, url);
+        if target == Popup::External {
+            let elapsed = now.duration_since(self.started).as_nanos() as u64;
+            let limit = self.next_external_ns.load(SeqCst);
+            let next = elapsed + Duration::from_secs(1).as_nanos() as u64;
+            if elapsed < limit || self.next_external_ns.compare_exchange(limit, next, SeqCst, SeqCst).is_err() {
+                return Popup::Deny;
+            }
+        }
+        target
     }
 
     fn transition(&self, nav: u64, phase: Phase, url: Option<&Url>) -> Option<WebState> {
@@ -134,9 +161,7 @@ impl Session {
 pub struct Sessions(tokio::sync::Mutex<Session>);
 
 fn sessions(caller: &Webview) -> Result<tauri::State<'_, Sessions>> {
-    if !policy::trusted(caller.label(), caller.window().label()) {
-        return Err("only main can manage the web assistant".into());
-    }
+    crate::main_window(caller)?;
     Ok(caller.state())
 }
 
@@ -175,7 +200,8 @@ async fn create(caller: &Webview, page: Option<Arc<Page>>) -> Result<Webview> {
         .on_navigation(policy::allow);
     if let Some(page) = page.clone() {
         let app = caller.app_handle().clone();
-        builder = builder.on_new_window(move |url, features| windows::popup(&app, &page, url, features));
+        builder = builder.on_new_window(move |url, features|
+            windows::popup(&app, &page, PopupSource::Assistant, url, features));
     }
     let view = caller.window().add_child(builder, PhysicalPosition::new(-2, -2), PhysicalSize::new(1, 1))
         .map_err(error)?;
@@ -274,6 +300,40 @@ mod tests {
         assert_eq!(profile_dir(&local), Path::new("Local").join("dev.reader.assistant-web"));
         assert!(!profile_dir(&local).starts_with(&local));
         assert_ne!(profile_dir(&local), profile_dir(Path::new("Local/dev.smoke")));
+    }
+
+    #[test]
+    fn assistant_popups_require_visibility_and_focus_but_login_requests_do_not() {
+        use policy::Popup;
+        let page = Page::new(1, Url::parse("https://claude.ai").unwrap());
+        let external = Url::parse("https://example.org").unwrap();
+        let now = page.started;
+        for (visible, focused) in [(false, false), (true, false), (false, true)] {
+            page.visible.store(visible, SeqCst);
+            page.focused.store(focused, SeqCst);
+            assert_eq!(page.popup_target(PopupSource::Assistant, &page.site, now), Popup::Deny);
+            assert_eq!(page.popup_target(PopupSource::Assistant, &external, now), Popup::Deny);
+        }
+        assert_eq!(page.popup_target(PopupSource::Login, &external, now), Popup::External);
+        page.active.store(false, SeqCst);
+        assert_eq!(page.popup_target(PopupSource::Login, &page.site, now), Popup::Deny);
+    }
+
+    #[test]
+    fn external_opens_share_one_interval_across_both_views() {
+        use policy::Popup;
+        let page = Page::new(1, Url::parse("https://claude.ai").unwrap());
+        page.visible.store(true, SeqCst);
+        page.focused.store(true, SeqCst);
+        let external = Url::parse("https://example.org").unwrap();
+        let at = |ms| page.started + Duration::from_millis(ms);
+        assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(0)), Popup::External);
+        assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(0)), Popup::Deny);
+        assert_eq!(page.popup_target(PopupSource::Assistant, &page.site, at(10)), Popup::Login);
+        assert_eq!(page.popup_target(PopupSource::Login, &external, at(999)), Popup::Deny);
+        assert_eq!(page.popup_target(PopupSource::Login, &external, at(1000)), Popup::External);
+        assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(1999)), Popup::Deny);
+        assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(2000)), Popup::External);
     }
 
     #[test]

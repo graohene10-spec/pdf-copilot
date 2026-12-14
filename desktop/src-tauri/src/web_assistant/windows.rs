@@ -1,5 +1,5 @@
-use super::{error, policy, profile_dir, Page, Phase, Result, STALE};
-use std::{path::PathBuf, sync::{atomic::Ordering::SeqCst, Arc}};
+use super::{error, policy, profile_dir, Page, Phase, PopupSource, Result, STALE};
+use std::{path::PathBuf, sync::{atomic::Ordering::SeqCst, Arc}, time::Instant};
 use tauri::{
     webview::{NewWindowFeatures, NewWindowResponse, PlatformWebview},
     AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
@@ -67,6 +67,24 @@ pub async fn prepare(view: &Webview, dir: PathBuf, page: Option<Arc<Page>>) -> R
     Ok(())
 }
 
+fn guard_navigation(core: &ICoreWebView2, allow: fn(&Url) -> bool, started: impl Fn(u64, &Url) + 'static)
+    -> ::windows::core::Result<()>
+{
+    unsafe {
+        core.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = PWSTR::null();
+            if args.Uri(&mut uri).is_err() { return args.SetCancel(true); }
+            let Ok(url) = Url::parse(&take_pwstr(uri)) else { return args.SetCancel(true) };
+            if !allow(&url) { return args.SetCancel(true); }
+            let mut nav = 0;
+            args.NavigationId(&mut nav)?;
+            started(nav, &url);
+            Ok(())
+        })), &mut 0)
+    }
+}
+
 fn observe(controller: &ICoreWebView2Controller, core: &ICoreWebView2, app: AppHandle, page: Arc<Page>)
     -> ::windows::core::Result<()>
 {
@@ -84,17 +102,9 @@ fn observe(controller: &ICoreWebView2Controller, core: &ICoreWebView2, app: AppH
 
         let loading = page.clone();
         let main = app.clone();
-        core.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
-            let Some(args) = args else { return Ok(()) };
-            let mut uri = PWSTR::null();
-            args.Uri(&mut uri)?;
-            let Ok(url) = Url::parse(&take_pwstr(uri)) else { return args.SetCancel(true) };
-            if !policy::allow(&url) { return args.SetCancel(true); }
-            let mut nav = 0;
-            args.NavigationId(&mut nav)?;
-            loading.update(&main, nav, Phase::Loading, Some(&url));
-            Ok(())
-        })), &mut 0)?;
+        guard_navigation(core, policy::allow, move |nav, url| {
+            loading.update(&main, nav, Phase::Loading, Some(url));
+        })?;
         let completed = page.clone();
         let main = app.clone();
         core.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, args| {
@@ -149,11 +159,10 @@ pub async fn clear(view: &Webview) -> Result<()> {
     completion.await.map_err(error)?
 }
 
-pub fn popup(app: &AppHandle, page: &Arc<Page>, url: Url, features: NewWindowFeatures)
+pub fn popup(app: &AppHandle, page: &Arc<Page>, source: PopupSource, url: Url, features: NewWindowFeatures)
     -> NewWindowResponse<Wry>
 {
-    if !page.active.load(SeqCst) { return NewWindowResponse::Deny; }
-    match policy::popup(&page.site, &url) {
+    match page.popup_target(source, &url, Instant::now()) {
         policy::Popup::External => unsafe {
             ShellExecuteW(None, w!("open"), &HSTRING::from(url.as_str()), None, None, SW_SHOWNORMAL);
         },
@@ -185,8 +194,8 @@ fn login(app: &AppHandle, page: &Arc<Page>, url: Url, features: NewWindowFeature
         .data_directory(profile_dir(&app.path().app_local_data_dir()?))
         .additional_browser_args("")
         .disable_drag_drop_handler()
-        .on_navigation(policy::allow)
-        .on_new_window(move |url, features| popup(&handle, &parent, url, features))
+        .on_navigation(policy::allow_login)
+        .on_new_window(move |url, features| popup(&handle, &parent, PopupSource::Login, url, features))
         .on_page_load(|window, payload| {
             if let Some(host) = payload.url().host_str() { let _ = window.set_title(host); }
         })
@@ -201,6 +210,7 @@ fn login(app: &AppHandle, page: &Arc<Page>, url: Url, features: NewWindowFeature
         let setup = || -> ::windows::core::Result<()> {
             let core = native.controller().CoreWebView2()?;
             block_external(&core)?;
+            guard_navigation(&core, policy::allow_login, |_, _| {})?;
             let app = handle.clone();
             let popup = label.clone();
             core.add_WindowCloseRequested(&WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {

@@ -649,39 +649,39 @@ fn relaunch(setup: Option<&Path>, exe: &Path, legacy: Option<(&Path, &Path)>, in
 }
 
 #[tauri::command]
-pub fn update_status(window: tauri::Window) -> Result<UpdateStatus> {
-    super::main_window(&window)?;
+pub fn update_status(caller: tauri::Webview) -> Result<UpdateStatus> {
+    super::main_window(&caller)?;
     Ok(status())
 }
 
 #[tauri::command]
-pub async fn update_check(window: tauri::Window, include_prerelease: bool) -> Result<Option<UpdateInfo>> {
-    super::main_window(&window)?;
+pub async fn update_check(caller: tauri::Webview, include_prerelease: bool) -> Result<Option<UpdateInfo>> {
+    super::main_window(&caller)?;
     check(include_prerelease).await
 }
 
 #[tauri::command]
-pub async fn update_download(window: tauri::Window, url: String, sha256: String, on_progress: Channel<DownloadProgress>) -> Result<String> {
-    super::main_window(&window)?;
+pub async fn update_download(caller: tauri::Webview, url: String, sha256: String, on_progress: Channel<DownloadProgress>) -> Result<String> {
+    super::main_window(&caller)?;
     download(url, sha256, on_progress).await
 }
 
 #[tauri::command]
-pub fn update_cancel(window: tauri::Window) -> Result<()> {
-    super::main_window(&window)?;
+pub fn update_cancel(caller: tauri::Webview) -> Result<()> {
+    super::main_window(&caller)?;
     cancel();
     Ok(())
 }
 
 #[tauri::command]
-pub fn update_install(window: tauri::Window, app: tauri::AppHandle, path: String) -> Result<()> {
-    super::main_window(&window)?;
+pub fn update_install(caller: tauri::Webview, app: tauri::AppHandle, path: String) -> Result<()> {
+    super::main_window(&caller)?;
     install(&app, &path)
 }
 
 #[tauri::command]
-pub fn update_open_page(window: tauri::Window, url: String) -> Result<()> {
-    super::main_window(&window)?;
+pub fn update_open_page(caller: tauri::Webview, url: String) -> Result<()> {
+    super::main_window(&caller)?;
     open_page(&url)
 }
 

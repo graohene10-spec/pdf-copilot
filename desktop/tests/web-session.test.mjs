@@ -6,7 +6,7 @@ const rect = { x: 600, y: 120, width: 340, height: 490 }
 function fixture() {
   const calls = []
   let receive, id = 0
-  const state = (phase, generation = id) => receive({ id: generation, phase, host: 'example.org' })
+  const state = (phase, generation = id, host = 'example.org') => receive({ id: generation, phase, host })
   const api = {
     async listenState(fn) { receive = fn; return () => { receive = undefined } },
     async open(site) { calls.push(['open', site]); state('ready', ++id); return id },
@@ -18,6 +18,30 @@ function fixture() {
   }
   return { api, state, calls, session: createWebSession(api) }
 }
+
+test('顶栏接住建页期间的跳转，复用时恢复主机名，换站、回站和清除时不残留', async () => {
+  const { session, state } = fixture()
+  await session.select('claude', '')
+  assert.equal(session.hostLabel.value, 'example.org')
+  await session.select(null, '')
+  assert.equal(session.hostLabel.value, '')
+  await session.select('claude', '')
+  assert.equal(session.hostLabel.value, 'example.org')
+  await session.select('custom', 'https://example.org/start')
+  state('ready', 1, 'stale.org')
+  await session.layout(rect)
+  assert.equal(session.hostLabel.value, '')
+  state('loading', 2, 'accounts.google.com')
+  await session.layout(rect)
+  assert.equal(session.hostLabel.value, 'accounts.google.com')
+  state('ready', 2, 'example.org')
+  await session.layout(rect)
+  assert.equal(session.hostLabel.value, '')
+  await session.select('custom', 'https://other.org/')
+  assert.equal(session.hostLabel.value, 'example.org')
+  await session.clear()
+  assert.equal(session.hostLabel.value, '')
+})
 
 test('等待定位与显示完成才粘贴，载荷不进原生命令，过期动作不再派发', async () => {
   const { api, calls, session, state } = fixture()

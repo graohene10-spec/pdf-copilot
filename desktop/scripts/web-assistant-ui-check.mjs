@@ -161,6 +161,25 @@ try {
   const initial = await checkBounds()
   assert.deepEqual((await commands()).slice(0, 3), ['open', 'move', 'visible'])
   assert.equal((await calls())[0].site, 'claude')
+  const hostLabel = page.locator('.web-pane .ai-header .web-host')
+  const changeHost = async host => {
+    await page.evaluate(host => window.webMock.state('ready', window.webMock.id, host), host)
+    await frames()
+  }
+  assert.equal(await hostLabel.textContent(), 'example.org')
+  await changeHost('claude.ai')
+  assert.equal(await hostLabel.count(), 0)
+  const longHost = 'redirect.'.repeat(20) + 'example.org'
+  await changeHost(longHost)
+  assert.equal(await hostLabel.textContent(), longHost)
+  assert(await hostLabel.evaluate(el => {
+    const style = getComputedStyle(el)
+    return style.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis' && style.overflow === 'hidden'
+      && el.clientWidth > 0 && el.scrollWidth > el.clientWidth && !el.isContentEditable && el.tabIndex < 0 && !el.closest('a,button')
+  }))
+  assert.deepEqual(await checkBounds(), initial)
+  await changeHost('claude.ai')
+  checks.push('跨站显示主机名，长主机名单行截断，返回原站后隐藏，网页槽位置不变')
   await switcher().click()
   await visible(false)
   await menu().locator('[aria-checked=true]:focus').waitFor()
@@ -380,6 +399,10 @@ try {
 
   await select('自定义')
   await checkBounds()
+  await changeHost('chat.example.org')
+  assert.equal(await hostLabel.count(), 0)
+  await changeHost('login.example.org')
+  assert.equal(await hostLabel.textContent(), 'login.example.org')
   await settings()
   await visible(false)
   await url.fill('https://chat.example.org/two')
@@ -387,8 +410,9 @@ try {
   await checkBounds()
   const changes = (await calls()).filter(call => /_(open|destroy)$/.test(call.command))
   assert.deepEqual(changes.map(c => c.site || c.id), ['claude', 1, 'custom', 2, 'custom'])
-  await page.evaluate(() => window.webMock.state('failed', 1))
+  await page.evaluate(() => window.webMock.state('failed', 1, 'stale.example.org'))
   await frames()
+  assert.equal(await hostLabel.textContent(), 'example.org')
   assert.equal(await page.locator('.web-slot .failed').count(), 0)
   await page.evaluate(() => window.webMock.state('failed'))
   await visible(false)

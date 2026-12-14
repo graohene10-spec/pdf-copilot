@@ -7,7 +7,7 @@ import AppIcon from './AppIcon.vue'
 import AssistantSwitch from './AssistantSwitch.vue'
 import GeoLoader from './GeoLoader.vue'
 
-defineProps<{ mode: Site; draggable: boolean; phase: WebState['phase']; uncovered: boolean }>()
+defineProps<{ mode: Site; draggable: boolean; phase: WebState['phase']; hostLabel: string; uncovered: boolean }>()
 const emit = defineEmits<{
   select: [mode: Mode]; grab: [event: PointerEvent]; close: []; retry: []; layout: [rect: Box | null]
 }>()
@@ -22,7 +22,7 @@ onBeforeUnmount(() => detach())
     <header class="ai-header" :class="{ draggable }" @pointerdown="emit('grab', $event)">
       <button type="button" class="header-button return-builtin" aria-label="返回内置助手" data-tip="返回内置助手" @pointerdown.stop @click="emit('select', 'builtin')"><AppIcon name="arrow" :size="16" /></button>
       <AssistantSwitch :mode="mode" @select="emit('select', $event)" />
-      <span class="spacer"></span>
+      <span class="spacer"><span v-if="hostLabel" class="web-host">{{ hostLabel }}</span></span>
       <button type="button" class="header-button close-assistant" aria-label="关闭阅读助手" data-tip="关闭阅读助手" @pointerdown.stop @click="emit('close')"><AppIcon name="close" :size="15" /></button>
     </header>
     <div ref="slot" class="web-slot">
@@ -37,7 +37,8 @@ onBeforeUnmount(() => detach())
 
 <style scoped src="./assistant-shell.css"></style>
 <style scoped>
-.spacer{flex:1;height:100%}
+.spacer{flex:1;min-width:0;height:100%;display:flex;align-items:center}
+.web-host{color:var(--secondary);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}
 .web-slot{position:relative;flex:1;min-height:0;margin:8px;border-radius:0;background:none;display:grid;place-items:center}
 .loading{animation:zg-fade-in var(--dur-3) var(--ease-out) 400ms both}
 .failed{display:grid;justify-items:center;gap:12px}

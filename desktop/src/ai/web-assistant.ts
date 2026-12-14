@@ -7,6 +7,15 @@ export const ASSISTANT_NAMES: Record<Mode, string> = {
   builtin: '内置', claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', deepseek: 'DeepSeek', custom: '自定义',
 }
 
+const SITE_HOSTS = {
+  claude: 'claude.ai', chatgpt: 'chatgpt.com', gemini: 'gemini.google.com', deepseek: 'chat.deepseek.com',
+}
+
+export function assistantHostLabel(site: Site, customUrl: string, host: string): string {
+  const selected = site === 'custom' ? new URL(customUrl).hostname : SITE_HOSTS[site]
+  return host === selected ? '' : host
+}
+
 export function isAssistantMode(value: unknown): value is Mode {
   return ASSISTANT_MODES.some(mode => mode === value)
 }
