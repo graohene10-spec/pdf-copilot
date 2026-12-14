@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "开智 PDF",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuCdRoN7lK3AJ8se6XUycayhMYiY6mvSnxe2rpobCrHo+MWGiiR6fJ8TZLZW2LtgI1d8WRUat8xBcHNHxLtWGG2mzpZOcMqpbSaBjZqUNKi27+af4qD67LK6QMx/iDL3dSM/Js+D3ORkhmaAVYORw2Q+YhuQAPIAAuHHAaEVo/5G5SOu1h9G0UFqbnXcZZEkWKHqZyz2fAeELvCyS8Xj+Lwpu8UfU5KWy1K6SKDW9eBzpeHbAJcMNky/3u9KAVVoCaR9GHVkn2lIDQMMDifWOYjo07cTwV3nu5cUcLul47gIckywHdEJhYdAXj4ksrvK6UHsOlnQmlyqHgosXOC3xkQIDAQAB",
+  "incognito": "not_allowed",
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": { "default_popup": "popup.html" },
+  "permissions": ["webRequest", "webNavigation", "nativeMessaging", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"]
+}
