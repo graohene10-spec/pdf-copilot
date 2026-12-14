@@ -19,6 +19,7 @@ import { usePdfSearch } from '../reader/pdf-search'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
 import { floatLeavingPanel, restoreLeavingPanel } from '../ui/panel-transition'
+import { hold } from '../ui/webview-occlusion'
 import { usePdfInk } from '../reader/ink/use-ink'
 import { useHorizontalScroll } from '../reader/hscroll'
 import InkButton from './ink/InkButton.vue'
@@ -630,7 +631,7 @@ function toggleCapture() {
   viewer?.capture(capture.value)
 }
 function cancelCapture() {
-  if (!capture.value) return false
+  if (!capture.value) return viewer?.cancelDrag() ?? false
   capture.value = false; viewer?.capture(false)
   return true
 }
@@ -773,7 +774,9 @@ async function load() {
   try {
     task = pdfjs.getDocument({ data: props.data.slice(), password: documentPassword(props.documentId), cMapUrl: '/vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/vendor/pdfjs/standard_fonts/', wasmUrl: '/vendor/pdfjs/wasm/' })
     task.onPassword = (update: (password: string) => void) => {
+      const release = hold()
       const value = window.prompt('这份 PDF 需要密码，请输入：')
+      release()
       if (value === null) { task.destroy(); error.value = '已取消打开加密文档。'; loading.value = false }
       else { rememberPassword(props.documentId, value); update(value) }
     }

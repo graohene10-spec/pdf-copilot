@@ -1,5 +1,6 @@
 import { onBeforeUnmount, type Ref } from 'vue'
 import type { AiPanel } from '../document/workspace'
+import { hold } from './webview-occlusion.ts'
 
 export function initialAssistantWidth(saved: number, viewport: number) {
   return saved >= 300 ? Math.round(Math.min(saved, Math.max(300, viewport * .6))) : Math.min(420, Math.max(320, Math.round(viewport * .27)))
@@ -24,23 +25,24 @@ type WidthHooks = {
 }
 
 export function useAssistantWidth(aiPanels: Ref<AiPanel[]>, { onDragChange, holdResize, releaseResize }: WidthHooks) {
-  const springTimers = new Set<ReturnType<typeof setTimeout>>()
+  const springTimers = new Map<ReturnType<typeof setTimeout>, () => void>()
 
   // ---- Resizing assistant windows -------------------------------------------
   // 拖动时不经过 Vue：每帧只改这一块面板自己的宽度（多次 pointermove 合成一帧），松手才写回数据。
   // 改数据会让整个 App 的模板重算一遍，拖起来一顿一顿。
-  let widthDrag: { key: string; x: number; width: number; side: number; element: HTMLElement | null; next: number; frame: number } | undefined
+  let widthDrag: { key: string; pointer: number; x: number; width: number; side: number; element: HTMLElement | null; next: number; frame: number; release: () => void } | undefined
   function startWidthDrag(event: PointerEvent, key: string) {
     const panel = aiPanels.value.find(item => item.key === key)
-    if (!panel) return
+    if (!panel || widthDrag) return
     const element = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-panel-key]')
     const bounds = element?.getBoundingClientRect()
     onDragChange(true)
     // The handle on the left edge grows leftwards; on the right edge it grows rightwards.
     const side = (event.currentTarget as HTMLElement).dataset.edge === 'right' ? 1 : -1
     // 侧边对话开着时，窗口宽度里有一截属于侧栏；拖动只改主栏那一部分。
-    widthDrag = { key, x: event.clientX, width: (bounds?.width || panel.width + (panel.side || 0)) - (panel.side || 0), side, element: element || null, next: panel.width, frame: 0 }
+    widthDrag = { key, pointer: event.pointerId, x: event.clientX, width: (bounds?.width || panel.width + (panel.side || 0)) - (panel.side || 0), side, element: element || null, next: panel.width, frame: 0, release: hold() }
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    document.addEventListener('lostpointercapture', lostWidthDrag, true)
     document.documentElement.classList.add('resizing-panels')
     // 拖动期间玻璃不做背景模糊（和收放动画一样），每帧重算整片模糊是最贵的。
     document.documentElement.dataset.panelDrag = ''
@@ -64,14 +66,16 @@ export function useAssistantWidth(aiPanels: Ref<AiPanel[]>, { onDragChange, hold
     if (panel.width === 380) return
     const element = document.querySelector<HTMLElement>(`[data-panel-key="${panel.key}"]`)
     if (element && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const release = hold()
       element.classList.add('width-springing')
       holdResize()
       const timer = setTimeout(() => {
         springTimers.delete(timer)
         element.classList.remove('width-springing')
         releaseResize(true)
+        release()
       }, 520)
-      springTimers.add(timer)
+      springTimers.set(timer, release)
     }
     panel.width = 380
     try { localStorage.removeItem(AI_WIDTH_KEY) } catch { /* 忽略 */ }
@@ -88,7 +92,12 @@ export function useAssistantWidth(aiPanels: Ref<AiPanel[]>, { onDragChange, hold
     onDragChange(false)
     releaseResize(false)
   }
+  function lostWidthDrag(event: PointerEvent) {
+    if (widthDrag?.pointer === event.pointerId) endWidthDrag()
+  }
   function clearDrag() {
+    document.removeEventListener('lostpointercapture', lostWidthDrag, true)
+    widthDrag?.release()
     widthDrag = undefined
     document.documentElement.classList.remove('resizing-panels')
     delete document.documentElement.dataset.panelDrag
@@ -99,7 +108,7 @@ export function useAssistantWidth(aiPanels: Ref<AiPanel[]>, { onDragChange, hold
       cancelAnimationFrame(widthDrag.frame)
       clearDrag()
     }
-    for (const timer of springTimers) clearTimeout(timer)
+    for (const [timer, release] of springTimers) { clearTimeout(timer); release() }
   })
 
   return { aiWidth, startWidthDrag, moveWidthDrag, endWidthDrag, resetPanelWidth }

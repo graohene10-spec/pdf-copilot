@@ -261,5 +261,10 @@ export class PageWindow {
     for (const view of this.views.values()) view.selector.setSecondary(this.rightCapture);
   }
 
+  cancelDrag() {
+    for (const view of this.views.values()) if (view.selector.cancelDrag()) return true;
+    return false;
+  }
+
   clearOverlays() { ++this.selection; for (const view of this.views.values()) view.selector.clear(); }
 }

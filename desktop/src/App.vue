@@ -26,6 +26,7 @@ import { createReaderProgress } from './reader/progress'
 import { usePanelMotion } from './reader/panel-motion'
 import { installGlassContrast } from './ui/glass-contrast'
 import { useAssistantWidth } from './ui/use-assistant-width'
+import { hold, holdFilePicker } from './ui/webview-occlusion'
 import { listenExplainEvents, type ExplainMenuEvent } from './ui/explain-events'
 import { watchGridReflow } from './ui/grid-reflow'
 import BookmarkRail from './components/BookmarkRail.vue'
@@ -438,6 +439,7 @@ watch(fullscreen, value => { if (!value && chromeCollapsed.value) expandChrome()
 // 放映：PDF 阅读器进入一屏一页时，这里全屏、收起顶栏和侧栏；退出时还原成进去之前的样子。
 // 放映中退出全屏（F11、系统），放映也跟着结束。
 const presenting = ref(false)
+watch(presenting, (active, _, cleanup) => { if (active) cleanup(hold()) }, { flush: 'sync' })
 let presentRestore: { fullscreen: boolean; chrome: boolean; sidebar: boolean } | undefined
 function onPresent(value: boolean) {
   if (value === presenting.value) return
@@ -560,11 +562,12 @@ const translatePane = ref<{ focus: () => void }>()
 // 翻译栏宽度可拖：记在本机；开合或拖完后让 PDF 重新适应宽度，书紧贴着翻译栏铺满，不留空白。
 const TRANSLATE_WIDTH_KEY = 'kaizhi.translate.width'
 const translateWidth = ref((() => { try { const value = Number(localStorage.getItem(TRANSLATE_WIDTH_KEY)); return value >= 280 && value <= 720 ? value : 340 } catch { return 340 } })())
-let translateDrag: { x: number; width: number } | undefined
+let translateDrag: { x: number; width: number; release: () => void } | undefined
 // 翻译栏可以放在阅读区的左边或右边：按住它的标题栏拖过窗口中线再松手就换边，位置记在本机。
 const TRANSLATE_SIDE_KEY = 'kaizhi.translate.side'
 const translateSide = ref<'left' | 'right'>((() => { try { return localStorage.getItem(TRANSLATE_SIDE_KEY) === 'right' ? 'right' : 'left' } catch { return 'left' } })())
 const translateMove = ref<{ x: number; dx: number; target: 'left' | 'right' }>()
+watch(() => !!translateMove.value, (moving, _, cleanup) => { if (moving) cleanup(hold()) }, { flush: 'sync' })
 function startTranslateMove(event: PointerEvent) {
   translateMove.value = { x: event.clientX, dx: 0, target: translateSide.value }
   const move = (next: PointerEvent) => { const current = translateMove.value; if (current) translateMove.value = { ...current, dx: next.clientX - current.x, target: next.clientX > window.innerWidth / 2 ? 'right' : 'left' } }
@@ -580,19 +583,21 @@ function startTranslateMove(event: PointerEvent) {
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
 }
 function startTranslateDrag(event: PointerEvent) {
-  translateDrag = { x: event.clientX, width: translateWidth.value }
+  if (translateDrag) return
+  translateDrag = { x: event.clientX, width: translateWidth.value, release: hold() }
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   document.documentElement.classList.add('resizing-panels')
 }
 function moveTranslateDrag(event: PointerEvent) { if (translateDrag) translateWidth.value = Math.round(Math.min(720, Math.max(280, translateDrag.width + (event.clientX - translateDrag.x) * (translateSide.value === 'right' ? -1 : 1)))) }
 function endTranslateDrag() {
   if (!translateDrag) return
+  translateDrag.release()
   translateDrag = undefined; document.documentElement.classList.remove('resizing-panels')
   try { localStorage.setItem(TRANSLATE_WIDTH_KEY, String(translateWidth.value)) } catch { /* 只在这次有效 */ }
   refitReaders()
 }
 function resetTranslateWidth() { translateWidth.value = 340; try { localStorage.removeItem(TRANSLATE_WIDTH_KEY) } catch { /* 忽略 */ } refitReaders() }
-watch(() => translator.open, panelMotion.scheduleTranslateFit)
+watch(() => translator.open, () => { endTranslateDrag(); panelMotion.scheduleTranslateFit() })
 function toggleTranslate() { translator.open = !translator.open; if (translator.open) void nextTick(() => translatePane.value?.focus()) }
 /** 选中的文字（阅读区、Markdown、阅读助手的回答）：有就翻译它，没有就开关翻译栏。 */
 function translateSelection(text = window.getSelection()?.toString() || '') {
@@ -634,7 +639,12 @@ async function addDocuments(load: () => Promise<Doc[]>) {
   } catch (error) { notify(`加入失败：${reason(error)}`) }
   finally { importing.value = false }
 }
-function importDocuments() { return addDocuments(() => library.importDocuments()) }
+function importDocuments() {
+  return addDocuments(() => {
+    const release = hold()
+    return library.importDocuments().finally(release)
+  })
+}
 function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; return addDocuments(() => importDroppedDocuments(files)) }
 const {
   markdownAnchorsReady, markdownStart, flushProgress, writeReadingUpdate,
@@ -699,11 +709,12 @@ function switchView<T>(change: () => T): Promise<Awaited<T>> | T {
   const root = document.documentElement
   if (!start || root.dataset.themeTransition || root.dataset.viewSwitch || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return change()
   root.dataset.viewSwitch = 'open'
+  const release = hold()
   let result: T
   // 回调要等下一帧才执行；期间若已打开了别的文档，这次切换作废，免得把旧请求盖到新文档上。
   const epoch = openEpoch
   const transition = start(async () => { if (epoch === openEpoch) result = change(); await nextTick() })
-  void transition.finished.catch(() => {}).finally(() => { delete root.dataset.viewSwitch })
+  void transition.finished.catch(() => {}).finally(() => { delete root.dataset.viewSwitch; release() })
   return transition.updateCallbackDone.catch(() => {}).then(() => result) as Promise<Awaited<T>>
 }
 async function openDocument(doc: Doc, reload = false) {
@@ -1070,6 +1081,7 @@ function pickBookmarkImage(source: string, target: string | string[]) {
     for (const markId of [target].flat()) restyleBookmark(source, markId, id)
     bookmarkTick.value++
   }
+  holdFilePicker(input)
   input.click()
 }
 // 侧栏里的书签汇总：每本有书签的书一组，按书里的先后排；点一枚就打开那本书、跳到那里。
@@ -1109,6 +1121,7 @@ watch(() => documents.value.map(doc => doc.id).join(), () => {
 // 侧栏书签的选中与删除：按住左键拖出一个框（或 Ctrl + 单击）选中，Delete 删除；右键一枚可以换画风、删除。
 const pickedMarks = ref(new Set<string>())
 const markBand = ref<{ left: number; top: number; width: number; height: number } | null>(null)
+watch(() => !!markBand.value || !!reorderMarks.dragging.value, (moving, _, cleanup) => { if (moving) cleanup(hold()) }, { flush: 'sync' })
 const markKey = (doc: string, id: string) => `${doc}:${id}`
 let markDragged = false
 // 分组也能这样选：框选 / Ctrl + 单击，Delete 删除（书留在文档库）。
@@ -1421,6 +1434,14 @@ let panelDrag: { key: string; element: HTMLElement; grab: number; startX: number
 // 指针移动只记下位置，排版的读写合到下一帧里做一次。
 let panelFrame = 0, panelPoint = { x: 0, y: 0 }
 const draggingPanel = ref<string>()
+watch(draggingPanel, (key, _, cleanup) => { if (key) cleanup(hold()) }, { flush: 'sync' })
+onBeforeUnmount(() => {
+  translateDrag?.release()
+  cancelAnimationFrame(panelFrame)
+  window.removeEventListener('pointermove', movePanelDrag)
+  window.removeEventListener('pointerup', endPanelDrag)
+  window.removeEventListener('pointercancel', endPanelDrag)
+})
 function startPanelDrag(event: PointerEvent, key: string) {
   if (event.button !== 0 || !multiPanel.value) return
   const element = document.querySelector<HTMLElement>(`[data-panel-key="${CSS.escape(key)}"]`)
@@ -1472,7 +1493,7 @@ function stepPanelDrag() {
     for (const [element, left] of before) {
       const delta = left - element.getBoundingClientRect().left
       if (Math.abs(delta) < 1) continue
-      element.animate([{ transform: `translateX(${delta}px)` }, { transform: 'none' }], { duration: 420, easing: getComputedStyle(document.documentElement).getPropertyValue('--spring-snappy').trim() || 'ease-out' })
+      animatePanel(element, `translateX(${delta}px)`, 420, '--spring-snappy')
     }
     const natural = drag.element.parentElement!.getBoundingClientRect().left + drag.element.offsetLeft
     if (panelDrag !== drag) return
@@ -1484,6 +1505,11 @@ function applyPanelOrder(next: string[]) {
   // Document windows of a group follow the same left-to-right order.
   const docs = next.filter(key => key.startsWith('doc:')).map(key => key.slice(4))
   if (group.value.length > 1 && docs.length > 1 && docs.every(id => group.value.includes(id))) group.value = [...docs, ...group.value.filter(id => !docs.includes(id))]
+}
+function animatePanel(element: HTMLElement, transform: string, duration: number, spring: string) {
+  const release = hold()
+  const animation = element.animate([{ transform }, { transform: 'none' }], { duration, easing: getComputedStyle(document.documentElement).getPropertyValue(spring).trim() || 'ease-out' })
+  void animation.finished.then(release, release)
 }
 function endPanelDrag() {
   const drag = panelDrag
@@ -1499,7 +1525,7 @@ function endPanelDrag() {
   setTimeout(() => window.removeEventListener('click', swallow, true))
   const from = drag.element.style.transform
   drag.element.style.transform = ''
-  drag.element.animate([{ transform: from }, { transform: 'none' }], { duration: 460, easing: getComputedStyle(document.documentElement).getPropertyValue('--spring-bouncy').trim() || 'ease-out' })
+  animatePanel(drag.element, from, 460, '--spring-bouncy')
   draggingPanel.value = undefined
   document.documentElement.classList.remove('dragging-panels')
 }
@@ -1615,6 +1641,7 @@ function pickImageFile(): Promise<File | null> {
     input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp'
     input.addEventListener('change', () => resolve(input.files?.[0] ?? null), { once: true })
     input.addEventListener('cancel', () => resolve(null), { once: true })
+    holdFilePicker(input)
     input.click()
   })
 }
@@ -1990,9 +2017,10 @@ async function toggleTheme(event?: MouseEvent) {
   let failure: unknown
   // 过渡期间页面不可点击；标记在根元素上，便于界面与检查脚本等待它结束。
   root.dataset.themeTransition = 'running'
+  const release = hold()
   const transition = start(async () => { try { await save() } catch (error) { failure = error } })
   try { await transition.finished } catch { /* An interrupted transition still applied the theme. */ }
-  finally { delete root.dataset.themeTransition }
+  finally { delete root.dataset.themeTransition; release() }
   if (failure) notify(reason(failure))
 }
 async function setDisplay(value: 'grid' | 'list') {
@@ -2381,7 +2409,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
     </Transition>
 
     <Transition name="translate-pane" @before-enter="paneResizeStart($event, true)" @before-leave="paneResizeStart($event, false)" @after-enter="paneResizeEnd" @after-leave="paneResizeEnd" @enter-cancelled="paneResizeEnd($event, true)" @leave-cancelled="paneResizeEnd($event, true)">
-      <div v-if="translator.open" class="translate-column" :class="{ right: translateSide === 'right', moving: translateMove && Math.abs(translateMove.dx) >= 8, 'drop-other': translateMove && translateMove.target !== translateSide }" :style="{ '--translate-width': `${translateWidth}px`, '--translate-dx': `${translateMove?.dx || 0}px` }"><div class="translate-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整翻译栏宽度" data-tip="拖动调整宽度，双击恢复" @pointerdown.stop="startTranslateDrag" @pointermove="moveTranslateDrag" @pointerup="endTranslateDrag" @pointercancel="endTranslateDrag" @dblclick="resetTranslateWidth" /><TranslatePane ref="translatePane" :shortcut="preferences.shortcuts.translate ? shortcut('translate') : ''" @close="translator.open = false" @settings="openSettings('ai')" @grab="startTranslateMove" /></div>
+      <div v-if="translator.open" class="translate-column" :class="{ right: translateSide === 'right', moving: translateMove && Math.abs(translateMove.dx) >= 8, 'drop-other': translateMove && translateMove.target !== translateSide }" :style="{ '--translate-width': `${translateWidth}px`, '--translate-dx': `${translateMove?.dx || 0}px` }"><div class="translate-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整翻译栏宽度" data-tip="拖动调整宽度，双击恢复" @pointerdown.stop="startTranslateDrag" @pointermove="moveTranslateDrag" @pointerup="endTranslateDrag" @pointercancel="endTranslateDrag" @lostpointercapture="endTranslateDrag" @dblclick="resetTranslateWidth" /><TranslatePane ref="translatePane" :shortcut="preferences.shortcuts.translate ? shortcut('translate') : ''" @close="translator.open = false" @settings="openSettings('ai')" @grab="startTranslateMove" /></div>
     </Transition>
 
     <main class="app-main">
