@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { writePdf } from '../ui-check/lib.mjs'
 import { invoke } from './runtime.mjs'
 
-const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'web-assistant']
+const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'web-assistant']
+export const needsSamples = name => ['open', 'restart', 'web-layout'].includes(name)
 
 export function plan(args) {
   const requested = new Set()
@@ -20,12 +21,12 @@ export function plan(args) {
   }
   const selected = names.filter(name => requested.size ? requested.has(name) : name !== 'web-assistant')
   const steps = names.filter(name => selected.includes(name) || name === 'launch' ||
-    (name === 'import' && (selected.includes('open') || selected.includes('restart'))))
+    (name === 'import' && selected.some(needsSamples)))
   return { out, selected, steps }
 }
 
 const pdf = 'smoke.pdf', md = 'smoke.md', body = 'Markdown 正文'
-const list = page => invoke(page, 'list_documents', { query: '' })
+export const list = page => invoke(page, 'list_documents', { query: '' })
 const card = (page, name) => page.getByRole('button', { name: `打开 ${name}`, exact: true })
 
 export function writeSamples(dir) {
@@ -69,10 +70,16 @@ export async function importSamples(page, temp) {
   return ids
 }
 
-export async function checkOpen(page, out) {
+export async function openSamplePdf(page, id) {
+  await library(page)
   await card(page, pdf).click()
-  const canvas = page.locator('.pdf-reader .page-slot.page-ready[data-page="1"] canvas.pdf-canvas')
+  const canvas = page.locator(`.reader-pane[data-pane-id="${id}"] .page-slot.page-ready[data-page="1"] canvas.pdf-canvas`)
   await canvas.waitFor()
+  return canvas
+}
+
+export async function checkOpen(page, out, id) {
+  const canvas = await openSamplePdf(page, id)
   const [center, edge] = await canvas.evaluate(el => {
     const ctx = el.getContext('2d')
     return [0.5, 0.05].map(x => [...ctx.getImageData(el.width * x, el.height / 2, 1, 1).data])
@@ -99,4 +106,19 @@ export async function checkDenied(page) {
   await assert.rejects(invoke(page, 'smoke_missing_command'), /not allowed|not found|denied/i)
   assert(Array.isArray(await list(page)))
   return '未知命令被拒，主窗口仍可调用 IPC'
+}
+
+export async function checkTemporary(page, temp) {
+  const path = join(temp, 'temporary.md')
+  writeFileSync(path, '# Temporary')
+  const [doc] = await invoke(page, 'import_documents', { paths: [path], temporary: true })
+  assert(doc.id && doc.previous === 'new' && doc.temporary === true)
+  const matches = docs => docs.filter(item => item.id === doc.id).map(item => [item.name, item.temporary])
+  const temporary = async () => matches(await invoke(page, 'list_temporary_documents'))
+  assert.deepEqual(matches(await list(page)), [])
+  assert.deepEqual(await temporary(), [['temporary.md', true]])
+  await invoke(page, 'set_documents_temporary', { ids: [doc.id], temporary: false })
+  assert.deepEqual(matches(await list(page)), [['temporary.md', false]])
+  assert.deepEqual(await temporary(), [])
+  return '临时文档加入文档库，ID 不变'
 }

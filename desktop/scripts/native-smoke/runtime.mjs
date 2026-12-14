@@ -83,6 +83,16 @@ export async function startApp(fresh) {
   const child = spawn(exe, [], {
     cwd: dirname(exe), env, windowsHide: true, stdio: 'ignore',
   })
+  async function forwardPdf(id) {
+    assert.equal(await checkedExecutable(env.CARGO_TARGET_DIR), exe)
+    const second = spawn(exe, ['--browser-pdf', id], {
+      cwd: dirname(exe), env, windowsHide: true, stdio: 'ignore', timeout: 15_000,
+    })
+    const [code, signal] = await once(second, 'exit')
+    assert.equal(code, 0, `第二进程 ${second.pid} 未正常退出：${signal ?? code}`)
+    assert(child.exitCode === null && child.signalCode === null, '原进程已退出')
+    return second.pid
+  }
   await once(child, 'spawn')
   let browser
   function kill() {
@@ -108,7 +118,7 @@ export async function startApp(fresh) {
     })
     page.setDefaultTimeout(15_000)
     assert.equal(await invoke(page, 'plugin:app|identifier'), identifier)
-    return { page, stop, pid: child.pid }
+    return { page, stop, pid: child.pid, forwardPdf }
   } catch (error) {
     await stop()
     throw error
