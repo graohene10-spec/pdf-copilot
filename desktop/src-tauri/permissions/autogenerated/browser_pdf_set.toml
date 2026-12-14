@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-pdf-set"
+description = "Enables the browser_pdf_set command without any pre-configured scope."
+commands.allow = ["browser_pdf_set"]
+
+[[permission]]
+identifier = "deny-browser-pdf-set"
+description = "Denies the browser_pdf_set command without any pre-configured scope."
+commands.deny = ["browser_pdf_set"]

@@ -620,7 +620,7 @@ fn relaunch_line(pid: u32, setup: Option<&Path>, exe: &Path, legacy: Option<(&Pa
         Some(setup) => {
             let setup = plain(setup).ok_or_else(unsupported)?;
             // `/D=` must come last and unquoted; no space may follow it before `&&`.
-            let run = format!(r#"start "" /wait "{setup}" /S{}"#, into.map(|dir| format!(" /D={dir}")).unwrap_or_default());
+            let run = format!(r#"start "" /wait "{setup}" /S /UPDATE{}"#, into.map(|dir| format!(" /D={dir}")).unwrap_or_default());
             format!(r#"({run}&& echo installer ok>>"{log}" || (echo installer failed>>"{log}" & ping -n 5 127.0.0.1 >nul & ({run}&& echo retry ok>>"{log}" || echo retry failed>>"{log}"))) & "#)
         }
         None => String::new(),
@@ -798,19 +798,50 @@ mod tests {
         let root = std::env::temp_dir().join(format!("kaizhi-portable-test-{}", uuid::Uuid::new_v4()));
         let dir = root.join("开智");
         std::fs::create_dir_all(dir.join("native-host")).unwrap();
+        std::fs::create_dir(dir.join("browser-extension")).unwrap();
         std::fs::write(dir.join("开智.exe"), b"old exe").unwrap();
         std::fs::write(dir.join("native-host/PdfCopilotHost.exe"), b"old host").unwrap();
+        std::fs::write(dir.join("native-host/KaizhiPdfHost.exe"), b"old pdf host").unwrap();
+        std::fs::write(dir.join("native-host/com.phydog.reading.pdf.json"), b"old manifest").unwrap();
+        std::fs::write(dir.join("browser-extension/worker.js"), b"old worker").unwrap();
         std::fs::write(dir.join("my-notes.txt"), b"keep me").unwrap();
         let package = root.join("kaizhi_0.3.0_x64-portable.zip");
-        zip_with(&package, &[("开智-portable/开智.exe", b"new exe"), ("开智-portable/native-host/PdfCopilotHost.exe", b"new host"), ("开智-portable/samples/a.md", b"# A")]);
+        zip_with(&package, &[
+            ("开智-portable/开智.exe", b"new exe"),
+            ("开智-portable/native-host/PdfCopilotHost.exe", b"new host"),
+            ("开智-portable/native-host/KaizhiPdfHost.exe", b"pdf host"),
+            ("开智-portable/native-host/com.phydog.reading.pdf.json", b"manifest"),
+            ("开智-portable/browser-extension/worker.js", b"worker"),
+            ("开智-portable/samples/a.md", b"# A"),
+        ]);
         assert_eq!(apply_portable(&package, &dir, &dir.join("开智.exe")).unwrap(), dir.join("开智.exe"));
         assert_eq!(std::fs::read(dir.join("开智.exe")).unwrap(), b"new exe");
         assert_eq!(std::fs::read(dir.join("native-host/PdfCopilotHost.exe")).unwrap(), b"new host");
+        let check_browser_assets = || {
+            assert_eq!(std::fs::read(dir.join("native-host/KaizhiPdfHost.exe")).unwrap(), b"pdf host");
+            assert_eq!(std::fs::read(dir.join("native-host/com.phydog.reading.pdf.json")).unwrap(), b"manifest");
+            assert_eq!(std::fs::read(dir.join("browser-extension/worker.js")).unwrap(), b"worker");
+        };
+        check_browser_assets();
         assert_eq!(std::fs::read(dir.join("samples/a.md")).unwrap(), b"# A");
         assert_eq!(std::fs::read(dir.join("my-notes.txt")).unwrap(), b"keep me");
         assert_eq!(std::fs::read(dir.join(format!("开智.exe{OLD_SUFFIX}"))).unwrap(), b"old exe");
         remove_leftovers_in(&dir, 0);
         assert!(!dir.join(format!("开智.exe{OLD_SUFFIX}")).exists() && !dir.join(format!("native-host/PdfCopilotHost.exe{OLD_SUFFIX}")).exists());
+
+        let failed = root.join("failed_x64-portable.zip");
+        zip_with(&failed, &[
+            ("开智-portable/开智.exe", b"bad exe"),
+            ("开智-portable/native-host/KaizhiPdfHost.exe", b"bad host"),
+            ("开智-portable/native-host/com.phydog.reading.pdf.json", b"bad manifest"),
+            ("开智-portable/browser-extension/worker.js", b"bad worker"),
+            ("开智-portable/browser-extension/new.js", b"new"),
+            ("开智-portable/my-notes.txt/blocked", b"x"),
+        ]);
+        assert!(apply_portable(&failed, &dir, &dir.join("开智.exe")).is_err());
+        check_browser_assets();
+        assert!(!dir.join("browser-extension/new.js").exists());
+        assert_eq!(std::fs::read(dir.join("my-notes.txt")).unwrap(), b"keep me");
 
         // A package without the running program, or with paths leaving the folder, changes nothing.
         let wrong = root.join("wrong_x64-portable.zip");
@@ -885,7 +916,7 @@ mod tests {
     fn the_update_helper_ends_a_hung_app_installs_in_place_and_retries() {
         let line = relaunch_line(42, Some(Path::new(r"C:\Temp\kaizhi-update\OpenIntelligence_1.0.1_x64-setup.exe")), Path::new(r"C:\Apps\OI\OpenIntelligence.exe"), None, Some(r"C:\Apps\OI"), Path::new(r"C:\Temp\kaizhi-update\update.log")).unwrap();
         assert!(line.contains("taskkill /F /PID 42 "), "{line}");
-        let run = r#"start "" /wait "C:\Temp\kaizhi-update\OpenIntelligence_1.0.1_x64-setup.exe" /S /D=C:\Apps\OI&& echo"#;
+        let run = r#"start "" /wait "C:\Temp\kaizhi-update\OpenIntelligence_1.0.1_x64-setup.exe" /S /UPDATE /D=C:\Apps\OI&& echo"#;
         assert_eq!(line.matches(run).count(), 2, "{line}");
         assert!(line.contains(r#"echo retry failed>>"C:\Temp\kaizhi-update\update.log""#), "{line}");
         assert!(line.ends_with(r#"& start "" "C:\Apps\OI\OpenIntelligence.exe"""#), "{line}");

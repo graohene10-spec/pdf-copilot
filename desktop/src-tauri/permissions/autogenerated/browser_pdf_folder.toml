@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-pdf-folder"
+description = "Enables the browser_pdf_folder command without any pre-configured scope."
+commands.allow = ["browser_pdf_folder"]
+
+[[permission]]
+identifier = "deny-browser-pdf-folder"
+description = "Denies the browser_pdf_folder command without any pre-configured scope."
+commands.deny = ["browser_pdf_folder"]

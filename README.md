@@ -28,9 +28,10 @@
 | [kaizhi_0.10.181_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.181/kaizhi_0.10.181_source.zip) | 完整源码，供开发者构建 |
 | manifest.json / SHA256SUMS.txt | 发布清单与附件校验值 |
 
-1. 安装或解压运行，系统需有 WebView2；免安装版保留程序旁的 `native-host/` 文件夹。
+1. 安装或解压运行，系统需有 WebView2；免安装版保留程序旁的 `native-host/` 和 `browser-extension/` 文件夹。
 2. 点击「加入文档」、按 `Ctrl + O` 或拖入 PDF / Markdown 文件，即可阅读；包内 `samples/` 提供示例。
 3. 需要 AI 时进入「设置 → AI」：API 服务填写自己的 Key，Codex 使用本机已安装并登录的程序。打开「阅读助手」即可提问。
+4. 设置 → 阅读 → 浏览器 PDF 跳转。点安装扩展，在 Chrome 或 Edge 的开发者模式加载该文件夹。
 
 **升级到 0.10.181**：0.3.1 及以后版本、0.3.0 安装版可在应用内升级；旧版若提示缺少校验信息，可手动下载本版。0.2.2 及更早安装版、0.3.0 及更早免安装版需手动升级。文档库、阅读进度、设置和已保存凭据继续沿用；免安装版的数据也保存在当前 Windows 账号的应用数据目录。具体步骤见[升级指南](desktop/docs/UPDATING.md)。
 

@@ -22,10 +22,11 @@
 | [kaizhi_0.10.181_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.181/kaizhi_0.10.181_source.zip) | 完整源码，供开发者构建 |
 | manifest.json / SHA256SUMS.txt | 文件清单、源码提交和附件校验值 |
 
-1. 安装程序，或将免安装 ZIP 全部解压，保留 `OpenIntelligence.exe` 旁的 `native-host/` 文件夹。
+1. 安装程序，或将免安装 ZIP 全部解压，保留 `OpenIntelligence.exe` 旁的 `native-host/` 和 `browser-extension/` 文件夹。
 2. 点击左栏「加入文档」、按 `Ctrl + O`，或把多个 PDF / MD / Markdown 文件拖入窗口。也可先打开包内 `samples/` 中的示例。
 3. 在「设置 → AI」选择服务商并填写配置；API 服务使用自己的密钥，Codex 使用本机登录。可用服务与协议见下方说明。
 4. 打开文档，点击「阅读助手」，输入问题并发送。需要结合当前页和原文检索时，开启输入区的文档上下文选项。
+5. 设置 → 阅读 → 浏览器 PDF 跳转。点安装扩展，在 Chrome 或 Edge 的开发者模式加载该文件夹。
 
 安装版与免安装版共用当前 Windows 账号的应用数据目录。「免安装」指无需运行安装程序，文档库并不随程序文件夹一起迁移；备份与更换电脑请看[数据说明](docs/PRIVACY.md)。
 

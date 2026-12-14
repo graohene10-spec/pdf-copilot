@@ -1,6 +1,6 @@
-import { access, cp, mkdir, readdir, readFile, writeFile, stat, rename, unlink } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
-import { resolve, join, relative } from 'node:path';
+import { access, cp, mkdir, readdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
+import { cleanDirectory, copyAssets, fingerprint } from './browser-assets.mjs';
+import { dirname, resolve, join, relative } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const root = resolve(import.meta.dirname, '..');
@@ -19,19 +19,19 @@ const portableExecutable = `${productName}.exe`;
 const setupName = `${productName}_${pkg.version}_x64-setup.exe`;
 const setup = join(root, 'src-tauri/target/release/bundle/nsis', setupName);
 const executable = join(root, 'src-tauri/target/release/phydog.exe');
-const helper = join(root, 'src-tauri/target/release/native-host/PdfCopilotHost.exe');
-for (const path of [setup, executable, helper]) await access(path);
-await mkdir(join(portable, 'native-host'), { recursive: true });
+for (const path of [setup, executable]) await access(path);
+await mkdir(output, { recursive: true });
+await cleanDirectory(output, productName + '-portable');
+const assets = await copyAssets(resolve(root, '..'), portable, dirname(executable));
 await cp(setup, join(output, setupName));
 await cp(executable, join(portable, portableExecutable));
 // 0.10.1 及更早的自动更新只认得 开智.exe：留一份同样的程序，它以旧名启动时会转交给 OpenIntelligence.exe 并删掉自己。
 if (portableExecutable !== '开智.exe') await cp(executable, join(portable, '开智.exe'));
-await cp(helper, join(portable, 'native-host/PdfCopilotHost.exe'));
 await cp(join(root, 'README.md'), join(output, 'README.md'));
 await cp(join(root, 'public/samples'), join(portable, 'samples'), { recursive: true });
 await cp(join(root, 'public/samples'), join(output, 'samples'), { recursive: true });
 await cp(join(root, '../LICENSE'), join(portable, 'LICENSE.txt'));
-await writeFile(join(portable, '开始阅读.txt'), `双击 ${portableExecutable} 打开开智（${productName}）。\r\n使用左栏的「加入文档」，可先试 samples 中的示例。\r\n在「设置」→「AI」中连接服务。Codex 需要本机已安装并登录。\r\n阅读与快捷键选项也在集中设置中调整。\r\n这个免安装目录需要系统 WebView2；若运行环境缺失，请使用上级目录中的安装版。\r\n请保持 native-host 文件夹与 ${portableExecutable} 在一起。\r\n文档库和设置保存在当前 Windows 账号的应用数据目录；免安装版和安装版共用该文档库。\r\n从上一版本升级时，已有文档记录、阅读进度、设置和已保存的 API Key 会继续使用。\r\n`);
+await writeFile(join(portable, '开始阅读.txt'), `双击 ${portableExecutable} 打开开智（${productName}）。\r\n使用左栏的「加入文档」，可先试 samples 中的示例。\r\n在「设置」→「AI」中连接服务。Codex 需要本机已安装并登录。\r\n阅读与快捷键选项也在集中设置中调整。\r\n设置 → 阅读 → 浏览器 PDF 跳转。点安装扩展，在 Chrome 或 Edge 的开发者模式加载该文件夹。\r\n这个免安装目录需要系统 WebView2；若运行环境缺失，请使用上级目录中的安装版。\r\n请保持 native-host 和 browser-extension 文件夹与 ${portableExecutable} 在一起。\r\n文档库和设置保存在当前 Windows 账号的应用数据目录；免安装版和安装版共用该文档库。\r\n从上一版本升级时，已有文档记录、阅读进度、设置和已保存的 API Key 会继续使用。\r\n`);
 async function licenses(directory) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, item.name);
@@ -59,9 +59,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
   await rename(temporaryZip, portableZip);
 } finally { await removeTemporaryZip(); }
 const manifest = { productName, version: pkg.version, architecture: 'x64', runtime: 'system WebView2', files: [] };
-for (const path of [join(output, setupName), join(portable, portableExecutable), join(portable, 'native-host/PdfCopilotHost.exe'), portableZip]) {
-  const data = await readFile(path);
-  manifest.files.push({ path: relative(output, path).replaceAll('\\','/'), bytes: (await stat(path)).size, sha256: createHash('sha256').update(data).digest('hex') });
+for (const path of [join(output, setupName), join(portable, portableExecutable), ...assets.map(name => join(portable, name)), portableZip]) {
+  manifest.files.push({ path: relative(output, path).replaceAll('\\','/'), ...await fingerprint(path) });
 }
 await writeFile(join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
 console.log(JSON.stringify(manifest, null, 2));
