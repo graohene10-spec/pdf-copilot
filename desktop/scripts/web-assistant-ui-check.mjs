@@ -123,6 +123,8 @@ try {
   const options = menu().getByRole('menuitemradio')
   assert.deepEqual(await options.evaluateAll(items => items.map(i => i.textContent.replace(/\s/g, ''))), ['内置', 'ClClaude', 'ChChatGPT', 'GeGemini', 'DeDeepSeek', '自定义'])
   await menu().locator('[aria-checked=true]:focus').waitFor()
+  const iconLefts = await options.evaluateAll(items => items.map(item => item.firstElementChild.getBoundingClientRect().left))
+  assert(Math.max(...iconLefts) - Math.min(...iconLefts) <= 1, '阅读助手菜单图标左边缘不齐')
   for (const [key, index] of [['ArrowDown', 1], ['End', 5], ['Home', 0], ['ArrowUp', 5]]) {
     await page.keyboard.press(key)
     assert(await options.nth(index).evaluate(el => document.activeElement === el))

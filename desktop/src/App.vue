@@ -2714,7 +2714,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
             </article>
           </template>
         </div>
-        <section v-if="!loading && shelf.length" class="temp-shelf" aria-label="临时" @pointerdown.stop>
+        <section v-if="!loading && shelf.length" class="temp-shelf" :data-view="display" aria-label="临时" @pointerdown.stop>
           <GroupHeading system :fold-id="TEMPORARY" name="临时" :count="shelf.length" :collapsed="folded.has(TEMPORARY)" @toggle="toggleHeading(TEMPORARY)" />
           <TransitionGroup v-if="!folded.has(TEMPORARY)" tag="ul" name="temp" class="temp-list">
             <li v-for="doc in shelf" :key="doc.id" class="temp-row">
