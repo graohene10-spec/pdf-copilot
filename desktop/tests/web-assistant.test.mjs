@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assistantOnOpen, isCurrentWebAction, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
+import { assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
 
 test('the first open uses the saved default, then reopens keep the session choice until the default changes', () => {
   const saved = { defaultAssistant: 'claude', customUrl: '' }
@@ -50,4 +50,61 @@ test('a web action belongs to the exact tab, selection, mode and sequence that s
     { mode: 'builtin' }, { mode: 'claude' }, { sequence: 8 },
   ]) assert.equal(isCurrentWebAction(action, { ...action, ...change }), false)
   assert.equal(isCurrentWebAction({ ...action, tabId: 'book~2' }, { ...action, tabId: 'book' }), false)
+})
+
+const png = 'data:image/png;base64,iVBORw0KGgo='
+function offer(selection) {
+  const action = { tabId: 'book~2', selection, mode: 'claude', sequence: 1 }
+  const state = { ...action }, calls = []
+  const io = {
+    current: () => isCurrentWebAction(action, state),
+    async write(content) { calls.push(content) },
+    failed() { calls.push('failed') },
+    async paste() { calls.push('paste') },
+    consume() { calls.push('consume') },
+  }
+  return { state, calls, io, run: text => offerWebSelection(action, io, text) }
+}
+
+test('右划只写本次 PNG，点问文字用菜单原文，各粘贴一次再消费', async () => {
+  const image = offer({ text: '区域下的原文', page: 4, captureSource: 'right', imagePending: Promise.resolve(png) })
+  await image.run()
+  const [blob, ...rest] = image.calls
+  assert.equal(blob.type, 'image/png')
+  assert.equal(Buffer.from(await blob.arrayBuffer()).toString('base64'), png.split(',')[1])
+  assert.deepEqual(rest, ['paste', 'consume'])
+  const text = offer({ text: '缩短后的选区', page: 3 })
+  await text.run(' 原文\n第二行 ')
+  assert.deepEqual(text.calls, [' 原文\n第二行 ', 'paste', 'consume'])
+})
+
+test('截图失败不改送正文，剪贴板写入失败仅提示，不粘贴也不消费', async () => {
+  for (const encode of [async () => '', async () => { throw Error('encode') }]) {
+    const image = offer({ text: 'Markdown', imagePending: encode() })
+    await image.run()
+    assert.deepEqual(image.calls, [])
+  }
+  const image = offer({ image: png, captureSource: 'tool' })
+  image.io.write = async () => { throw Error('clipboard') }
+  await image.run()
+  assert.deepEqual(image.calls, ['failed'])
+})
+
+test('编码、复制和粘贴期间切换或替换选区都不会继续处理旧动作', async () => {
+  const pending = Promise.withResolvers()
+  const image = offer({ imagePending: pending.promise })
+  const done = image.run()
+  image.state.sequence++
+  pending.resolve(png)
+  await done
+  assert.deepEqual(image.calls, [])
+  const text = offer({ text: 'quote' })
+  const copying = text.run('quote')
+  text.state.tabId = 'book'
+  await copying
+  assert.deepEqual(text.calls, ['quote'])
+  const old = offer({ text: 'old' })
+  old.io.paste = async () => { old.state.selection = { text: 'new' } }
+  await old.run('old')
+  assert.deepEqual(old.calls, ['old'])
 })

@@ -41,7 +41,7 @@ const layers = [
   '.update-card', '.answer-notice', '.gesture-hint', '.cx-burst > i',
   '.selection-box', '.page-peek', '.page-view-menu', '.ref-menu', '.reader-search', '.bookmark-field',
   '.mark-band', '.ink-palette', '.ink-select-box', '.selection-translation', '.explain-note',
-  '.history-menu', '.command-menu', '.rail-preview', '.quote-pop', '.usage-backdrop', '.model-drawer',
+  '.assistant-menu', '.history-menu', '.command-menu', '.rail-preview', '.quote-pop', '.usage-backdrop', '.model-drawer',
   '.combo-list', '.outline', '.draft-pane', '.draft-ask', '.app-sidebar', '.composer-drawer',
 ].join(',')
 

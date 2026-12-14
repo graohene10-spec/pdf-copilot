@@ -37,6 +37,8 @@ import { historyKey, sharedHistory, type Browse } from '../ai/prompt-history'
 import { useSettings } from '../settings'
 import { searchTalks } from '../ai/conversation-search'
 import AppIcon from './AppIcon.vue'
+import AssistantSwitch from './AssistantSwitch.vue'
+import type { Mode } from '../ai/web-assistant'
 import AssistantMark from './AssistantMark.vue'
 import { greetingFor, placeholderFor, thinkingVerb, thinkingTitle, spinnerFor } from '../ai/greeting'
 import { useQuestionPrediction } from '../ai/use-question-prediction'
@@ -51,11 +53,13 @@ const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。
   alternatives?: { id: string; title: string }[]
   /** Every library document, for the history of all conversations. */
   library?: { id: string; title: string }[]
+  following?: boolean
   /** 附属对话（侧边对话）：嵌在主对话右边的同一种助手，没有分支、没有对话记录，标题栏写明它挂在哪段主对话上。 */
   side?: boolean; mainTitle?: string
   /** 外层窗口刚放进附属对话输入框的摘录，用来闪一下。 */
   arrived?: string }>()
 const emit = defineEmits<{ jump: [value: Jump]; close: []; settings: []; error: [value: string]; clearSelection: []; conversation: [id: string]; manage: []; grab: [event: PointerEvent]; switchDocument: [id: string]; openConversation: [value: { documentId: string; conversationId: string }]
+  selectAssistant: [mode: Mode]
   /** 侧边对话打开 / 收起：整个助手窗口要加宽（或收回）的像素数，0 表示收起。 */
   side: [width: number]
   /** 大纲在屏幕左边滑进 / 滑出的开始与落定：阅读区每帧都在让位，外面照侧栏开合那样先停住 PDF、定住正文。 */
@@ -837,6 +841,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
     <header v-else class="ai-header" :class="{ draggable }" @pointerdown="grabHeader">
       <!-- 标题左边这颗键进对话管理。挪面板的位置直接拖整条表头。 -->
       <button v-if="!side" type="button" class="header-button manage-entry" aria-label="对话管理" data-tip="管理全部对话和记忆" @pointerdown.stop @click="historyOpen = false; emit('manage')"><AppIcon name="threads" :size="16" /></button>
+      <AssistantSwitch v-if="following" mode="builtin" @select="emit('selectAssistant', $event)" />
       <div class="history-host">
         <button class="conversation-title" :aria-expanded="historyOpen" aria-label="对话记录" data-tip="对话记录" @click="historyOpen = !historyOpen"><span class="title-text">{{ title }}</span><small>{{ document.title }}</small></button>
         <Transition name="history-pop">
@@ -1078,44 +1083,35 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
   <ImageViewer v-if="viewing" :src="viewing.entry ? viewing.entry.base || viewing.entry.image : viewing.src" :strokes="viewing.entry?.strokes" :editable="Boolean(viewing.entry || viewing.fresh)" :origin="viewing.origin" @draw="drawOn" @close="viewing = undefined" />
 </template>
 
+<style scoped src="./assistant-shell.css"></style>
 <style scoped>
-/* 阅读助手：与侧栏同一种液态玻璃。文字颜色由 glass-contrast 按身后图片调成深或浅（--ink/--secondary/--muted）；
-   控件是磨砂的扁平玻璃，输入栏是浮在底板上的一片薄玻璃，两者之间只有很轻的分隔。 */
-.ai-pane{--ink:var(--surface-ink);--control-ink:var(--ink);--secondary:var(--surface-secondary);--muted:var(--surface-muted);
-  --frost:color-mix(in srgb,var(--glass-light) 70%,transparent);--frost-hover:color-mix(in srgb,var(--glass-light) 100%,transparent);--hairline:color-mix(in srgb,var(--ink) 11%,transparent);
-  --bar-glass:color-mix(in srgb,var(--glass-light) 78%,transparent);
-  display:flex;flex-direction:column;height:100%;min-width:0;width:100%;background-color:var(--glass-3);background-image:var(--glass-sheen);--lens-blur:var(--glass-3-blur);--lens-saturate:var(--glass-sat);-webkit-backdrop-filter:var(--refraction, var(--glass-filter-3));backdrop-filter:var(--refraction, var(--glass-filter-3));border:1px solid var(--glass-outline);border-radius:var(--r-xl);box-shadow:var(--shadow-pane),var(--glass-edge);color:var(--ink);overflow:hidden;font-family:var(--font-ui)}
-button{font:inherit;cursor:pointer;color:var(--ink)}
-button:disabled{opacity:.4;cursor:default}
-/* 磨砂扁平玻璃按钮：一层薄雾与一道细高光，没有投影。助手面板本身已做背景模糊，内部不再嵌套 backdrop-filter，
-   这样弹出的模型卡片、对话记录能透过面板模糊下面的内容。 */
-.frost-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--hairline);border-radius:var(--r-control);background:var(--frost);box-shadow:inset 0 1px 0 var(--glass-rim-soft);font-size:12px;font-weight:600;color:var(--ink)}
-.frost-button:hover:not(:disabled){background:var(--frost-hover)}
+
 .frost-button.primary{background:color-mix(in srgb,var(--accent) 82%,transparent);border-color:transparent;color:var(--accent-on,#fff)}
 .frost-button.primary:hover:not(:disabled){background:var(--accent)}
-/* 深色底图上（浅色字）面板用烟灰玻璃而不是发白的乳白玻璃；浅色底图上仍是白玻璃。 */
-.ai-pane[data-glass-ink='light']{background-color:rgb(14 18 24 / max(calc(.22 + var(--glass-a3) * .55), var(--glass-floor, 0)));--frost:rgb(255 255 255 / .09);--frost-hover:rgb(255 255 255 / .16);--bar-glass:rgb(255 255 255 / .1);--hairline:rgb(255 255 255 / .12)}
-/* 头部：浮在面板上的一条独立玻璃条，带一点高度，与下面的对话区分开。 */
-.ai-header{position:relative;z-index:8;display:flex;align-items:center;gap:4px;flex-shrink:0;height:48px;margin:8px 8px 0;padding:0 6px 0 8px;border:1px solid var(--hairline);border-radius:var(--r-lg);background:var(--bar-glass);box-shadow:inset 0 1px 0 var(--glass-rim-soft),0 8px 22px -14px rgb(0 0 0 / .45)}
-.ai-header.draggable{cursor:grab}
+
 .drag-grip{display:grid;place-items:center;width:18px;height:30px;margin-right:-2px;border-radius:6px;color:var(--muted);cursor:grab;opacity:.6}
 .drag-grip:hover{background:var(--frost);opacity:1}
 /* 顶栏挤的时候：按钮不缩、不被挤出栏外；标题至少留一段（放不下用省略号）；「进行中 / 排队」先收成只留数字，再不够就省略。 */
-.ai-header{container:ai-header / inline-size}
+
 .history-host{position:relative;flex:1;min-width:64px}
-.conversation-title{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;max-width:100%;height:40px;padding:0 10px;border:0;border-radius:var(--r-control);background:none;box-shadow:none;text-align:left}
+.assistant-switch + .history-host .history-menu{left:clamp(-56px,100cqi - 370px,0px);max-width:calc(100cqi - 14px)}
+@container ai-header (max-width: 300px){
+  .ai-header:has(.assistant-switch) .learn-ticks{display:none}
+  .ai-header:has(.assistant-switch) .learn-meter{padding:0 3px}
+}
+.conversation-title{min-width:min(60px,100%);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;max-width:100%;height:40px;padding:0 10px;border:0;border-radius:var(--r-control);background:none;box-shadow:none;text-align:left}
 .conversation-title:hover,.conversation-title[aria-expanded='true']{background:var(--frost)}
 .title-text{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:700;letter-spacing:.1px}
 .conversation-title small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}
-.header-button{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:var(--r-control);background:none;box-shadow:none;color:var(--secondary)}
+
 .side-toggle{position:relative}
 .side-toggle.on{background:var(--frost);border-color:var(--hairline);color:var(--ink)}
 .side-toggle.has::after{content:'';position:absolute;right:6px;top:6px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
-.header-button:hover:not(:disabled){background:var(--frost);border-color:var(--hairline);color:var(--ink)}
+
 .task-summary{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;padding:3px 8px;border-radius:var(--r-xs);background:var(--frost);font-size:10.5px;font-weight:600;color:var(--secondary);white-space:nowrap;font-variant-numeric:tabular-nums}
 @container ai-header (max-width: 360px){.task-word{display:none}}
-@container ai-header (max-width: 300px){.ai-header > :is(.header-button,.task-summary,.learn-meter){margin-left:-2px}.header-button{flex-basis:30px;width:30px}.task-summary{padding:3px 4px}.conversation-title{padding:0 6px}.ai-header:has(.draft-toggle,.learn-meter) .history-host{min-width:44px}}
-@container ai-header (max-width: 240px){.history-host{min-width:60px}.ai-header > .manage-entry{margin-left:-8px}}
+@container ai-header (max-width: 300px){.task-summary{padding:3px 4px}.conversation-title{padding:0 6px}.ai-header:has(.draft-toggle,.learn-meter) .history-host{min-width:44px}}
+@container ai-header (max-width: 240px){.history-host{min-width:60px}}
 /* 弹出的对话记录与问题预览：更厚的弹层玻璃。 */
 /* 对话记录用实底（和提问预览卡一样），不透出后面的对话文字。 */
 .history-menu{--ink:var(--surface-ink);--control-ink:var(--surface-ink);--secondary:var(--surface-secondary);--muted:var(--surface-muted);background:var(--surface);border:1px solid var(--line-soft);box-shadow:0 18px 44px -18px rgb(0 0 0 / .36),0 2px 6px rgb(0 0 0 / .08);color:var(--ink)}
@@ -1159,9 +1155,7 @@ button:disabled{opacity:.4;cursor:default}
 .ai-message.found{animation:found-flash .8s var(--ease-out) 2}
 @keyframes found-flash{0%,100%{box-shadow:0 0 0 0 transparent}40%{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 70%,transparent)}}
 .history-empty{margin:10px;font-size:12px;color:var(--muted)}
-.history-pop-enter-active{transition:opacity var(--dur-2) var(--ease-out),transform var(--dur-bounce) var(--spring-snappy)}
-.history-pop-leave-active{transition:opacity var(--dur-1) var(--ease-out),transform var(--dur-1) var(--ease-out)}
-.history-pop-enter-from,.history-pop-leave-to{opacity:0;transform:translateY(-6px) scale(.95)}
+
 /* 消息区；原生滚动条隐藏，右侧导航条代替。 */
 .ai-columns{position:relative;flex:1;min-height:0;display:flex}
 .compressing-line{margin:0;cursor:default}

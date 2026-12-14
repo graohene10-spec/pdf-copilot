@@ -5,8 +5,8 @@ import { pageOffsets, visiblePage, renderWindow, PAGE_GAP, MAX_RENDERED_PAGES } 
 // Lightweight page shells keep the browser's native scroll behavior. Only a
 // three-page window owns canvases/text layers, including at low zoom levels.
 export class PageWindow {
-  constructor({ container, pdfjs, onPageChange, onPageReady, onSelect, onSelectionPending, onDestination, onError, maxRenderedPages = MAX_RENDERED_PAGES }) {
-    Object.assign(this, { container, pdfjs, onPageChange, onPageReady, onSelect, onSelectionPending, onDestination, onError });
+  constructor({ container, pdfjs, onPageChange, onPageReady, onCaptureStart, onSelect, onSelectionPending, onDestination, onError, maxRenderedPages = MAX_RENDERED_PAGES }) {
+    Object.assign(this, { container, pdfjs, onPageChange, onPageReady, onCaptureStart, onSelect, onSelectionPending, onDestination, onError });
     this.stack = document.createElement('div');
     this.stack.className = 'page-stack';
     this.stack.hidden = true;
@@ -139,7 +139,9 @@ export class PageWindow {
     view.links = document.createElement('div'); view.links.className = 'link-layer';
     view.overlay = document.createElement('div'); view.overlay.className = 'selection-box'; view.overlay.hidden = true;
     slot.append(view.canvas, view.text, view.links, view.overlay);
-    view.selector = rectangleSelector(slot, view.overlay, rect => this.select(view, rect).catch(error => this.onError?.(error)));
+    view.selector = rectangleSelector(slot, view.overlay,
+      (rect, source) => this.select(view, rect, source).catch(error => this.onError?.(error)),
+      source => { ++this.selection; this.onCaptureStart?.(source); });
     view.selector.setActive(this.capturing);
     view.selector.setSecondary(this.rightCapture);
     this.views.set(number, view);
@@ -149,9 +151,9 @@ export class PageWindow {
     return view;
   }
 
-  async select(view, rect) {
+  async select(view, rect, source) {
     const epoch = this.epoch, pdf = this.pdf;
-    const selection = this.selection = (this.selection || 0) + 1;
+    const selection = ++this.selection;
     if (!view.ready) {
       this.onSelectionPending?.(view);
       await view.promise;
@@ -159,7 +161,7 @@ export class PageWindow {
     // A drag may finish before PDF.js finishes the page. Keep that selection,
     // but never use its geometry after a zoom, document change or cancellation.
     if (view.disposed || epoch !== this.epoch || pdf !== this.pdf || !(this.capturing || this.rightCapture) || selection !== this.selection) return;
-    if (view.ready) this.onSelect?.(view, rect);
+    if (view.ready) this.onSelect?.(view, rect, source);
   }
 
   async paint(view) {

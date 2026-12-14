@@ -35,7 +35,8 @@ const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; i
 const emit = defineEmits<{
   ready: [value: { text: string; headings: { title: string; id: string; level: number }[] }]
   progress: [value: { page: number; pageCount: number; progress: number }]
-  selection: [value: { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: MarkdownRect; captureFrame?: { left: number; top: number; width: number; height: number } }]
+  captureStart: MdEvents['captureStart']
+  selection: MdEvents['selection']
   text: [value: string]
   error: [value: string]
   zoomStep: [value: number]
@@ -89,8 +90,8 @@ const find = createMarkdownFind({
 const { searchQuery, searchCurrent, searchTotal, searchBusy, searchStatus, moveSearch, clearSearch } = find
 const transientMarkers = new Set<() => void>()
 const markdown = documentMarkdown()
-function selectedText() {
-  if (!active) return
+function selectedText(event: MouseEvent | KeyboardEvent) {
+  if (!active || (event instanceof MouseEvent && event.button === 2)) return
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !body.value?.contains(selection.anchorNode)) return
   const text = selectionText(selection).slice(0, 16000)
@@ -326,7 +327,7 @@ function setCapture(value: boolean) {
 function cancelCapture() { if (!capture.value) return selector?.cancelDrag() ?? false; setCapture(false); return true }
 // 右键拖动截图：不进入框选模式，按住右键直接拖出一块区域。
 watch(() => props.rightCapture, value => selector?.setSecondary(Boolean(value)))
-async function captured(rect: { x: number; y: number; width: number; height: number }) {
+function captured(rect: { x: number; y: number; width: number; height: number }, captureSource: MdEvents['captureStart'][0]) {
   setCapture(false)
   const article = body.value, host = stage.value
   if (!article || !host || !active) return
@@ -338,7 +339,7 @@ async function captured(rect: { x: number; y: number; width: number; height: num
   const page = Number(first?.dataset.sourceLine) || currentLine
   const text = regionText(article, region)
   // 选区立刻发出去，提问卡片马上弹出；区域截图（较慢）好了再补进同一个选区。
-  const selected: { text: string; page: number; image: string; rect: MarkdownRect; imagePending?: Promise<string>; captureFrame?: any } = { text, page, image: '', rect: frame }
+  const selected: MdEvents['selection'][0] = { text, page, image: '', rect: frame, captureSource }
   selected.imagePending = captureRegion(article, region, scale).catch(() => null).then(image => { selected.image = image || ''; delete selected.imagePending; return selected.image })
   selected.captureFrame = getCaptureFrame(selected)
   emit('selection', selected)
@@ -842,7 +843,7 @@ onMounted(() => {
   selectionBox.className = 'selection-box'
   selectionBox.hidden = true
   stage.value.append(selectionBox)
-  selector = rectangleSelector(stage.value, selectionBox, (rect: { x: number; y: number; width: number; height: number }) => { void captured(rect) })
+  selector = rectangleSelector(stage.value, selectionBox, captured, (source: MdEvents['captureStart'][0]) => emit('captureStart', source))
   selector.setSecondary(props.rightCapture)
   // Reflow (font size, width, zoom, late images) changes each block's height: redraw the marks on it.
   // 版心宽度或字号变了，量过的高度就作废：重量一遍。只是高度变（量的过程本身就会改它）不算。

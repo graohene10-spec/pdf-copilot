@@ -11,6 +11,7 @@
 //   result  读结果的方式，见 ui-check.mjs 的 READERS
 //   minutes 超时（分钟），默认 20
 export const CHECKS = [
+  { name: 'web-assistant', file: 'web-assistant-ui-check.mjs', what: '网页助手：切换、设置、清理、布局让位、选区粘贴与内置对话隔离' },
   { name: 'temporary-storage', file: 'temporary-storage-ui-check.mjs', what: '临时文档存储：旧库兼容、混批查重、转正、并发删除、桌面命令参数' },
   { name: 'temporary-lifecycle', file: 'temporary-lifecycle-ui-check.mjs', what: '临时文档运行时：启动清理、七天期限、共享记录和备份、转正、外送打开' },
   { name: 'temporary-group', file: 'temporary-group-ui-check.mjs', what: '临时组折叠、筛选、重开、同书副签、标签与组内加入文档库、直接删除' },

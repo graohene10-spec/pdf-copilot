@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue'
 import AppIcon from './AppIcon.vue'
+import { ASSISTANT_MODES, ASSISTANT_NAMES } from '../ai/web-assistant'
 import AssistantMark from './AssistantMark.vue'
 import ManifoldDoodle from './ManifoldDoodle.vue'
 import { SCENES } from '../sketch/manifolds'
@@ -12,7 +13,7 @@ import { vLiquidSelection } from '../ui/liquid-selection'
 import { useSettings, PREDICT_LEVELS, defaultPreferences, normalizePreferences, preferenceErrors, importBackgroundImage, defaultCaptureQuestions, newCaptureQuestion, quickPromptLabelLength, limitQuickPromptLabel, QUICK_PROMPT_LABEL_LIMIT, QUICK_PROMPT_QUESTION_LIMIT, CAPTURE_QUESTION_MIN, CAPTURE_QUESTION_MAX, BACKDROPS, UI_STYLES, isGlassStyle, SKETCH_ANSWER_FONTS, AVATARS, GREETING_STYLES, GLASS_LEGIBILITY, GLASS_TINTS, MAX_GREETING_CHARS, MAX_CUSTOM_FONTS, fontChoices, MAX_AVATAR_CHARS, validAvatarImage, UI_FONTS, READING_FONTS, MAX_GALLERY, SHORTCUTS, DEFAULT_SHORTCUTS, shortcutLabel, shortcutFromEvent, shortcutFromWheelEvent, type AppPreferences, type BackdropPreset, type BackgroundImage, type ShortcutAction } from '../settings'
 
 type Tab = 'appearance' | 'reading' | 'shortcuts' | 'ai' | 'memory' | 'updates'
-const props = withDefaults(defineProps<{ initialTab?: Tab }>(), { initialTab: 'appearance' })
+const props = withDefaults(defineProps<{ initialTab?: Tab; clearWebLogin: () => Promise<void>; clearingWeb: boolean }>(), { initialTab: 'appearance' })
 const emit = defineEmits<{ close: []; saved: [value: AppPreferences]; 'ai-saved': [value: any]; tour: []; manage: [] }>()
 const MemorySettings = defineAsyncComponent(() => import('./MemorySettings.vue'))
 import HelpTip from './HelpTip.vue'
@@ -53,7 +54,30 @@ const composingLabel = ref<string | null>(null)
 const aiSettings = ref<any>()
 const dialog = ref<HTMLElement>()
 const previousFocus = document.activeElement as HTMLElement | null
-const errors = computed(() => preferenceErrors(draft.value))
+const checks = computed(() => preferenceErrors(draft.value))
+const errors = computed(() => checks.value.filter(error => error !== '网址无效'))
+const urlChecked = ref(false)
+const badUrl = computed(() => urlChecked.value && checks.value.includes('网址无效'))
+const urlField = ref<HTMLInputElement>()
+const askingClear = ref(false)
+const clearButton = ref<HTMLButtonElement>()
+const cancelClear = ref<HTMLButtonElement>()
+const clearResult = ref('')
+function confirmClear(asking: boolean) {
+  askingClear.value = asking
+  if (asking) clearResult.value = ''
+  void nextTick(() => (asking ? cancelClear : clearButton).value?.focus())
+}
+async function clearLogin() {
+  try {
+    await props.clearWebLogin()
+    if (tab.value === 'ai') clearResult.value = '已清除'
+  } catch {
+    if (tab.value === 'ai') clearResult.value = '清除失败'
+  }
+  if (askingClear.value) confirmClear(false)
+}
+watch(tab, () => { askingClear.value = false; clearResult.value = '' })
 const zoomMode = computed({ get: () => draft.value.pdf.initialZoom === 'fit-width' ? 'fit-width' : 'custom', set: value => { draft.value.pdf.initialZoom = value === 'fit-width' ? 'fit-width' : 100 } })
 const tabs: { id: Tab; label: string; icon: string }[] = [
   { id: 'appearance', label: '外观', icon: 'sun' }, { id: 'reading', label: '阅读', icon: 'book' },
@@ -334,6 +358,13 @@ function resetTab() {
 }
 async function save() {
   if (saving.value || importingImage.value || composingLabel.value !== null || !ready.value || disposed || closing) return
+  urlChecked.value = true
+  if (badUrl.value) {
+    switchTab('ai')
+    await nextTick()
+    urlField.value?.focus()
+    return
+  }
   if (errors.value.length) { status.value = errors.value[0]; return }
   saving.value = true; status.value = ''
   try {
@@ -509,6 +540,31 @@ function failureText(item: RenderFailure) {
             <div class="settings-group"><label class="setting-check"><input :checked="render.graphite" type="checkbox" :disabled="saving" aria-label="Graphite 渲染" @change="setGraphite(($event.target as HTMLInputElement).checked)" /><span>Graphite 渲染（立即保存，重启后生效）</span></label></div>
             <p class="settings-help" role="status">{{ render.failures.length ? `页面进程最近出错 ${render.failures.length} 次，最近一次：${failureText(render.failures[0]!)}。` : '页面进程最近没有出过错。' }}</p>
           </section>
+          <div v-if="ready && tab === 'ai'" class="settings-group web-settings">
+            <label class="setting-row">
+              <span>默认阅读助手</span>
+              <select v-model="draft.assistant.defaultAssistant" aria-label="默认阅读助手" :disabled="saving" @change="urlChecked = false">
+                <option v-for="mode in ASSISTANT_MODES" :key="mode" :value="mode">{{ ASSISTANT_NAMES[mode] }}</option>
+              </select>
+            </label>
+            <label class="setting-row url-row">
+              <span>自定义网址</span>
+              <span class="url-field">
+                <input ref="urlField" v-model="draft.assistant.customUrl" type="url" spellcheck="false" aria-label="自定义网址"
+                  :disabled="saving" :aria-invalid="badUrl" :aria-describedby="badUrl ? 'url-error' : undefined"
+                  @input="urlChecked = false" @blur="urlChecked = true" />
+                <small v-if="badUrl" id="url-error">网址无效</small>
+              </span>
+            </label>
+            <div class="setting-row clear-row">
+              <button v-if="!askingClear" ref="clearButton" type="button" class="danger-text" :disabled="clearingWeb" @click="confirmClear(true)">清除网页登录</button>
+              <span v-else class="confirm-pair" @keydown.esc.stop.prevent="confirmClear(false)">
+                <button type="button" class="danger-button" :disabled="clearingWeb" @click="clearLogin">确认清除</button>
+                <button ref="cancelClear" type="button" class="text-action" :disabled="clearingWeb" @click="confirmClear(false)">取消</button>
+              </span>
+              <span class="row-status" :class="{ failed: clearResult === '清除失败' }" role="status">{{ clearResult }}</span>
+            </div>
+          </div>
           <AiSettings v-if="ready && aiVisited" v-show="tab === 'ai'" ref="aiSettings" embedded />
           <section v-if="ready && tab === 'ai'" class="quick-prompts-section avatar-section" aria-label="助手形象">
             <div class="quick-prompts-heading"><h3>助手形象</h3></div>
@@ -611,6 +667,20 @@ button{color:var(--control-ink)}
 .settings-group{position:relative;border-radius:var(--r-lg);background-color:color-mix(in srgb,var(--glass-2) 60%,var(--fill-4));background-image:var(--glass-sheen);box-shadow:var(--glass-control-edge);padding:2px 16px;margin-bottom:8px}
 .setting-row{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:50px;padding:8px 0;font-size:13px;color:var(--secondary);border-bottom:1px solid var(--separator)}
 .settings-group>:last-child{border-bottom:0}
+.url-field{display:flex;flex-direction:column;align-items:flex-end;gap:4px;width:270px;max-width:65%}
+.url-field input{width:100%;height:34px;font-size:12.5px;padding:6px 13px}
+.url-field input[aria-invalid=true]{border-color:color-mix(in srgb,var(--danger) 60%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--danger) 18%,transparent)}
+.url-field small{font-size:11.5px;color:var(--danger)}
+.danger-text,.confirm-pair{animation:zg-fade-in var(--dur-1) var(--ease-out) both}
+.danger-text{height:34px;margin-left:-12px;padding:0 12px;border:0;border-radius:var(--r-control);background:none;box-shadow:none;color:var(--danger);font-size:13px;font-weight:500}
+.danger-text:hover:not(:disabled){background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.danger-text:active{background:color-mix(in srgb,var(--danger) 16%,transparent)}
+.confirm-pair{display:flex;gap:8px}
+.confirm-pair .danger-button{height:30px;padding:0 12px;font-size:12px;font-weight:600}
+.confirm-pair .text-action{color:var(--secondary)}
+.row-status{font-size:11.5px;color:var(--success)}
+.row-status.failed{color:var(--danger)}
+:root[data-cx=constructivist] :is(.danger-text,.confirm-pair button){border-radius:0}
 .setting-row select{width:170px;height:34px;font-size:12.5px;padding:6px 32px 6px 13px;color:var(--control-ink)}
 .number-control{display:flex;align-items:center;gap:9px;justify-content:flex-end;width:170px;color:var(--muted);font-size:11.5px}
 .number-control input{width:107px;height:34px;font-size:12.5px;padding:6px 13px;color:var(--control-ink);text-align:right;font-variant-numeric:tabular-nums}

@@ -24,7 +24,7 @@ function guardContextMenu() {
 }
 const DRAG_START = 6;
 
-export function rectangleSelector(surface, overlay, onSelect) {
+export function rectangleSelector(surface, overlay, onSelect, onStart) {
   let start = null;
   let active = false;
   let secondary = false;
@@ -69,6 +69,7 @@ export function rectangleSelector(surface, overlay, onSelect) {
     pointerId = event.pointerId;
     surface.setPointerCapture(event.pointerId);
     release = hold();
+    onStart?.('tool');
     paint({ ...start, width: 0, height: 0 });
   };
   const move = event => {
@@ -78,6 +79,7 @@ export function rectangleSelector(surface, overlay, onSelect) {
       if (Math.hypot(now.x - start.x, now.y - start.y) < DRAG_START) return;
       drag.moved = true;
       release = hold();
+      onStart?.('right');
       surface.classList.add('capture-drag');
     }
     const box = surface.getBoundingClientRect();
@@ -93,7 +95,7 @@ export function rectangleSelector(surface, overlay, onSelect) {
       if (right.moved) {
         // The menu Windows raises on release belongs to this drag, not to a click.
         swallowMenuUntil = performance.now() + 400;
-        if (rect.width >= 8 && rect.height >= 8) onSelect(rect);
+        if (rect.width >= 8 && rect.height >= 8) onSelect(rect, 'right');
       } else if (right.menu) {
         const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: right.menu.x, clientY: right.menu.y });
         menu.replayed = true;
@@ -101,7 +103,7 @@ export function rectangleSelector(surface, overlay, onSelect) {
       }
       return;
     }
-    if (rect.width >= 4 && rect.height >= 4) onSelect(rect);
+    if (rect.width >= 4 && rect.height >= 4) onSelect(rect, 'tool');
   };
   const cancel = event => { if (event.pointerId === pointerId) clear(); };
   surface.addEventListener('pointerdown', down);

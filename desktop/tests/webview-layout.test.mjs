@@ -148,13 +148,15 @@ test('右击不让位，右划越过阈值、工具框选在取消、Esc、清�
   surface.setPointerCapture = () => { captured = true }
   surface.hasPointerCapture = () => captured
   surface.releasePointerCapture = () => { captured = false }
-  const selector = rectangleSelector(surface, { style: {} }, assert.fail)
+  const gestures = []
+  const selector = rectangleSelector(surface, { style: {} }, (_, source) => gestures.push(['end', source]), source => gestures.push(['start', source]))
   const pointer = (type, x = 0, button = 2) => surface.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: x, button, pointerId: 1 }))
   const states = []
   t.after(watchHolds(value => states.push(value)))
   selector.setSecondary(true)
   pointer('pointerdown'); pointer('pointermove', 4); pointer('pointerup')
   assert.deepEqual(states, [false])
+  assert.deepEqual(gestures, [])
   for (const end of ['pointercancel', 'lostpointercapture', 'Escape']) {
     pointer('pointerdown'); pointer('pointermove', 5)
     assert.equal(states.at(-1), true)
@@ -165,6 +167,11 @@ test('右击不让位，右划越过阈值、工具框选在取消、Esc、清�
     pointer('pointerup', 25)
   }
   selector.setActive(true)
+  assert.deepEqual(gestures, Array(3).fill(['start', 'right']))
+  gestures.length = 0
+  pointer('pointerdown'); pointer('pointermove', 5); pointer('pointerup', 20)
+  pointer('pointerdown', 0, 0); pointer('pointerup', 20, 0)
+  assert.deepEqual(gestures, [['start', 'right'], ['end', 'right'], ['start', 'tool'], ['end', 'tool']])
   for (const end of [selector.clear, selector.dispose]) {
     pointer('pointerdown', 0, 0)
     assert.equal(states.at(-1), true)
