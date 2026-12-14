@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-temporary-documents"
+description = "Enables the list_temporary_documents command without any pre-configured scope."
+commands.allow = ["list_temporary_documents"]
+
+[[permission]]
+identifier = "deny-list-temporary-documents"
+description = "Denies the list_temporary_documents command without any pre-configured scope."
+commands.deny = ["list_temporary_documents"]

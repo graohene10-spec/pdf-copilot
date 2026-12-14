@@ -1,6 +1,28 @@
 use crate::db::Result;
 use std::{fs, io::Read, path::{Component, Path, PathBuf}};
 
+// 导入路径已规范化。按路径组件判断，不能把 browser-inbox-old 当成收件目录。
+pub fn in_inbox(inbox: &Path, path: &Path) -> bool {
+    path != inbox && path.starts_with(inbox)
+}
+
+pub fn remove_inbox_file(inbox: &Path, path: &Path, shared: bool) -> Result<()> {
+    let folder = path.parent().ok_or("文档目录无效")?;
+    // 文件可能已被删掉，父目录也可能被替换成指向库外的联接点。
+    if !folder.try_exists().map_err(|e| e.to_string())? { return Ok(()); }
+    let resolved = folder.canonicalize().map_err(|e| e.to_string())?;
+    if resolved != folder || !resolved.starts_with(inbox) { return Err("删除失败".into()); }
+    let result = if shared || resolved == inbox {
+        fs::remove_file(path)
+    } else {
+        fs::remove_dir_all(resolved)
+    };
+    match result {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other.map_err(|e| e.to_string()),
+    }
+}
+
 pub fn read_bounded(path: &Path, maximum: u64) -> Result<Vec<u8>> {
     let mut file = fs::File::open(path).map_err(|_| "无法读取文件，可能已移动或删除")?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;

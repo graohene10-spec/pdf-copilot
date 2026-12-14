@@ -12,10 +12,17 @@ export interface Doc {
   pageCount: number;
   tags: string[];
   starred: boolean;
+  temporary?: boolean;
 }
+export type ImportMode = 'library' | 'temporary';
+export type Imported = Doc & { previous: 'new' | ImportMode };
+export type ExternalFile = { path: string; name: string };
 export interface Library {
   list(query?: string): Promise<Doc[]>;
-  importDocuments(): Promise<Doc[]>;
+  listTemporary(): Promise<Doc[]>;
+  setTemporary(ids: string[], temporary: boolean): Promise<Doc[]>;
+  purgeTemporary(id: string): Promise<void>;
+  importDocuments(mode?: ImportMode): Promise<Imported[]>;
   read(id: string): Promise<Uint8Array>;
   update(id: string, patch: Partial<Doc>): Promise<Doc>;
   remove(id: string): Promise<void>;

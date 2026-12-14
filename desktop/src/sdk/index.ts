@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
-import type { Doc, Library } from './types';
+import type { ExternalFile, Imported, ImportMode, Library } from './types';
 import { browserLibrary, importFiles } from './browser';
-export type { Doc, Library } from './types';
+export type { Doc, ExternalFile, Imported, ImportMode, Library } from './types';
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try { return await invoke<T>(command, args); }
@@ -15,10 +15,13 @@ function assetMime(path: string): string {
 }
 const nativeLibrary: Library = {
   list: (query = '') => call('list_documents', { query }),
-  async importDocuments() {
+  listTemporary: () => call('list_temporary_documents'),
+  setTemporary: (ids, temporary) => call('set_documents_temporary', { ids, temporary }),
+  purgeTemporary: id => call('purge_temporary_document', { id }),
+  async importDocuments(mode = 'library') {
     const paths = await open({ multiple: true, title: '添加 PDF / Markdown 文档', filters: [{ name: '文档', extensions: ['pdf','md','markdown'] }] });
     if (!paths) return [];
-    return call('import_documents', { paths: Array.isArray(paths) ? paths : [paths] });
+    return call('import_documents', { paths: Array.isArray(paths) ? paths : [paths], temporary: mode === 'temporary' });
   },
   async read(id) { return bytes(await call<ArrayBuffer>('read_document', { id })); },
   update: (id, patch) => call('update_document', { id, patch }),
@@ -32,15 +35,19 @@ const nativeLibrary: Library = {
   reveal: id => call('reveal_document', { id }),
 };
 export const library = isDesktop ? nativeLibrary : browserLibrary;
-export async function importDroppedDocuments(files: string[] | File[]): Promise<Doc[]> {
+export async function importExternal({ path, name }: ExternalFile): Promise<Imported> {
+  const [doc] = await call<Imported[]>('import_documents', { paths: [path], temporary: true, externalName: name });
+  return doc;
+}
+export async function importDroppedDocuments(files: string[] | File[], mode: ImportMode = 'library'): Promise<Imported[]> {
   if (isDesktop) {
     const paths = [...new Set((files as string[]).filter(path => typeof path === 'string' && /\.(pdf|md|markdown)$/i.test(path)))];
     if (!paths.length) throw new Error('请拖入 PDF 或 Markdown 文件。');
-    return call('import_documents', { paths });
+    return call('import_documents', { paths, temporary: mode === 'temporary' });
   }
   const documents = (files as File[]).filter(file => /\.(pdf|md|markdown)$/i.test(file.name));
   if (!documents.length) throw new Error('请拖入 PDF 或 Markdown 文件。');
-  return importFiles(documents);
+  return importFiles(documents, mode);
 }
 /** 页面进程守护（只在桌面版有）：页面崩溃后的自动恢复，以及 Graphite 开关。 */
 export type RenderFailure = { at: number; kind: string; reason: string; exit_code: number; runtime: string; process: string; module: string; graphite: boolean; reloaded: boolean };
