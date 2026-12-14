@@ -15,6 +15,22 @@ export function installAssistantMedia(markdown: MarkdownIt) {
   }
 }
 
+export const assistantDiagramConfig = {
+  startOnLoad: false, securityLevel: 'strict', fontFamily: 'inherit', flowchart: { htmlLabels: false }, suppressErrorRendering: true,
+  secure: [
+    'secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges',
+    'htmlLabels', 'flowchart', 'themeCSS', 'fontFamily', 'altFontFamily', 'themeVariables',
+  ],
+}
+
+export function hasDiagramMedia(source: string): boolean {
+  if (/\b(?:img|icon)\b|\bdetails\s+/i.test(source)) return true
+  if (/<\s*(?:image|feImage|video|source)\b|\b(?:src|srcset|poster|background)\s*=/i.test(source)) return true
+  if (/(?:url|image-set)\s*\(|@import\b/i.test(source)) return true
+  if (/\b(?:style|classDef|linkStyle)\b/i.test(source) && /\\|&#/.test(source)) return true
+  return /\\(?:[ux][\da-f]|[\r\n])|\S%%\{/i.test(source)
+}
+
 export function cleanDiagramSvg(svg: string): string {
   const template = document.createElement('template')
   template.innerHTML = svg
