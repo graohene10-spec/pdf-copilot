@@ -4,13 +4,13 @@ import type { MarkdownAnchor, MdView, ReaderPort } from './contract'
 
 type ProgressOptions = {
   library: Pick<Library, 'getSetting' | 'setSetting' | 'update'>
-  getDocuments: () => Doc[]
+  getDocument: (id: string) => Doc | undefined
   getReader: (id: string) => Pick<ReaderPort, 'getViewState'> | undefined
   updateLocal: (doc: Doc) => void
   reportError: (message: string, error: unknown) => void
 }
 
-export function createReaderProgress({ library, getDocuments, getReader, updateLocal, reportError }: ProgressOptions) {
+export function createReaderProgress({ library, getDocument, getReader, updateLocal, reportError }: ProgressOptions) {
   let progressTimer: ReturnType<typeof setTimeout>
   const pendingProgress = new Map<string, Partial<Doc>>()
   const progressWrites = new Map<string, Promise<void>>()
@@ -25,7 +25,7 @@ export function createReaderProgress({ library, getDocuments, getReader, updateL
   /** 记下这一份 Markdown 现在读到的那个字（阅读器还在时；查看源码时量不出来就忘掉，回到按比例）。返回记录有没有变。 */
   function keepMarkdownAnchor(id: string, progress: number | undefined) {
     const instance = getReader(id)
-    if (!instance?.getViewState || progress === undefined || getDocuments().find(doc => doc.id === id)?.kind !== 'markdown') return false
+    if (!instance?.getViewState || progress === undefined || getDocument(id)?.kind !== 'markdown') return false
     const view = instance.getViewState() as MdView | undefined
     if (view?.line && view.offset !== undefined) markdownAnchors[id] = { line: view.line, part: view.part, offset: view.offset, dy: view.dy, progress }
     else if (markdownAnchors[id]) delete markdownAnchors[id]
@@ -43,11 +43,7 @@ export function createReaderProgress({ library, getDocuments, getReader, updateL
     // 趁阅读器还在（关标签时随后就拆掉）先记下读到的那个字。
     let anchored = false
     for (const [id, patch] of pending) if (keepMarkdownAnchor(id, patch.progress)) anchored = true
-    if (anchored) {
-      const known = new Set(getDocuments().map(doc => doc.id))
-      for (const id of Object.keys(markdownAnchors)) if (!known.has(id)) delete markdownAnchors[id]
-      void library.setSetting(MD_ANCHOR_KEY, JSON.stringify(markdownAnchors)).catch(() => {})
-    }
+    if (anchored) void library.setSetting(MD_ANCHOR_KEY, JSON.stringify(markdownAnchors)).catch(() => {})
     await Promise.all(pending.map(([id, patch]) => writeReadingUpdate(id, patch, '阅读位置保存失败')))
   }
   function writeReadingUpdate(id: string, patch: Partial<Doc>, message: string) {
@@ -71,7 +67,18 @@ export function createReaderProgress({ library, getDocuments, getReader, updateL
     else if (pendingProgress.size) { clearTimeout(progressTimer); progressTimer = setTimeout(flushProgress, 800) }
   }
 
+  async function forgetDocument(id: string) {
+    pendingProgress.delete(id)
+    await markdownAnchorsReady
+    delete markdownAnchors[id]
+    const saved = JSON.parse(await library.getSetting(MD_ANCHOR_KEY) ?? '{}')
+    if (Object.hasOwn(saved, id)) {
+      delete saved[id]
+      await library.setSetting(MD_ANCHOR_KEY, JSON.stringify(saved))
+    }
+  }
   return {
+    forgetDocument,
     markdownAnchorsReady, markdownStart, flushProgress, writeReadingUpdate, queueProgress, onWidthDrag,
     getPendingProgress: (id: string) => pendingProgress.get(id),
     getProgressWrite: (id: string) => progressWrites.get(id),

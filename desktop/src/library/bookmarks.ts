@@ -48,6 +48,11 @@ export function loadBookmarks(id: string) {
   })())
   return loading.get(id)!
 }
+export async function forgetDocument(id: string) {
+  await loading.get(id)
+  loading.delete(id)
+  bookmarks.delete(id)
+}
 function save(id: string) { void library.setSetting(KEY(id), JSON.stringify(bookmarks.get(id) || [])).catch(() => {}) }
 
 export function addBookmark(id: string, position: BookmarkPosition) {

@@ -12,6 +12,7 @@
  */
 import { reactive } from 'vue'
 import { library } from '../sdk'
+import { forgetLocal, forgetSetting, removeEntries } from '../library/shared.ts'
 
 export type MemoryMode = 'book' | 'all' | 'off'
 /** 一段对话用哪种记忆。老数据：没写是全局，false 是不用。 */
@@ -37,6 +38,12 @@ const loaded: Promise<void> = (async () => {
   memory.ready = true
 })()
 export const memoryReady = () => loaded
+export async function forgetDocument(id: string) {
+  await loaded
+  forgetLocal(MERGE_KEY, id)
+  removeEntries(memory.entries, id)
+  await forgetSetting(KEY, id, (value: { entries?: Record<string, MemoryEntry> }) => removeEntries(value.entries || {}, id))
+}
 let timer = 0
 function persist() { clearTimeout(timer); timer = window.setTimeout(() => { void library.setSetting(KEY, JSON.stringify({ entries: memory.entries })).catch(() => { /* 存不进去就只留在这次 */ }) }, 300) }
 

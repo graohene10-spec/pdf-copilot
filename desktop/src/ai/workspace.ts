@@ -3,6 +3,7 @@ import { reactive, ref, shallowReactive, markRaw } from 'vue'
 import { loadAiSettings, loadApiKey } from './settings.mjs'
 import { RequestScheduler } from './request-scheduler.mjs'
 import { library } from '../sdk'
+import { forgetSetting, removeId } from '../library/shared.ts'
 import { recordUsage } from './usage'
 import { isNative } from './native-models'
 import { confirmAntigravity, declinedAntigravity, needsAntigravityConsent } from './antigravity-consent'
@@ -319,6 +320,27 @@ export function rememberBook(descriptor: { id: string; title: string; kind: stri
 }
 export function forgetBook(documentId: string) { if (conversationBooks[documentId]) { delete conversationBooks[documentId]; saveBooks() } }
 
+export async function forgetDocument(id: string) {
+  await Promise.all([booksReady, documents.get(id)?.loading])
+  clearTimeout(persistTimers.get(id))
+  persistTimers.delete(id)
+  for (const item of documents.get(id)?.list || []) {
+    item.request?.controller.abort()
+    clearTimeout(memoryTimers.get(item.id))
+    memoryTimers.delete(item.id)
+  }
+  documents.delete(id)
+  composerImages.delete(id)
+  composerImages.delete(id + '#side')
+  for (const notice of [...notices]) if (notice.documentId === id) dismissNotice(notice.id)
+  delete conversationBooks[id]
+  await forgetSetting(BOOKS_KEY, id)
+  await forgetSetting('ai.conversations.order.v1', id, (order: { books?: string[]; talks?: Record<string, string[]> }) => {
+    const removed = removeId(order.books || [], id)
+    return removeId(order.talks || {}, id) || removed
+  })
+}
+
 // ---- 记忆：对话告一段落后，整理出读者学了什么 ----
 /** 分支是从第几条消息之后分出去的：和原对话开头相同的那一段。 */
 export function forkPoint(branch: ChatState, source: ChatState | undefined): number {
@@ -357,7 +379,6 @@ export async function organizeBacklog(): Promise<void> {
     }
   } finally { organizing.value = '' }
 }
-if (typeof window !== 'undefined') setTimeout(() => { void organizeBacklog() }, 12000)
 const memoryTimers = new Map<string, ReturnType<typeof setTimeout>>()
 function runMemory(conversation: ChatState) {
   if (conversation.sideOf || memoryMode(conversation) === 'off' || conversation.request) return

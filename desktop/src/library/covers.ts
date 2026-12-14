@@ -6,6 +6,7 @@
  */
 import { reactive } from 'vue'
 import { library } from '../sdk'
+import { forgetSetting } from './shared.ts'
 
 const KEY = 'cover.v1.'
 const INDEX = 'cover.v1.index'
@@ -41,6 +42,12 @@ export function loadCovers(): Promise<void> {
     }
   })()
   return loaded
+}
+
+export async function forgetDocument(id: string) {
+  await loaded
+  covers.delete(id)
+  await forgetSetting(INDEX, id)
 }
 
 export async function setCover(id: string, cover: Cover | null): Promise<void> {

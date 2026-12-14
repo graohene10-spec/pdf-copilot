@@ -4,6 +4,7 @@
  */
 import { reactive } from 'vue'
 import { library } from '../sdk'
+import { forgetSetting, removeEntries } from '../library/shared.ts'
 import type { BookMap } from './learning'
 
 const key = (documentId: string) => 'learn.map.v1.' + documentId
@@ -59,6 +60,17 @@ export function bookProgress(documentId: string): LearnSession | undefined {
   return best
 }
 const timers = new Map<string, number>()
+export async function forgetDocument(id: string) {
+  await Promise.all([sessionsReady, all, loading.get(id)])
+  clearTimeout(timers.get(id))
+  timers.delete(id)
+  loading.delete(id)
+  delete maps[id]
+  delete mapTitles[id]
+  removeEntries(sessions, id)
+  await forgetSetting(BOOKS, id)
+  await forgetSetting(SESSIONS, id, removeEntries)
+}
 function persist(documentId: string) {
   clearTimeout(timers.get(documentId))
   timers.set(documentId, window.setTimeout(() => {
