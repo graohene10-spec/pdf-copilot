@@ -3,6 +3,9 @@ import { MAX_AI_PANELS, type AiPanel, type DocumentSelection } from '../document
 export const ASSISTANT_MODES = ['builtin', 'claude', 'chatgpt', 'gemini', 'deepseek', 'custom'] as const
 export type Mode = typeof ASSISTANT_MODES[number]
 export type Site = Exclude<Mode, 'builtin'>
+export const ASSISTANT_NAMES: Record<Mode, string> = {
+  builtin: '内置', claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', deepseek: 'DeepSeek', custom: '自定义',
+}
 
 export function isAssistantMode(value: unknown): value is Mode {
   return ASSISTANT_MODES.some(mode => mode === value)

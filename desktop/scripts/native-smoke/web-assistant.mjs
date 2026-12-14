@@ -87,10 +87,12 @@ export async function checkWebAssistant(page) {
   async function open() {
     const id = await command('open', { site: 'custom' })
     await expectViews('assistant-web')
-    await command('move', { id, rect: { x: 40, y: 60, width: 400, height: 480 } })
-    await command('visible', { id, show: true })
+    // 跟网页栏一致，隐藏建页，导航完成后才定位和显示。
     await page.waitForFunction(id => window.smokeStates.some(s => s.id === id && s.phase === 'ready' &&
       s.host === '127.0.0.1' && Object.keys(s).length === 3), id)
+    assert.deepEqual(await page.evaluate(id => window.smokeStates.filter(s => s.id === id).map(s => s.phase), id), ['loading', 'ready'])
+    await command('move', { id, rect: { x: 40, y: 60, width: 400, height: 480 } })
+    await command('visible', { id, show: true })
     return id
   }
   server.listen(0, '127.0.0.1')
@@ -116,10 +118,13 @@ export async function checkWebAssistant(page) {
     await waitFor('fresh')
     await waitFor('visible')
     await command('visible', { id: first, show: false })
+    await expectViews('assistant-web')
     await assert.rejects(command('paste', { id: first }), /stale web assistant/)
     await page.evaluate(marker => navigator.clipboard.writeText(marker), marker)
     await command('visible', { id: first, show: true })
     await waitFor('resumed')
+    assert.equal(events.filter(e => e === 'fresh').length, 1)
+    assert.equal(await page.evaluate(() => document.hasFocus()), true)
     await command('paste', { id: first })
     await waitFor('paste')
     await waitFor('login')

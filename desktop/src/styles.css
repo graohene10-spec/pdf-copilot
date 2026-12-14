@@ -3910,13 +3910,13 @@ kbd {
   }
 
   /* 窄窗口里助手面板浮在书页上、自成一层，里面的弹出层关在它里面：有弹出层打开时整块抬到弹出层那一层，才压得住钉住的页面预览。 */
-  .ai-pane:has(:is(.history-menu, .command-menu, .rail-preview, .usage-backdrop)) {
+  .ai-pane:has(:is(.assistant-menu, .history-menu, .command-menu, .rail-preview, .usage-backdrop)) {
     z-index: var(--z-popover);
   }
 }
 
 /* 玻璃、水晶换了图片底板时助手面板开实时模糊（backdrop-filter），同样自成一层：有弹出层打开时整块抬起来，理由同上。 */
-:root[data-background='custom'] .ai-pane:has(:is(.history-menu, .command-menu, .rail-preview, .usage-backdrop)) {
+:root[data-background='custom'] .ai-pane:has(:is(.assistant-menu, .history-menu, .command-menu, .rail-preview, .usage-backdrop)) {
   z-index: var(--z-popover);
 }
 

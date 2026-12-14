@@ -1,0 +1,133 @@
+import { ref } from 'vue'
+import type { Box, Site, WebState } from '../sdk/web-assistant'
+
+type Bridge = typeof import('../sdk/web-assistant')
+type Page = { id: number; site: Site; url: string; phase: WebState['phase']; bounds?: Box }
+
+// 主窗口只持有一个原生页。bounds 只记录已经显示的矩形，恢复时总要重新定位。
+export function createWebSession(api: Bridge) {
+  const phase = ref<WebState['phase']>('loading')
+  const uncovered = ref(false)
+  const clearing = ref(false)
+  let target: Site | null = null
+  let url = ''
+  let rect: Box | null = null
+  let page: Page | undefined
+  let unlisten: (() => void) | undefined
+  let opening: Map<number, WebState['phase']> | undefined
+  let replace = false
+  let failed = false
+  let revision = 0
+  let queue = Promise.resolve()
+
+  function receive(state: WebState) {
+    // 首次导航可能比 open 的返回值先到。
+    if (opening) opening.set(state.id, state.phase)
+    else if (state.id === page?.id) {
+      page.phase = state.phase
+      schedule()
+    }
+  }
+
+  // 原生 close 先撤销代次再关闭窗口。即使关闭报错，也不能再操作这个 id。
+  function retire(current: Page) {
+    page = undefined
+    return api.destroy(current.id)
+  }
+
+  async function reconcile(turn: number) {
+    if (turn !== revision || clearing.value) return
+    if (failed) {
+      if (page?.bounds) await retire(page)
+      return
+    }
+    if (page && (replace || (target && page.site !== target) || (page.site === 'custom' && page.url !== url))) {
+      await retire(page)
+      if (turn !== revision) return
+    }
+    replace = false
+    if (!page && target) {
+      unlisten ??= await api.listenState(receive)
+      if (turn !== revision) return
+      const site = target, entry = url
+      opening = new Map()
+      const id = await api.open(site)
+      page = { id, site, url: entry, phase: opening.get(id) ?? 'loading' }
+      opening = undefined
+      if (turn !== revision) return
+    }
+    if (!page) return
+    phase.value = page.phase
+    if (!target || !rect || page.phase !== 'ready') {
+      if (page.bounds) {
+        await api.visible(page.id, false)
+        page.bounds = undefined
+      }
+      return
+    }
+    if (page.bounds === rect) return
+    const bounds = rect
+    await api.move(page.id, bounds)
+    if (turn !== revision) return
+    if (!page.bounds) await api.visible(page.id, true)
+    page.bounds = bounds
+  }
+
+  function schedule() {
+    const turn = ++revision
+    const requested = target, entry = url
+    queue = queue.then(() => reconcile(turn)).catch(() => {
+      opening = undefined
+      // 布局变化不能吞掉建页失败，也不能替用户自动重试。
+      if (clearing.value || target !== requested || (target === 'custom' && url !== entry)) return
+      failed = true
+      phase.value = 'failed'
+      if (page?.bounds) schedule()
+    })
+    return queue
+  }
+
+  function select(site: Site | null, customUrl: string) {
+    if (target !== site || (site === 'custom' && url !== customUrl)) {
+      failed = false
+      if (site) phase.value = 'loading'
+    }
+    target = site
+    url = customUrl
+    return schedule()
+  }
+  function layout(box: Box | null) {
+    rect = box
+    uncovered.value = !!box
+    return schedule()
+  }
+  function retry() {
+    failed = false
+    replace = true
+    phase.value = 'loading'
+    return schedule()
+  }
+  async function clear() {
+    clearing.value = true
+    ++revision
+    await queue
+    page = undefined
+    replace = failed = false
+    try {
+      await api.clear()
+      target = null
+    } catch (error) {
+      failed = true
+      phase.value = 'failed'
+      throw error
+    } finally {
+      clearing.value = false
+    }
+  }
+  async function dispose() {
+    target = null
+    await schedule()
+    unlisten?.()
+  }
+  return { phase, uncovered, clearing, select, layout, retry, clear, dispose }
+}

@@ -12,6 +12,10 @@ import { applyDocument, isTemporary, loadTemporary, temporaryDocuments, updateMe
 import { sweepTemporary } from './library/purge'
 import { forgetLocal, forgetSetting, removeId } from './library/shared'
 import AppIcon from './components/AppIcon.vue'
+import WebAssistantPane from './components/WebAssistantPane.vue'
+import { assistantOnOpen, routeAssistant, selectAssistant, type Mode } from './ai/web-assistant'
+import { createWebSession } from './ai/web-session'
+import * as webApi from './sdk/web-assistant'
 import ClockChip from './components/ClockChip.vue'
 import FileTabs from './components/FileTabs.vue'
 import GeoLoader from './components/GeoLoader.vue'
@@ -118,7 +122,17 @@ watch(() => tabs.value.map(tab => tab.doc.id).join(), () => { if (lastActive.val
 const stageDoc = computed(() => active.value || lastActive.value)
 const stagePaneIds = computed(() => !stageDoc.value ? [] : inGroup(stageDoc.value.id) ? group.value : [stageDoc.value.id])
 const stageAi = computed(() => active.value ? visibleAi.value : aiPanels.value.filter(panel => !panel.doc || stagePaneIds.value.includes(panel.doc)))
-const aiOpen = computed(() => visibleAi.value.length > 0)
+const following = computed(() => aiPanels.value.find(panel => panel.doc === null))
+const choice = ref<{ mode: Mode; defaultAssistant: Mode }>()
+const assistantMode = computed(() => following.value && choice.value ? choice.value.mode : assistantOnOpen(preferences.value.assistant, choice.value))
+const aiOpen = computed(() => !!active.value && routeAssistant(aiPanels.value, active.value.id, assistantMode.value).kind === 'reuse')
+const web = createWebSession(webApi)
+const webSite = computed(() => active.value && following.value && assistantMode.value !== 'builtin' ? assistantMode.value : null)
+watch([webSite, () => preferences.value.assistant.customUrl], ([site, url]) => {
+  if (site === 'custom' && !url) { chooseAssistant('builtin'); return }
+  void web.select(site, url)
+})
+onBeforeUnmount(() => { void web.dispose() })
 // 跟随标签的助手窗口：并排时在两栏之间点击不会让它来回切换；切到别的标签或组时才跟过去。
 const followDoc = ref<string | null>(null)
 watch(() => [stageDoc.value?.id, stagePaneIds.value.join()] as const, ([id]) => {
@@ -142,11 +156,12 @@ async function openConversationAt(target: { documentId: string; conversationId: 
   const shown = stagePaneIds.value.find(id => sourceId(id) === target.documentId)
   const doc = documentById(shown || target.documentId)
   if (!doc) return
+  if (!paneVisible(doc.id)) await openDocument(doc)
+  const panel = openBuiltin(doc.id)
+  if (!panel) return
   selectConversation(target.documentId, target.conversationId)
-  if (active.value?.id !== doc.id && !stagePaneIds.value.includes(doc.id)) await openDocument(doc)
-  followDoc.value = doc.id
-  const panel = aiPanels.value.find(item => item.doc === doc.id) || aiPanels.value.find(item => !item.doc)
-  if (panel) { if (!panel.doc) panel.conversation = undefined } else openAssistant(true)
+  if (panel.doc) panel.conversation = target.conversationId
+  whenBound(panel, instance => instance.focusPrompt())
 }
 function aiContext(panel: AiPanel) {
   const id = followedId(panel)
@@ -1304,16 +1319,34 @@ function finishRename(id: string, markId: string, name: string) {
   renameBookmark(sourceId(id), markId, name)
 }
 // ---- Assistant windows ------------------------------------------------------
-const aiInstances = new Map<string, any>()
-let focusAssistantPending: string | undefined
+type AssistantInstance = InstanceType<typeof AiPane>
+const aiInstances = new Map<string, AssistantInstance>()
+const pendingAssistant = new Map<string, (instance: AssistantInstance) => void>()
 function bindAi(key: string, value: any) {
-  if (value) aiInstances.set(key, value); else aiInstances.delete(key)
-  if (value && focusAssistantPending === key) { value.focusPrompt?.(); focusAssistantPending = undefined }
-  if (value && summarizePending) { summarizePending = false; void nextTick(() => value.summarize?.()) }
+  if (!value) { aiInstances.delete(key); return }
+  aiInstances.set(key, value)
+  pendingAssistant.get(key)?.(value)
+}
+function whenBound(panel: AiPanel, run: (instance: AssistantInstance) => void) {
+  const doc = followedId(panel)
+  function ready(instance: AssistantInstance) {
+    pendingAssistant.delete(panel.key)
+    void nextTick(() => {
+      if (aiInstances.get(panel.key) === instance && followedId(panel) === doc) run(instance)
+    })
+  }
+  const instance = aiInstances.get(panel.key)
+  if (instance) ready(instance)
+  else pendingAssistant.set(panel.key, ready)
 }
 // ---- 总结 ----
 // 草稿面板：盖在阅读区上，显示某一段总结对话写出来的文档。只是一个开关，内容在对话里。
 const draft = ref<{ documentId: string; conversationId: string } | null>(null)
+const showDraft = computed(() => {
+  const id = draft.value?.documentId
+  return paneIds.value.some(tab => sourceId(tab) === id) &&
+    (assistantMode.value === 'builtin' || visibleAi.value.some(panel => panel.doc && sourceId(panel.doc) === id))
+})
 const draftSaving = ref(false)
 const draftSummary = computed(() => draft.value ? chatState(draft.value.documentId, draft.value.conversationId).summary : undefined)
 const savedDraftDoc = computed(() => { const id = draftSummary.value?.savedId; return id ? documentById(id) : undefined })
@@ -1370,20 +1403,17 @@ async function saveDraft(text: string) {
 function reviseDraft(value: { quote: string; instruction: string }) {
   const target = draft.value
   if (!target) return
-  const panel = visibleAi.value.find(item => aiDocument(item)?.id === target.documentId)
-  const instance = panel && aiInstances.get(panel.key)
-  if (!instance?.revise) { notify('先打开这份文档的阅读助手。'); return }
-  void instance.revise(target.conversationId, `修改草稿里的这一段：\n> ${value.quote.replace(/\s*\n+\s*/g, '\n> ')}\n\n要求：${value.instruction}`)
+  reviseInAssistant(target, `修改草稿里的这一段：\n> ${value.quote.replace(/\s*\n+\s*/g, '\n> ')}\n\n要求：${value.instruction}`)
 }
-/** 有几处修改没对上原文：让助手对照草稿把它们重新给一遍。 */
 async function retryDraftEdits() {
   const target = draft.value
-  if (!target) return
-  const panel = visibleAi.value.find(item => aiDocument(item)?.id === target.documentId)
-  const instance = panel && aiInstances.get(panel.key)
-  if (!instance?.revise) { notify('先打开这份文档的阅读助手。'); return }
   const { RETRY_EDITS } = await import('./ai/summary')
-  void instance.revise(target.conversationId, RETRY_EDITS)
+  if (target && draft.value === target) reviseInAssistant(target, RETRY_EDITS)
+}
+function reviseInAssistant(target: { documentId: string; conversationId: string }, prompt: string) {
+  const id = paneIds.value.find(id => sourceId(id) === target.documentId)
+  const panel = id && openBuiltin(id)
+  if (panel) whenBound(panel, instance => instance.revise(target.conversationId, prompt))
 }
 function openSavedDraft() {
   const doc = savedDraftDoc.value
@@ -1398,24 +1428,15 @@ function outlineOf(documentId: string) {
   return (pane && readerInstances.get(pane)?.getOutline?.()) || []
 }
 /** 三个入口（文档库右键、阅读区右键、/summary）最后都到这里：打开这份文档的阅读助手，开一段总结对话。 */
-let summarizePending = false
 async function summarizeDocument(doc?: Doc) {
   if (doc && active.value?.id !== doc.id) await openDocument(doc)
-  if (!active.value) return
-  openAssistant(true)
-  const instance = focusedAssistant()
-  if (instance?.summarize) void nextTick(() => instance.summarize())
-  else summarizePending = true
-}
-/** The assistant window showing the focused document (a following one first). */
-function focusedAssistant() {
-  const id = active.value?.id
-  const panel = visibleAi.value.find(panel => !panel.doc) || visibleAi.value.find(panel => panel.doc === id)
-  return panel ? aiInstances.get(panel.key) : undefined
+  const id = doc?.id ?? active.value?.id
+  const panel = id && openBuiltin(id)
+  if (panel) whenBound(panel, instance => instance.summarize())
 }
 function assistantFor(element: EventTarget | null) {
   const key = element instanceof Element ? element.closest<HTMLElement>('[data-panel-key^="ai:"]')?.dataset.panelKey : undefined
-  return key ? aiInstances.get(key) : focusedAssistant()
+  return key ? aiInstances.get(key) : undefined
 }
 const { aiWidth, startWidthDrag, moveWidthDrag, endWidthDrag, resetPanelWidth } = useAssistantWidth(aiPanels, {
   onDragChange(dragging) {
@@ -1424,25 +1445,54 @@ const { aiWidth, startWidthDrag, moveWidthDrag, endWidthDrag, resetPanelWidth } 
   },
   ...panelMotion.widthHooks,
 })
-function openAssistant(focus = false, pinned: string | null = null) {
-  if (!active.value) return
-  let panel = pinned ? visibleAi.value.find(item => item.doc === pinned) : visibleAi.value.find(item => !item.doc) || visibleAi.value.find(item => item.doc === active.value?.id)
-  if (!panel) {
-    if (aiPanels.value.length >= MAX_AI_PANELS) { notify(`最多同时打开 ${MAX_AI_PANELS} 个阅读助手。`); return }
-    panel = { key: `ai:${crypto.randomUUID()}`, doc: pinned, width: aiWidth() }
-    aiPanels.value = [...aiPanels.value, panel]
-  }
-  if (focus) {
-    const instance = aiInstances.get(panel.key)
-    if (instance) void nextTick(() => instance.focusPrompt?.())
-    else focusAssistantPending = panel.key
-  }
+function rememberMode(mode: Mode) {
+  choice.value = { mode, defaultAssistant: preferences.value.assistant.defaultAssistant }
 }
-function closeAiPanel(key: string) { aiPanels.value = aiPanels.value.filter(panel => panel.key !== key); aiInstances.delete(key) }
+function chooseAssistant(mode: Mode) {
+  const next = selectAssistant(mode, preferences.value.assistant.customUrl)
+  if (next === 'settings') { openSettings('ai'); return }
+  if (next === assistantMode.value) return
+  const panel = following.value
+  if (panel && next !== 'builtin') setPanelSide(panel.key, 0)
+  rememberMode(next)
+  if (panel && next === 'builtin') whenBound(panel, instance => instance.focusPrompt())
+}
+async function clearWebLogin() {
+  await web.clear()
+  rememberMode('builtin')
+}
+function openAssistant(focus = false, pinned: string | null = null, mode = assistantMode.value, tabId = active.value?.id) {
+  if (!tabId) return
+  const route = routeAssistant(aiPanels.value, tabId, mode, pinned)
+  if (route.kind === 'full') { notify(`最多同时打开 ${MAX_AI_PANELS} 个阅读助手。`); return }
+  let panel: AiPanel
+  if (route.kind === 'create') {
+    panel = { key: `ai:${crypto.randomUUID()}`, doc: route.doc, width: aiWidth() }
+    if (!panel.doc) rememberMode(route.mode)
+    aiPanels.value = [...aiPanels.value, panel]
+  } else panel = route.panel
+  if (focus && route.mode === 'builtin') whenBound(panel, instance => instance.focusPrompt())
+  return panel
+}
+function openBuiltin(id: string) {
+  if (!paneVisible(id)) return
+  const pinned = visibleAi.value.find(item => item.doc === id)
+  if (pinned) return pinned
+  const panel = following.value || openAssistant(false, null, 'builtin', id)
+  if (!panel) return
+  followDoc.value = id
+  rememberMode('builtin')
+  return panel
+}
+function closeAiPanel(key: string) {
+  pendingAssistant.delete(key)
+  aiPanels.value = aiPanels.value.filter(panel => panel.key !== key)
+  aiInstances.delete(key)
+}
 function toggleAssistant() {
-  const id = active.value?.id
-  const panel = visibleAi.value.find(item => !item.doc) || visibleAi.value.find(item => item.doc === id)
-  if (panel) closeAiPanel(panel.key)
+  if (!active.value) return
+  const route = routeAssistant(aiPanels.value, active.value.id, assistantMode.value)
+  if (route.kind === 'reuse') closeAiPanel(route.panel.key)
   else openAssistant(true)
 }
 // A window pinned to one document remembers its own conversation; a window that follows the
@@ -1750,13 +1800,14 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', trackShift, true
 function selectedContext(value: typeof selection.value) {
   dismissCaptureQuick()
   const previous = selection.value
+  const builtin = assistantMode.value === 'builtin'
   // 截了一张图：提一句右键拖动截图（这份文档没开的话），或者按住 Shift 可以再加一张。
-  if (active.value && (value?.image || value?.imagePending)) {
+  if (builtin && active.value && (value?.image || value?.imagePending)) {
     if (shiftCapture) hintLearned('shift-capture')
     else if (!rightCaptureDocs.value.has(sourceId(active.value.id))) offerHint('right-capture', ['右键菜单'], '可开启「右键拖动截图」')
     else offerHint('shift-capture', ['Shift'], '按住后框选，保留上一张截图')
   }
-  if (shiftCapture && active.value && previous && (value?.image || value?.imagePending) && toRaw(previous) !== toRaw(value)) {
+  if (builtin && shiftCapture && active.value && previous && (value?.image || value?.imagePending) && toRaw(previous) !== toRaw(value)) {
     const key = sourceId(active.value.id)
     if (previous.image) keepImage(key, previous.image)
     else void previous.imagePending?.then(image => { if (image) keepImage(key, image) }, () => { /* 那张没截成 */ })
@@ -1775,6 +1826,7 @@ function selectedContext(value: typeof selection.value) {
   // A framed region: a PDF crop, or a Markdown region (its screenshot plus the text under it).
   if (value?.image || value?.imagePending || value?.rect?.space === 'markdown') {
     selectionAction.value = undefined
+    if (!builtin) return
     if (preferences.value.pdf.quickAskOnCapture && active.value) {
       const frame = reader.value?.getCaptureFrame?.(value) || value.captureFrame
       if (frame) {
@@ -2064,7 +2116,7 @@ async function setMarkdownFontSize(value: number) {
 }
 /* 在 Vue 改变面板布局之前锁定阅读区的屏幕位置；新位图与最终布局一起提交。
    窄屏下右侧面板是浮层，不占阅读宽度。 */
-watch([sidebarOpen, aiOpen, chromeCollapsed], panelMotion.beforePanelChange, { flush: 'sync' })
+watch([sidebarOpen, () => visibleAi.value.length, chromeCollapsed], panelMotion.beforePanelChange, { flush: 'sync' })
 function paneResizeStart(element: Element, entering: boolean) { panelMotion.paneResizeStart(element, entering) }
 function paneResizeEnd(element: Element, cancelled = false) { panelMotion.paneResizeEnd(element, cancelled) }
 function openSettings(tab: typeof settingsTab.value = 'appearance') { settingsTab.value = tab; settingsOpen.value = true }
@@ -2112,6 +2164,7 @@ onMounted(() => { if (!loadTour().hidden) tourTimer = setTimeout(() => { if (!to
 async function openTour() { settingsOpen.value = false; tourOpen.value = false; await nextTick(); tourFull.value = true; tourOpen.value = true }
 onBeforeUnmount(() => clearTimeout(tourTimer))
 watch(settingsOpen, value => { nudgeGlassMotion(560); if (!value && captureQuick.value) monitorCaptureQuick() })
+watch(assistantMode, mode => { if (mode !== 'builtin') dismissCaptureQuick() })
 watch(() => preferences.value.pdf.quickAskOnCapture, value => { if (!value) dismissCaptureQuick() })
 
 // ---- Esc 停止回答 ----
@@ -2207,7 +2260,7 @@ function keydown(event: KeyboardEvent) {
   let action = matchShortcut(event, preferences.value)
   if (!action && active.value) {
     const candidate = matchShortcut(event, preferences.value, { scope: 'ai' })
-    if (candidate === 'aiStop' || (aiOpen.value && event.target instanceof Element && event.target.closest('.ai-pane'))) action = candidate
+    if (candidate === 'aiStop' || (event.target instanceof Element && event.target.closest('.ai-pane:not(.web-pane)'))) action = candidate
   }
   if (!action) {
     if (binding === 'Ctrl+KeyF' || binding === 'F11') event.preventDefault()
@@ -2256,8 +2309,8 @@ function keydown(event: KeyboardEvent) {
     case 'inkPen': reader.value?.pickInk?.('pen'); break
     case 'inkHighlighter': reader.value?.pickInk?.('highlighter'); break
     case 'inkUnderline': reader.value?.pickInk?.('underline'); break
-    case 'aiSend': assistantFor(event.target)?.send?.(); break
-    case 'aiStop': if (active.value) stopChat(active.value.id); break
+    case 'aiSend': assistantFor(event.target)?.send(); break
+    case 'aiStop': if (active.value) stopChat(sourceId(active.value.id)); break
   }
 }
 let wheelTimer: ReturnType<typeof setTimeout> | undefined
@@ -2559,9 +2612,12 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
             <section v-for="id in (multiPanel ? paneIds.filter(id => !readerCache.some(entry => entry.id === id)) : [])" :key="`pending:${id}`" class="reader-pane pending" :style="{ order: panelOrder(`doc:${id}`) }"><div class="reader-overlay"><GeoLoader /><p>正在打开 {{ tabDoc(id)?.name }}…</p></div></section>
             <section v-for="panel in stageAi" :key="panel.key" class="ai-panel" :class="{ lifted: draggingPanel === panel.key, 'with-side': (panel.side || 0) > 0, 'side-animating': sideAnimating.has(panel.key) }" :style="{ order: panelOrder(panel.key), width: `${panel.width + (panel.side || 0)}px`, '--panel-width': `${panel.width + (panel.side || 0)}px` }" :data-panel-key="panel.key">
               <div class="panel-resizer" :data-edge="panelOrder(panel.key) === 0 && multiPanel ? 'right' : 'left'" role="separator" aria-orientation="vertical" aria-label="拖动调整阅读助手宽度" data-tip="拖动调整宽度，双击恢复" @pointerdown.stop="startWidthDrag($event, panel.key)" @pointermove="moveWidthDrag" @pointerup="endWidthDrag" @pointercancel="endWidthDrag" @dblclick="resetPanelWidth(panel)" />
-              <AiPane v-if="aiDocument(panel)" :ref="value => bindAi(panel.key, value)" data-glass-interactive="panel" :document="aiDocument(panel)!" :context="aiContext(panel)" :conversation-id="panel.conversation" :draggable="multiPanel" :get-outline="outlineOf" :draft-open="!!draft && draft.documentId === aiDocument(panel)!.id" @draft="value => toggleDraft(aiDocument(panel)!.id, value)" :send-shortcut="preferences.shortcuts.aiSend ? shortcut('aiSend') : ''" :consume-capture="consumeSelection" @settings="openSettings('ai')" @manage="managerOpen = true" @close="closeAiPanel(panel.key)" @jump="value => jump(value, followedId(panel))" @clear-selection="clearPaneSelection(followedId(panel))" @conversation="id => setPanelConversation(panel.key, id)" @grab="startPanelDrag($event, panel.key)" :alternatives="aiAlternatives(panel)" :library="libraryIndex" @switch-document="id => switchAiDocument(panel, id)" @open-conversation="openConversationAt" @side="width => setPanelSide(panel.key, width)" @motion-start="paneResizeStart" @motion-end="paneResizeEnd" />
+              <WebAssistantPane v-if="!panel.doc && assistantMode !== 'builtin'" data-glass-interactive="panel"
+                :mode="assistantMode" :draggable="multiPanel" :phase="web.phase.value" :uncovered="web.uncovered.value"
+                @select="chooseAssistant" @layout="web.layout" @retry="web.retry" @grab="startPanelDrag($event, panel.key)" @close="closeAiPanel(panel.key)" />
+              <AiPane v-else-if="aiDocument(panel)" :following="!panel.doc" @select-assistant="chooseAssistant" :ref="value => bindAi(panel.key, value)" data-glass-interactive="panel" :document="aiDocument(panel)!" :context="aiContext(panel)" :conversation-id="panel.conversation" :draggable="multiPanel" :get-outline="outlineOf" :draft-open="!!draft && draft.documentId === aiDocument(panel)!.id" @draft="value => toggleDraft(aiDocument(panel)!.id, value)" :send-shortcut="preferences.shortcuts.aiSend ? shortcut('aiSend') : ''" :consume-capture="consumeSelection" @settings="openSettings('ai')" @manage="managerOpen = true" @close="closeAiPanel(panel.key)" @jump="value => jump(value, followedId(panel))" @clear-selection="clearPaneSelection(followedId(panel))" @conversation="id => setPanelConversation(panel.key, id)" @grab="startPanelDrag($event, panel.key)" :alternatives="aiAlternatives(panel)" :library="libraryIndex" @switch-document="id => switchAiDocument(panel, id)" @open-conversation="openConversationAt" @side="width => setPanelSide(panel.key, width)" @motion-start="paneResizeStart" @motion-end="paneResizeEnd" />
             </section>
-            <SummaryDraft v-if="draft && paneIds.some(id => sourceId(id) === draft!.documentId)" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documentById(draft.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
+            <SummaryDraft v-if="draft && showDraft" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documentById(draft.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
           </TransitionGroup>
           <div v-if="selection && !captureQuick && !aiOpen && selection.image" class="selection-context"><AppIcon name="crop" :size="16" /><span>{{ captureLabel(selection) }}</span><button @click="openAssistant(true)"><AppIcon name="sparkle" :size="15" />问阅读助手</button><button class="icon-button" @click="clearSelection" data-tip="清除选区" aria-label="清除选区"><AppIcon name="close" :size="14" /></button></div>
         </section>
@@ -2600,7 +2656,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
       <div v-else-if="removeTarget" class="dialog-backdrop" @click.self="removeTarget = null"><section v-trap="'.dialog-actions button'" class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" tabindex="-1"><div class="dialog-icon"><AppIcon name="trash" :size="24" /></div><h2 id="remove-title">从文档库移除？</h2><p>「{{ removeTarget.name }}」的阅读记录与标签会被移除，原文件仍保留在电脑上。</p><div class="dialog-actions"><button @click="removeTarget = null">取消</button><button class="danger-button" @click="removeDocument()">移除文档</button></div></section></div>
     </Transition>
     <Transition name="settings-pop">
-      <SettingsDialog v-if="settingsOpen" :initial-tab="settingsTab" @close="settingsOpen = false" @ai-saved="aiSettingsSaved" @tour="openTour" @manage="settingsOpen = false; managerOpen = true" />
+      <SettingsDialog v-if="settingsOpen" :clear-web-login="clearWebLogin" :clearing-web="web.clearing.value" :initial-tab="settingsTab" @close="settingsOpen = false" @ai-saved="aiSettingsSaved" @tour="openTour" @manage="settingsOpen = false; managerOpen = true" />
     </Transition>
     <ConversationManager v-if="managerOpen" :documents="managerBooks" @close="managerOpen = false" @open-conversation="openConversationAt" @open-document="openDocumentById" @notify="notify" />
     <TourPlayer v-if="tourOpen" :start-full="tourFull" @close="tourOpen = false" />
