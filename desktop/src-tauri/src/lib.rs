@@ -1,3 +1,4 @@
+mod browser_pdf;
 mod credentials;
 mod db;
 mod files;
@@ -8,9 +9,11 @@ mod updater;
 
 use db::{Document,DocumentPatch,Imported,Library,Result};
 use std::{path::{Path,PathBuf},sync::{Arc,Mutex}};
-use tauri::{ipc::{Channel,Response},Manager,State};
+use tauri::{ipc::{Channel,Response},Emitter,Manager,State};
 
 struct AppState {
+    inbox: Arc<browser_pdf::Inbox>,
+    inbox_dir: PathBuf,
     library: Arc<Mutex<Library>>,
     credentials: Arc<Mutex<credentials::Credentials>>,
     bridge: Arc<native_bridge::NativeBridge>,
@@ -208,16 +211,54 @@ async fn http_cancel(window: tauri::Window,state: State<'_,AppState>,id: String)
     state.http.cancel(&id).await
 }
 
+fn focus_main(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let window = app.get_window("main").ok_or(tauri::Error::WindowNotFound)?;
+    window.show()?;
+    if window.is_minimized()? { window.unminimize()?; }
+    window.set_focus()
+}
+
+#[tauri::command]
+fn browser_pdf_next(window: tauri::Window, state: State<'_,AppState>) -> Result<Option<browser_pdf::ExternalPdf>> {
+    main_window(&window)?;
+    state.inbox.next(&state.inbox_dir)
+}
+
+#[tauri::command]
+fn browser_pdf_finish(window: tauri::Window, state: State<'_,AppState>, id: String, ok: bool) -> Result<()> {
+    main_window(&window)?;
+    state.inbox.finish(&state.inbox_dir, &id, ok, || focus_main(window.app_handle()).is_ok())
+}
+
 pub fn run() {
     // 0.10.1 → 0.10.2 改名过渡：以旧名 开智.exe 启动的新程序转交给 OpenIntelligence.exe 后退出。
     #[cfg(windows)] if updater::migrate_legacy() { return; }
-    tauri::Builder::default()
+    // 单实例回调可能早于 setup 和主窗口，冷、热启动共用同一个队列。
+    let inbox = Arc::new(browser_pdf::Inbox::default());
+    let args = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>();
+    let pending = inbox.enqueue(&args);
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init({
+        let inbox = inbox.clone();
+        move |app, argv, _cwd| {
+            if argv.len() == 1 {
+                let _ = focus_main(app);
+            } else if inbox.enqueue(&argv) {
+                let _ = app.emit_to("main", "browser-pdf-pending", ());
+            }
+        }
+    }));
+    builder
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             // 免安装版上次自动更新换下的旧文件，启动后再删。
             #[cfg(windows)] std::thread::spawn(updater::remove_leftovers);
             let data_dir = app.path().app_data_dir()?;
-            let library = Library::open(&data_dir.join("library.sqlite3"), &app.path().app_local_data_dir()?).map_err(std::io::Error::other)?;
+            let local_data_dir = app.path().app_local_data_dir()?;
+            let library = Library::open(&data_dir.join("library.sqlite3"), &local_data_dir).map_err(std::io::Error::other)?;
+            let inbox_dir = local_data_dir.join("browser-inbox");
+            browser_pdf::cleanup(&inbox_dir, &library, std::time::SystemTime::now());
             let resource_dir = app.path().resource_dir()?;
             let bundled_host = resource_dir.join("native-host").join("PdfCopilotHost.exe");
             let host = if bundled_host.is_file() { bundled_host } else {
@@ -226,6 +267,7 @@ pub fn run() {
             };
             let render = Arc::new(render_guard::Guard::default());
             app.manage(AppState {
+                inbox, inbox_dir,
                 library: Arc::new(Mutex::new(library)),
                 credentials: Arc::new(Mutex::new(credentials::Credentials::new(data_dir.join("credentials")))),
                 bridge: Arc::new(native_bridge::NativeBridge::default()),host,
@@ -238,6 +280,7 @@ pub fn run() {
             let args = render_guard::browser_args(config.additional_browser_args.as_deref().unwrap_or(""), graphite);
             let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.additional_browser_args(&args).build()?;
             render_guard::watch(&window, render, data_dir, graphite);
+            if pending { let _ = app.emit_to("main", "browser-pdf-pending", ()); }
             Ok(())
         })
         .on_window_event(|window,event| {
@@ -247,6 +290,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![list_documents,import_documents,list_temporary_documents,set_documents_temporary,purge_temporary_document,save_summary,reveal_document,read_document,update_document,rename_document,remove_document,read_asset,index_document,get_setting,set_setting,get_credential,set_credential,native_connect,native_send,native_disconnect,http_start,http_cancel,render_recovered,render_status,render_set_graphite,
+            browser_pdf_next,browser_pdf_finish,
             updater::update_status,updater::update_check,updater::update_download,updater::update_cancel,updater::update_install,updater::update_open_page])
         .run(tauri::generate_context!())
         .expect("开智启动失败");

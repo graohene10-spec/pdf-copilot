@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-pdf-finish"
+description = "Enables the browser_pdf_finish command without any pre-configured scope."
+commands.allow = ["browser_pdf_finish"]
+
+[[permission]]
+identifier = "deny-browser-pdf-finish"
+description = "Denies the browser_pdf_finish command without any pre-configured scope."
+commands.deny = ["browser_pdf_finish"]
