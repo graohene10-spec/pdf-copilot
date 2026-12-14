@@ -11,6 +11,7 @@
 //   result  读结果的方式，见 ui-check.mjs 的 READERS
 //   minutes 超时（分钟），默认 20
 export const CHECKS = [
+  { name: 'temporary-storage', file: 'temporary-storage-ui-check.mjs', what: '临时文档存储：旧库兼容、混批查重、转正、并发删除、桌面命令参数' },
   // ---- 新的检查（各自有逐项的报告） ------------------------------------------------------------------
   { name: 'group-fold', file: 'group-fold-ui-check.mjs', what: '文档库分组折叠：五种风格、深浅、卡片与列表、键盘焦点、筛选、重载、框选和拖排', args: c => [c.out, String(c.port)], result: 'report' },
   { name: 'assistant-keys', file: 'assistant-keys-ui-check.mjs', what: '阅读助手：↑↓ 翻发过的问题、双击问题进编辑、Esc 停回答（和放映 / 全屏的先后）、回答下面三颗按钮', args: c => [c.out], result: 'assistant-keys' },

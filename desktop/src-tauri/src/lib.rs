@@ -6,7 +6,7 @@ mod native_bridge;
 mod render_guard;
 mod updater;
 
-use db::{Document,DocumentPatch,Library,Result};
+use db::{Document,DocumentPatch,Imported,Library,Result};
 use std::{path::{Path,PathBuf},sync::{Arc,Mutex}};
 use tauri::{ipc::{Channel,Response},Manager,State};
 
@@ -42,9 +42,27 @@ async fn list_documents(window: tauri::Window, state: State<'_,AppState>, query:
 }
 
 #[tauri::command]
-async fn import_documents(window: tauri::Window, state: State<'_,AppState>, paths: Vec<String>) -> Result<Vec<Document>> {
+async fn import_documents(window: tauri::Window, state: State<'_,AppState>, paths: Vec<String>, temporary: Option<bool>, external_name: Option<String>) -> Result<Vec<Imported>> {
     main_window(&window)?;
-    library_operation(state.library.clone(),move |library| library.import(paths)).await
+    library_operation(state.library.clone(),move |library| library.import_documents(paths, temporary.unwrap_or(false), external_name.as_deref())).await
+}
+
+#[tauri::command]
+async fn list_temporary_documents(window: tauri::Window, state: State<'_,AppState>) -> Result<Vec<Document>> {
+    main_window(&window)?;
+    library_operation(state.library.clone(), |library| library.list_temporary()).await
+}
+
+#[tauri::command]
+async fn set_documents_temporary(window: tauri::Window, state: State<'_,AppState>, ids: Vec<String>, temporary: bool) -> Result<Vec<Document>> {
+    main_window(&window)?;
+    library_operation(state.library.clone(), move |library| library.set_temporary(ids, temporary)).await
+}
+
+#[tauri::command]
+async fn purge_temporary_document(window: tauri::Window, state: State<'_,AppState>, id: String) -> Result<()> {
+    main_window(&window)?;
+    library_operation(state.library.clone(), move |library| library.purge_temporary(&id)).await
 }
 
 /// 把助手写的总结存成 Markdown，放在原文档旁边，再加入文档库。只能写在文档库里某份文档所在的文件夹里，文件名由这里生成。
@@ -199,7 +217,7 @@ pub fn run() {
             // 免安装版上次自动更新换下的旧文件，启动后再删。
             #[cfg(windows)] std::thread::spawn(updater::remove_leftovers);
             let data_dir = app.path().app_data_dir()?;
-            let library = Library::open(&data_dir.join("library.sqlite3")).map_err(std::io::Error::other)?;
+            let library = Library::open(&data_dir.join("library.sqlite3"), &app.path().app_local_data_dir()?).map_err(std::io::Error::other)?;
             let resource_dir = app.path().resource_dir()?;
             let bundled_host = resource_dir.join("native-host").join("PdfCopilotHost.exe");
             let host = if bundled_host.is_file() { bundled_host } else {
@@ -228,7 +246,7 @@ pub fn run() {
                 window.state::<AppState>().http.cancel_all();
             }
         })
-        .invoke_handler(tauri::generate_handler![list_documents,import_documents,save_summary,reveal_document,read_document,update_document,rename_document,remove_document,read_asset,index_document,get_setting,set_setting,get_credential,set_credential,native_connect,native_send,native_disconnect,http_start,http_cancel,render_recovered,render_status,render_set_graphite,
+        .invoke_handler(tauri::generate_handler![list_documents,import_documents,list_temporary_documents,set_documents_temporary,purge_temporary_document,save_summary,reveal_document,read_document,update_document,rename_document,remove_document,read_asset,index_document,get_setting,set_setting,get_credential,set_credential,native_connect,native_send,native_disconnect,http_start,http_cancel,render_recovered,render_status,render_set_graphite,
             updater::update_status,updater::update_check,updater::update_download,updater::update_cancel,updater::update_install,updater::update_open_page])
         .run(tauri::generate_context!())
         .expect("开智启动失败");

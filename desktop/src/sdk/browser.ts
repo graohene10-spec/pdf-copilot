@@ -1,4 +1,4 @@
-import type { Doc, Library } from './types';
+import type { Doc, Imported, ImportMode, Library } from './types';
 type RecordData = { doc: Doc; data: Uint8Array; text: string };
 const MAX_BYTES = 256 * 1024 * 1024;
 let connection: Promise<IDBDatabase> | null = null;
@@ -23,29 +23,94 @@ async function request<T>(store: string, mode: IDBTransactionMode, action: (s: I
   });
 }
 async function get(id: string) {
-  const result = await request<RecordData | undefined>('documents', 'readonly', s => s.get(id));
-  if (!result) throw new Error('文档已从库中移除。');
-  return result;
+  return current((await db()).transaction('documents').objectStore('documents'), id);
 }
-async function put(record: RecordData) { await request('documents', 'readwrite', s => s.put(record)); return record.doc; }
-export async function importFiles(files: File[]): Promise<Doc[]> {
-  const records = await request<RecordData[]>('documents', 'readonly', s => s.getAll());
-  const docs: Doc[] = [];
+function result<T>(op: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    op.onsuccess = () => resolve(op.result);
+    op.onerror = () => reject(op.error);
+  });
+}
+// 读、改、写共用一个事务。回调中只等待该事务的 IDB 请求。
+async function writeDocuments<T>(action: (store: IDBObjectStore) => Promise<T>, stores = ['documents']): Promise<T> {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(stores, 'readwrite');
+    tx.onabort = () => reject(tx.error);
+    action(tx.objectStore('documents')).then(value => {
+      tx.oncomplete = () => resolve(value);
+    }, error => {
+      tx.abort();
+      reject(error);
+    });
+  });
+}
+async function current(store: IDBObjectStore, id: string): Promise<RecordData> {
+  const record = await result(store.get(id));
+  if (!record) throw new Error('文档已从库中移除。');
+  return record;
+}
+function change(id: string, apply: (record: RecordData) => void) {
+  return writeDocuments(async store => {
+    const record = await current(store, id);
+    apply(record);
+    store.put(record);
+    return record.doc;
+  });
+}
+
+export function mergeImports(records: RecordData[], incoming: RecordData[], mode: ImportMode) {
+  const changes: RecordData[] = [], docs: Imported[] = [];
+  const seen = new Set<string>();
+  for (const item of incoming) {
+    const { path, size, modifiedAt } = item.doc;
+    const duplicate = records.find(r => r.doc.path === path && r.doc.size === size && r.doc.modifiedAt === modifiedAt);
+    const record = duplicate || item;
+    if (seen.has(record.doc.id)) continue;
+    seen.add(record.doc.id);
+    const previous = !duplicate ? 'new' : duplicate.doc.temporary ? 'temporary' : 'library';
+    const temporary = mode === 'temporary' && previous !== 'library';
+    if (!duplicate) records.push(item);
+    if (!duplicate || !!record.doc.temporary !== temporary) {
+      record.doc.temporary = temporary;
+      changes.push(record);
+    }
+    docs.push({ ...record.doc, previous });
+  }
+  return { changes, docs };
+}
+
+export async function importFiles(files: File[], mode: ImportMode = 'library'): Promise<Imported[]> {
+  const incoming: RecordData[] = [];
+  if (files.length > 200) throw new Error('一次最多导入 200 份文档');
+  let markdownBytes = 0;
   for (const file of files) {
     const lower = file.name.toLowerCase();
-    if (!/\.(pdf|md|markdown)$/.test(lower)) continue;
+    if (!/\.(pdf|md|markdown|mdown)$/.test(lower)) throw new Error('只支持 PDF 和 Markdown 文档');
     if (file.size > MAX_BYTES) throw new Error('单个文档不能超过 256 MB。');
     const kind = lower.endsWith('.pdf') ? 'pdf' : 'markdown';
+    if (kind === 'markdown') {
+      if (file.size > 16 * 1024 * 1024) throw new Error('文档超过原型的大小限制');
+      markdownBytes += file.size;
+      if (markdownBytes > 64 * 1024 * 1024) throw new Error('一次导入的 Markdown 总大小不能超过 64 MiB');
+    }
     const data = new Uint8Array(await file.arrayBuffer());
-    if (kind === 'pdf' && !new TextDecoder().decode(data.slice(0,1024)).includes('%PDF-')) throw new Error('文件不是有效的 PDF。');
-    const duplicate = records.find(r => r.doc.path === file.name && r.doc.size === file.size && r.doc.modifiedAt === file.lastModified);
-    if (duplicate) { docs.push(duplicate.doc); continue; }
+    if (kind === 'pdf' && new TextDecoder().decode(data.subarray(0,5)) !== '%PDF-') throw new Error('文件不是有效的 PDF。');
     const doc: Doc = { id: crypto.randomUUID(), name: file.name, kind, path: file.name, size: file.size, modifiedAt: file.lastModified, addedAt: Date.now(), lastOpenedAt: 0, progress: 0, page: 1, pageCount: 0, tags: [], starred: false };
-    const record = { doc, data, text: kind === 'markdown' ? new TextDecoder().decode(data) : '' };
-    docs.push(await put(record));
-    records.push(record);
+    incoming.push({ doc, data, text: kind === 'markdown' ? new TextDecoder('utf-8', { fatal: true }).decode(data) : '' });
   }
-  return [...new Map(docs.map(doc => [doc.id, doc])).values()];
+  return writeDocuments(async store => {
+    const { changes, docs } = mergeImports(await result(store.getAll()), incoming, mode);
+    for (const record of changes) store.put(record);
+    return docs;
+  });
+}
+
+export function documentSetting(key: string, id: string) {
+  const scan = 'pdf.aiscan.' + id;
+  if (key.startsWith(scan + '.')) return /^\d+$/.test(key.slice(scan.length + 1));
+  return ['bookmarks.v1.', 'cover.v1.', 'ink.v1.', 'pdf.references.', 'pdf.aiscan.', 'md.references.', 'ai.conversations.v1.', 'learn.map.v1.']
+    .some(prefix => key === prefix + id);
 }
 let seed: Promise<void> | null = null;
 async function seedSamples() {
@@ -65,40 +130,72 @@ export const browserLibrary: Library = {
     await (seed ||= seedSamples());
     const records = await request<RecordData[]>('documents', 'readonly', s => s.getAll());
     const q = query.trim().toLocaleLowerCase();
-    return records.filter(r => !q || [r.doc.name,...r.doc.tags,r.text].join(' ').toLocaleLowerCase().includes(q)).map(r => r.doc).sort((a,b) => b.lastOpenedAt - a.lastOpenedAt || b.addedAt - a.addedAt);
+    return records.filter(r => !r.doc.temporary && (!q || [r.doc.name,...r.doc.tags,r.text].join(' ').toLocaleLowerCase().includes(q))).map(r => r.doc).sort((a,b) => b.lastOpenedAt - a.lastOpenedAt || b.addedAt - a.addedAt);
   },
-  importDocuments() {
+  async listTemporary() {
+    const records = await request<RecordData[]>('documents', 'readonly', s => s.getAll());
+    return records.filter(r => r.doc.temporary).map(r => r.doc)
+      .sort((a,b) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt));
+  },
+  setTemporary(ids, temporary) {
+    return writeDocuments(async store => {
+      const docs: Doc[] = [];
+      for (const id of ids) {
+        const record = await current(store, id);
+        record.doc.temporary = temporary;
+        store.put(record);
+        docs.push(record.doc);
+      }
+      return docs;
+    });
+  },
+  purgeTemporary(id) {
+    return writeDocuments(async store => {
+      if (!(await current(store, id)).doc.temporary) throw new Error('删除失败');
+      const settings = store.transaction.objectStore('settings');
+      for (const key of await result(settings.getAllKeys())) {
+        if (typeof key === 'string' && documentSetting(key, id)) settings.delete(key);
+      }
+      store.delete(id);
+    }, ['documents', 'settings']);
+  },
+  importDocuments(mode = 'library') {
     return new Promise((resolve, reject) => {
       const input = document.createElement('input'); input.type = 'file'; input.accept = '.pdf,.md,.markdown'; input.multiple = true;
       input.addEventListener('cancel', () => resolve([]), { once: true });
-      input.addEventListener('change', () => { importFiles(Array.from(input.files || [])).then(resolve,reject); }, { once: true });
+      input.addEventListener('change', () => { importFiles(Array.from(input.files || []), mode).then(resolve,reject); }, { once: true });
       input.click();
     });
   },
   async read(id) { return (await get(id)).data.slice(); },
-  async update(id, patch) {
-    const record = await get(id);
-    for (const key of ['tags','starred','progress','page','pageCount','lastOpenedAt'] as const) if (patch[key] !== undefined) Object.assign(record.doc, { [key]: patch[key] });
-    return put(record);
+  update(id, patch) {
+    return change(id, record => {
+      for (const key of ['tags','starred','progress','page','pageCount','lastOpenedAt'] as const) if (patch[key] !== undefined) Object.assign(record.doc, { [key]: patch[key] });
+    });
   },
-  async remove(id) { await request('documents', 'readwrite', s => s.delete(id)); },
+  remove(id) {
+    return writeDocuments(async store => {
+      if ((await current(store, id)).doc.temporary) throw new Error('删除失败');
+      store.delete(id);
+    });
+  },
   async readAsset() { throw new Error('浏览器预览不能读取文档旁的图片；桌面版本支持本地相对图片。'); },
-  async index(id, text) { const record = await get(id); record.text = text.slice(0,2000000); await put(record); },
+  async index(id, text) { await change(id, record => { record.text = text.slice(0,2000000); }); },
   async getSetting(key) { return (await request<string | undefined>('settings', 'readonly', s => s.get(key))) ?? null; },
   async setSetting(key,value) { await request('settings', 'readwrite', s => s.put(value,key)); },
   // 浏览器预览没有文件夹：总结直接放进这里的文档库。
   async saveSummary(id, text, replace, name) {
     const source = (await get(id)).doc;
     if (replace) await request('documents', 'readwrite', s => s.delete(replace)).catch(() => {});
-    const [doc] = await importFiles([new File([text], `${name || `${source.name.replace(/\.[^.]+$/, '')} · 总结`}.md`, { type: 'text/markdown' })]);
-    if (!doc) throw new Error('总结没有加入文档库');
+    const [{previous, ...doc}] = await importFiles([new File([text], `${name || `${source.name.replace(/\.[^.]+$/, '')} · 总结`}.md`, { type: 'text/markdown' })]);
     return doc;
   },
   async rename(id, name) {
-    const record = await get(id), stem = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim();
+    const stem = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim();
     if (!stem) throw new Error('名字不能为空');
-    record.doc.name = stem + (record.doc.name.match(/\.[^.]+$/)?.[0] || '');
-    return put(record);
+    return change(id, record => {
+      record.doc.name = stem + (record.doc.name.match(/\.[^.]+$/)?.[0] || '');
+    });
   },
   async reveal() { throw new Error('浏览器预览里没有文件夹；桌面版本可以打开。'); },
 };
