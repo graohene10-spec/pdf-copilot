@@ -3,6 +3,7 @@
  */
 import { computed, ref } from 'vue'
 import { library } from '../sdk'
+import { forgetSetting, removeId } from './shared.ts'
 
 type Group = { id: string; name: string }
 const KEY = 'library.groups.v1'
@@ -40,6 +41,10 @@ export async function loadGroups() {
   } catch { /* 没有记录就是还没分过组 */ }
 }
 function save() { return library.setSetting(KEY, JSON.stringify({ groups: groups.value, members: members.value })) }
+export async function forgetDocument(id: string) {
+  delete members.value[id]
+  await forgetSetting(KEY, id, (value: { members?: Record<string, string> }) => removeId(value.members || {}, id))
+}
 const clean = (name: string) => name.trim().slice(0, 40)
 export async function createGroup(name: string) {
   const value = clean(name)

@@ -6,14 +6,18 @@ import { buildRows, replaceVisibleOrder } from './library/sections'
 import GroupHeading from './components/GroupHeading.vue'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
 import { size, progressPercent, stemOf } from './library/document-display'
-import type { Doc } from './sdk/types'
+import type { Doc, Imported } from './sdk/types'
+import { connectImports, importAndOpen } from './library/imports'
+import { applyDocument, isTemporary, loadTemporary, temporaryDocuments, updateMetadata } from './library/temporary'
+import { sweepTemporary } from './library/purge'
+import { forgetLocal, forgetSetting, removeId } from './library/shared'
 import AppIcon from './components/AppIcon.vue'
 import ClockChip from './components/ClockChip.vue'
 import FileTabs from './components/FileTabs.vue'
 import GeoLoader from './components/GeoLoader.vue'
 import CaptureQuickPrompt from './components/CaptureQuickPrompt.vue'
 import { bookProgress, sessions, sessionsReady } from './ai/learning-map'
-import { allConversations, chatPhase, chatState, sendChat, closeChat, closeAllChats, configureRequests, stopChat, notices, dismissNotice, selectConversation, keepImage, pendingImages, setPendingImages, type Notice } from './ai/workspace'
+import { allConversations, organizeBacklog, chatPhase, chatState, sendChat, closeChat, closeAllChats, configureRequests, stopChat, notices, dismissNotice, selectConversation, keepImage, pendingImages, setPendingImages, type Notice } from './ai/workspace'
 import { forgetPassword, forgetAllPasswords } from './document/passwords.mjs'
 import { sourceId, isCopy, readerPaneStyle, MAX_PANES, MAX_AI_PANELS, type CaptureFrame, type DocumentSelection, type SelectionPayload, type OpenTab, type ReaderEntry, type AiPanel } from './document/workspace'
 import { installFormulaCopy } from './reader/selection-text'
@@ -124,16 +128,19 @@ watch(() => [stageDoc.value?.id, stagePaneIds.value.join()] as const, ([id]) => 
 }, { immediate: true })
 function followedId(panel: AiPanel) { return panel.doc || (followDoc.value && tabDoc(followDoc.value) ? followDoc.value : stageDoc.value?.id) || '' }
 // 同一本书多开的几份共用一套对话。
-function aiDocument(panel: AiPanel) { const doc = tabDoc(followedId(panel)); return doc ? { id: sourceId(doc.id), title: doc.name, kind: doc.kind } : null }
+function aiDocument(panel: AiPanel) { const doc = documentById(followedId(panel)); return doc ? { id: sourceId(doc.id), title: doc.name, kind: doc.kind } : null }
 /** The other documents on screen, offered in the assistant's header to switch which one it reads. */
 function aiAlternatives(panel: AiPanel) { const id = followedId(panel); return panel.doc ? [] : stagePaneIds.value.filter(item => sourceId(item) !== sourceId(id)).map(item => tabDoc(item)).filter(Boolean).map(doc => ({ id: doc!.id, title: doc!.name })) }
 function switchAiDocument(panel: AiPanel, id: string) { if (!panel.doc) followDoc.value = id }
 const libraryIndex = computed(() => documents.value.map(doc => ({ id: doc.id, title: doc.name })))
 const managerBooks = computed(() => documents.value.map(doc => ({ id: doc.id, title: doc.name, kind: doc.kind })))
-function openDocumentById(id: string) { const doc = documents.value.find(item => item.id === id); if (doc) void openDocument(doc) }
+function documentById(id: string) {
+  return tabDoc(id) || temporaryDocuments.get(id) || documents.value.find(item => item.id === id)
+}
+function openDocumentById(id: string) { const doc = documentById(id); if (doc) void openDocument(doc) }
 async function openConversationAt(target: { documentId: string; conversationId: string }) {
   const shown = stagePaneIds.value.find(id => sourceId(id) === target.documentId)
-  const doc = (shown && tabDoc(shown)) || tabs.value.find(tab => tab.doc.id === target.documentId)?.doc || documents.value.find(item => item.id === target.documentId)
+  const doc = documentById(shown || target.documentId)
   if (!doc) return
   selectConversation(target.documentId, target.conversationId)
   if (active.value?.id !== doc.id && !stagePaneIds.value.includes(doc.id)) await openDocument(doc)
@@ -144,7 +151,7 @@ async function openConversationAt(target: { documentId: string; conversationId: 
 function aiContext(panel: AiPanel) {
   const id = followedId(panel)
   const tab = tabs.value.find(tab => tab.doc.id === id)
-  return { page: tab?.doc.page || 1, selection: id === active.value?.id ? selection.value : tab?.selection }
+  return { page: documentById(id)?.page || 1, selection: id === active.value?.id ? selection.value : tab?.selection }
 }
 /** Display order of the visible windows; new ones join on the right. */
 const panels = computed(() => {
@@ -232,7 +239,7 @@ function expandChrome() { chromeCollapsed.value = false; sidebarOpen.value = tru
 function toggleSidebar() { if (chromeCollapsed.value) expandChrome(); else sidebarOpen.value = !sidebarOpen.value }
 // 文档详情：从文档库或标签的右键菜单打开，是一张居中的卡片，不占阅读区。
 const detailsId = ref('')
-const detailsDoc = computed(() => detailsId.value ? documents.value.find(item => item.id === sourceId(detailsId.value)) || null : null)
+const detailsDoc = computed(() => detailsId.value ? documentById(sourceId(detailsId.value)) : null)
 const removeTarget = ref<Doc | null>(null)
 /** 文档库里一次移除多份（框选后的批量操作）。 */
 const removeBatch = ref<Doc[] | null>(null)
@@ -388,7 +395,7 @@ async function openPicked() {
 }
 async function starPicked() {
   const docs = pickedDocs.value, value = docs.some(doc => !doc.starred)
-  try { for (const doc of docs) if (doc.starred !== value) updateLocal(await library.update(sourceId(doc.id), { starred: value })) }
+  try { for (const doc of docs) if (doc.starred !== value) updateMetadata(await library.update(sourceId(doc.id), { starred: value })) }
   catch (error) { notify(reason(error)) }
 }
 const batchTag = ref<string | null>(null)
@@ -397,7 +404,7 @@ function blurBatchTag() { if (document.hasFocus() && batchTag.value !== null) vo
 async function tagPicked() {
   const value = (batchTag.value || '').trim().slice(0, 40)
   if (!value) { batchTag.value = null; return }
-  try { for (const doc of pickedDocs.value) if (!doc.tags.includes(value)) updateLocal(await library.update(sourceId(doc.id), { tags: [...doc.tags, value] })); notify(`已给 ${pickedDocs.value.length} 份文档加上标签「${value}」。`) }
+  try { for (const doc of pickedDocs.value) if (!doc.tags.includes(value)) updateMetadata(await library.update(sourceId(doc.id), { tags: [...doc.tags, value] })); notify(`已给 ${pickedDocs.value.length} 份文档加上标签「${value}」。`) }
   catch (error) { notify(reason(error)) }
   batchTag.value = null
 }
@@ -502,10 +509,16 @@ function updateLocal(doc: Doc) {
   // A completed database write may contain an older position than the reader.
   const current = { ...doc, ...(open ? { page: open.page, pageCount: open.pageCount, progress: open.progress, lastOpenedAt: Math.max(open.lastOpenedAt, doc.lastOpenedAt) } : {}), ...pending }
   const index = documents.value.findIndex(item => item.id === doc.id)
-  if (index >= 0) documents.value[index] = current
+  if (index >= 0) {
+    if (current.temporary) documents.value.splice(index, 1)
+    else documents.value[index] = current
+  }
   for (const tab of tabs.value) if (tab.doc.id === doc.id) tab.doc = current
-    else if (isCopy(tab.doc.id) && sourceId(tab.doc.id) === doc.id) tab.doc = { ...doc, id: tab.doc.id, page: tab.doc.page, pageCount: tab.doc.pageCount, progress: tab.doc.progress }
+    else if (isCopy(tab.doc.id) && sourceId(tab.doc.id) === doc.id) tab.doc = { ...current, id: tab.doc.id, page: tab.doc.page, pageCount: tab.doc.pageCount, progress: tab.doc.progress }
   if (active.value && sourceId(active.value.id) === doc.id) active.value = tabDoc(active.value.id) || active.value
+  if (lastActive.value && sourceId(lastActive.value.id) === doc.id) lastActive.value = tabDoc(lastActive.value.id) || lastActive.value
+  for (const entry of readerCache.value) if (sourceId(entry.id) === doc.id) entry.doc = tabDoc(entry.id)!
+  return current
 }
 async function refresh() {
   const epoch = ++listEpoch
@@ -611,33 +624,41 @@ function toggleLibrary() {
   libraryShown.value = !libraryShown.value
   if (!libraryShown.value) { clearPicked(); batchTag.value = null }
 }
-async function addDocuments(load: () => Promise<Doc[]>) {
+async function addDocuments(load: () => Promise<Imported[]>) {
   if (importing.value) { notify('正在加入文档，完成后再试。'); return }
   libraryShown.value = true
   importing.value = true
-  try {
-    const imported = await load()
-    if (!imported.length) return
-    const changed = new Set<string>()
-    for (const doc of imported) {
-      const tab = tabs.value.find(tab => tab.doc.id === doc.id)
-      const cached = readerCache.value.find(entry => entry.id === doc.id)
-      const previous = cached?.doc || tab?.doc
-      if (previous && (previous.size !== doc.size || previous.modifiedAt !== doc.modifiedAt)) {
-        changed.add(doc.id)
-        if (active.value?.id === doc.id) { pauseReader(); ++openEpoch; opening.value = true; selection.value = undefined; active.value = doc }
-        evictReader(doc.id); pendingReads.delete(doc.id); forgetPassword(doc.id)
-        clearTimeout(indexTimers.get(doc.id)); indexTimers.delete(doc.id)
-        if (tab) tab.selection = undefined
-      }
-      if (tab) tab.doc = { ...doc, page: tab.doc.page, pageCount: tab.doc.pageCount, progress: tab.doc.progress, lastOpenedAt: Math.max(tab.doc.lastOpenedAt, doc.lastOpenedAt) }
-      else tabs.value.push({ doc })
-    }
-    query.value = ''; await refresh()
-    notify(`已加入 ${imported.length} 份文档`)
-    await openDocument(imported[0], changed.has(imported[0].id))
-  } catch (error) { notify(`加入失败：${reason(error)}`) }
+  try { await importAndOpen(load) }
+  catch (error) { notify(`加入失败：${reason(error)}`) }
   finally { importing.value = false }
+}
+async function openImported(imported: Imported[], external: boolean) {
+  const changed = new Set<string>()
+  for (const { previous, ...doc } of imported) {
+    const pendingRemoval = leaving.get(doc.id)
+    if (pendingRemoval) {
+      clearTimeout(pendingRemoval.timer)
+      leaving.delete(doc.id)
+    }
+    const tab = tabs.value.find(tab => tab.doc.id === doc.id)
+    const old = readerCache.value.find(entry => entry.id === doc.id)?.doc || tab?.doc
+    if (old && (old.size !== doc.size || old.modifiedAt !== doc.modifiedAt)) {
+      changed.add(doc.id)
+      if (active.value?.id === doc.id) { pauseReader(); ++openEpoch; opening.value = true; selection.value = undefined; active.value = doc }
+      evictReader(doc.id); pendingReads.delete(doc.id); forgetPassword(doc.id)
+      clearTimeout(indexTimers.get(doc.id)); indexTimers.delete(doc.id)
+      if (tab) tab.selection = undefined
+    }
+    if (!tab) tabs.value.push({ doc })
+    applyDocument(doc)
+  }
+  const first = tabDoc(imported[0].id)!
+  query.value = ''
+  await refresh()
+  if (!external) notify(`已加入 ${imported.length} 份文档`)
+  if (first.temporary && active.value?.id === first.id && !changed.has(first.id)) recordOpened(first)
+  await openDocument(first, changed.has(first.id))
+  if (external && !tabDoc(first.id)) throw new Error('打开失败')
 }
 function importDocuments() {
   return addDocuments(() => {
@@ -648,9 +669,9 @@ function importDocuments() {
 function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; return addDocuments(() => importDroppedDocuments(files)) }
 const {
   markdownAnchorsReady, markdownStart, flushProgress, writeReadingUpdate,
-  queueProgress, onWidthDrag, getPendingProgress, getProgressWrite,
+  queueProgress, onWidthDrag, getPendingProgress, getProgressWrite, forgetDocument: forgetProgress,
 } = createReaderProgress({
-  library, getDocuments: () => documents.value, getReader: readerInstances.get, updateLocal,
+  library, getDocument: documentById, getReader: readerInstances.get, updateLocal: updateMetadata,
   reportError: (message, error) => notify(`${message}：${reason(error)}`),
 })
 function rememberReader() {
@@ -733,6 +754,9 @@ function suspendLeaving(next: string[]) {
     if (tab) tab.view = instance?.getViewState?.() || tab.view
   }
 }
+function recordOpened(doc: Doc) {
+  void writeReadingUpdate(isTemporary(doc.id) ? sourceId(doc.id) : doc.id, { lastOpenedAt: Date.now() }, '阅读记录更新失败')
+}
 async function showDocument(doc: Doc) {
   const previous = active.value?.id
   const nextVisible = inGroup(doc.id) ? group.value : [doc.id]
@@ -765,7 +789,7 @@ async function showDocument(doc: Doc) {
     }
     void loadGroupReaders(epoch)
     // Reading must not wait for a database write or an older position save.
-    void writeReadingUpdate(doc.id, { lastOpenedAt: Date.now() }, '阅读记录更新失败')
+    recordOpened(doc)
   } catch (error) { if (epoch === openEpoch) { notify(`无法打开文档：${reason(error)}`); closeTab(doc.id) } }
 }
 /** Bring the other visible documents of the group back on screen (after the library, a restart of the view…). */
@@ -805,7 +829,7 @@ function pointerFocusPane(event: PointerEvent, id: string) {
 /** Put a document beside another one in the group (right of the anchor by default). */
 async function openBeside(id: string, side: 'left' | 'right' = 'right', anchor?: string) {
   splitPicker.value = undefined; contextMenu.value = undefined
-  const doc = tabDoc(id) || documents.value.find(item => item.id === id)
+  const doc = documentById(id)
   if (!doc || !active.value) return
   if (inGroup(active.value.id) && inGroup(id)) { focusPane(id); return }
   const base = inGroup(active.value.id) ? [...group.value] : [active.value.id]
@@ -1088,7 +1112,7 @@ function pickBookmarkImage(source: string, target: string | string[]) {
 // 书的先后可以拖：按住书名拖动，像手机主屏上挪图标那样，别的书让出位置。顺序单独记着，没排过的书按文档库的顺序排在后面。
 const MARK_ORDER_KEY = 'bookmarks.order.v1'
 const markOrder = ref<string[]>([])
-void library.getSetting(MARK_ORDER_KEY).then(value => { try { const parsed = JSON.parse(value || '[]'); if (Array.isArray(parsed)) markOrder.value = parsed.filter(id => typeof id === 'string') } catch { /* 没排过 */ } }).catch(() => {})
+const markOrderReady = library.getSetting(MARK_ORDER_KEY).then(value => { try { const parsed = JSON.parse(value || '[]'); if (Array.isArray(parsed)) markOrder.value = parsed.filter(id => typeof id === 'string') } catch { /* 没排过 */ } }).catch(() => {})
 const markNav = ref<HTMLElement>()
 const reorderMarks = useReorder({
   container: () => markNav.value,
@@ -1292,7 +1316,8 @@ function bindAi(key: string, value: any) {
 const draft = ref<{ documentId: string; conversationId: string } | null>(null)
 const draftSaving = ref(false)
 const draftSummary = computed(() => draft.value ? chatState(draft.value.documentId, draft.value.conversationId).summary : undefined)
-const draftSaved = computed(() => { const id = draftSummary.value?.savedId; return id ? documents.value.find(item => item.id === id)?.name || '' : '' })
+const savedDraftDoc = computed(() => { const id = draftSummary.value?.savedId; return id ? documentById(id) : undefined })
+const draftSaved = computed(() => savedDraftDoc.value?.name || '')
 function toggleDraft(documentId: string, value: { conversationId: string; open?: boolean }) {
   const same = draft.value?.documentId === documentId && draft.value.conversationId === value.conversationId
   if (value.open === false || (value.open === undefined && same)) { if (same || value.open === undefined) draft.value = null; return }
@@ -1302,7 +1327,7 @@ async function summaryName(documentId: string, text: string) {
   const controller = new AbortController(), limit = window.setTimeout(() => controller.abort(), 12000)
   try {
     const [{ complete }, { fileNamePrompt, cleanFileName }] = await Promise.all([import('./ai/complete'), import('./ai/summary')])
-    const source = documents.value.find(item => item.id === sourceId(documentId))?.name || ''
+    const source = documentById(sourceId(documentId))?.name || ''
     return cleanFileName(await complete({ kind: 'memory', fast: true, signal: controller.signal, messages: [{ role: 'user', content: fileNamePrompt(source, text) }] }))
   } catch { return '' }
   finally { clearTimeout(limit) }
@@ -1316,12 +1341,12 @@ async function commitRename() {
   const id = renamingDoc.value
   if (!id) return
   renamingDoc.value = ''
-  const doc = documents.value.find(item => item.id === id), name = renameText.value.trim()
+  const doc = documentById(id), name = renameText.value.trim()
   if (!doc || !name || name === stemOf(doc.name)) return
   const before = stemOf(doc.name), source = sourceId(id)
   try {
-    updateLocal(await library.rename(source, name))
-    undoable('已改名', async () => { updateLocal(await library.rename(source, before)) })
+    updateMetadata(await library.rename(source, name))
+    undoable('已改名', async () => { updateMetadata(await library.rename(source, before)) })
   } catch (error) { notify(reason(error)) }
 }
 /** 存入文档库：写成 Markdown 放在原文档的文件夹里。同一段对话再存是覆盖上次那份。 */
@@ -1331,9 +1356,10 @@ async function saveDraft(text: string) {
   draftSaving.value = true
   try {
     // 第一次存：让助手照内容起个名字；起不出来（没连服务、超时）就用「原名 · 总结」。再存是覆盖，名字不动。
-    const again = !!summary.savedId && documents.value.some(item => item.id === summary.savedId)
+    const again = !!savedDraftDoc.value
     const doc = await library.saveSummary(target.documentId, text, summary.savedId, again ? undefined : await summaryName(target.documentId, text))
     summary.savedId = doc.id
+    if (isTemporary(doc.id)) applyDocument(doc)
     const at = documents.value.findIndex(item => item.id === doc.id)
     if (at >= 0) documents.value[at] = doc; else documents.value = [doc, ...documents.value]
     notify(`已存为「${doc.name}」，在原文档的文件夹里。`)
@@ -1360,7 +1386,7 @@ async function retryDraftEdits() {
   void instance.revise(target.conversationId, RETRY_EDITS)
 }
 function openSavedDraft() {
-  const doc = documents.value.find(item => item.id === draftSummary.value?.savedId)
+  const doc = savedDraftDoc.value
   if (!doc) { notify('保存的总结已不在文档库里。'); return }
   draft.value = null
   void openDocument(doc)
@@ -1866,7 +1892,7 @@ function dismissSelectionAction() { selectionAction.value = undefined }
 const starFlash = ref(new Set<string>())
 async function toggleStar(doc: Doc, star?: EventTarget | null) {
   try {
-    const updated = await library.update(sourceId(doc.id), { starred: !doc.starred }); updateLocal(updated)
+    const updated = await library.update(sourceId(doc.id), { starred: !doc.starred }); updateMetadata(updated)
     if (updated.starred && star instanceof Element) { starBurst(star); starFlash.value = new Set(starFlash.value).add(doc.id); setTimeout(() => { const next = new Set(starFlash.value); next.delete(doc.id); starFlash.value = next }, 700) }
   }
   catch (error) { notify(reason(error)) }
@@ -1881,7 +1907,7 @@ function readingProgress(id: string, value: { page: number; pageCount: number; p
   // 进度不改变标签内容，保留文档对象，标签条就不用重测位置。
   Object.assign(tab.doc, patch)
   if (active.value?.id === id) active.value = tab.doc
-  const local = documents.value.find(doc => doc.id === id)
+  const local = temporaryDocuments.get(id) || documents.value.find(doc => doc.id === id)
   if (local) Object.assign(local, patch)
   queueProgress(id, patch)
 }
@@ -1919,13 +1945,13 @@ async function addTag() {
   const value = tagInput.value.trim().slice(0, 40)
   const doc = detailsDoc.value
   if (!value || !doc) return
-  try { updateLocal(await library.update(doc.id, { tags: [...new Set([...doc.tags, value])] })); tagInput.value = '' }
+  try { updateMetadata(await library.update(doc.id, { tags: [...new Set([...doc.tags, value])] })); tagInput.value = '' }
   catch (error) { notify(reason(error)) }
 }
 async function removeTag(value: string) {
   const doc = detailsDoc.value
   if (!doc) return
-  try { updateLocal(await library.update(doc.id, { tags: doc.tags.filter(tag => tag !== value) })) }
+  try { updateMetadata(await library.update(doc.id, { tags: doc.tags.filter(tag => tag !== value) })) }
   catch (error) { notify(reason(error)) }
 }
 async function removeDocuments() {
@@ -2340,11 +2366,17 @@ onMounted(async () => {
   try { await loadPreferences() } catch (error) { notify(`设置加载失败：${reason(error)}`) }
   // 打开应用时先只看到底板（流形或机器），文档库收着；点「文档库」再展开。
   if (!active.value && (manifoldVisible.value || machineVisible.value)) libraryShown.value = false
-  await loadLibraryOrder()
-  await Promise.all([loadGroups(), loadFolds()])
+  const recovering = await recoveryIds()
+  await Promise.all([loadLibraryOrder(), markOrderReady, loadGroups(), loadFolds()])
+  try {
+    await loadTemporary({ updateLocal, refresh, isOpen: id => tabs.value.some(tab => sourceId(tab.doc.id) === id), forgetDocument })
+    await sweepTemporary(Date.now(), new Set(recovering))
+  } catch (error) { notify(`文档库加载失败：${reason(error)}`) }
   void loadCovers()
   await refresh()
-  await recoverSession()
+  if (recovering) await recoverSession(recovering)
+  connectImports(openImported)
+  setTimeout(() => { void organizeBacklog() }, 12000)
   // 空闲时载入常用面板的代码和样式，首次打开时只挂载内容。
   const preload = () => { void import('./components/AiPane.vue'); void import('./components/ExplainCard.vue'); void import('./components/SettingsDialog.vue'); void import('./components/MarkdownReader.vue') }
   if ('requestIdleCallback' in window) requestIdleCallback(preload, { timeout: 4000 }); else setTimeout(preload, 2500)
@@ -2356,14 +2388,43 @@ const SESSION_KEY = 'kaizhi.session.v1'
 watch(() => [tabs.value.map(tab => sourceId(tab.doc.id)).join(','), active.value?.id], () => {
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ tabs: [...new Set(tabs.value.map(tab => sourceId(tab.doc.id)))], active: sourceId(active.value?.id) || null })) } catch { /* 存不了就算了 */ }
 })
-async function recoverSession() {
+function readSession(): { tabs: string[]; active: string | null } {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}')
+    return {
+      tabs: Array.isArray(saved?.tabs) ? saved.tabs.filter((id: unknown) => typeof id === 'string') : [],
+      active: typeof saved?.active === 'string' ? saved.active : null,
+    }
+  } catch { return { tabs: [], active: null } }
+}
+async function forgetDocument(id: string) {
+  clearTimeout(indexTimers.get(id))
+  indexTimers.delete(id)
+  forgetPassword(id)
+  rightCaptureDocs.value.delete(id)
+  forgetLocal(RIGHT_CAPTURE_KEY, id)
+  const saved = readSession()
+  const removed = removeId(saved.tabs, id)
+  if (removed || saved.active === id) {
+    if (saved.active === id) saved.active = null
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(saved))
+  }
+  removeId(libraryOrder.value, id)
+  removeId(markOrder.value, id)
+  await forgetSetting(LIBRARY_ORDER_KEY, id)
+  await forgetSetting(MARK_ORDER_KEY, id)
+  await forgetProgress(id)
+}
+async function recoveryIds() {
   const failure = await renderGuard.recovered()
   if (!failure) return
-  let saved: { tabs?: string[]; active?: string | null } = {}
-  try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}') } catch { /* 没有记录 */ }
-  const ids = (saved.tabs || []).filter(id => id !== saved.active)
+  const saved = readSession()
+  const ids = saved.tabs.filter(id => id !== saved.active)
   if (saved.active) ids.push(saved.active)
-  for (const id of ids) { const doc = documents.value.find(item => item.id === id); if (doc) await openDocument(doc) }
+  return ids
+}
+async function recoverSession(ids: string[]) {
+  for (const id of ids) { const doc = documentById(id); if (doc) await openDocument(doc) }
   notify(ids.length ? '页面出错后已重新载入，文档已重新打开。' : '页面出错后已重新载入。')
 }
 onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, true); document.removeEventListener('pointermove', rightMove, true); document.removeEventListener('mouseup', autoTranslate); document.removeEventListener('mousedown', middleDown); document.removeEventListener('auxclick', middleClick); document.removeEventListener('mouseup', hintOnSelection); document.removeEventListener('mouseup', prewarmOnSelection); document.removeEventListener('pointerdown', sideOutside, true); stopExplainEvents(); closeLooseCards(); stopAutoCheck(); clearTimeout(enteringTimer); disposed = true; ++openEpoch; dismissCaptureQuick(); stopDropListening?.(); clearWheelZoom(); readerInstances.clear(); glassContrast?.dispose(); document.removeEventListener('keydown', keydown); document.removeEventListener('pointerdown', touchEscape, true); document.removeEventListener('focusin', touchEscape, true); document.removeEventListener('contextmenu', appContextMenu); document.removeEventListener('wheel', wheel, true); document.removeEventListener('dragenter', dragEnter); document.removeEventListener('dragover', dragOver); document.removeEventListener('dragleave', dragLeave); document.removeEventListener('drop', fileDrop); document.removeEventListener('selectionchange', selectionChanged); document.removeEventListener('scroll', dismissSelectionAction, true); document.removeEventListener('scroll', captureViewportChanged, true); window.removeEventListener('resize', dismissSelectionAction); window.removeEventListener('resize', captureViewportChanged); closeAllChats(); forgetAllPasswords(); systemTheme.removeEventListener('change', applyTheme); flushProgress(); for (const timer of indexTimers.values()) clearTimeout(timer); clearTimeout(queryTimer); clearTimeout(toastTimer) })
@@ -2500,7 +2561,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
               <div class="panel-resizer" :data-edge="panelOrder(panel.key) === 0 && multiPanel ? 'right' : 'left'" role="separator" aria-orientation="vertical" aria-label="拖动调整阅读助手宽度" data-tip="拖动调整宽度，双击恢复" @pointerdown.stop="startWidthDrag($event, panel.key)" @pointermove="moveWidthDrag" @pointerup="endWidthDrag" @pointercancel="endWidthDrag" @dblclick="resetPanelWidth(panel)" />
               <AiPane v-if="aiDocument(panel)" :ref="value => bindAi(panel.key, value)" data-glass-interactive="panel" :document="aiDocument(panel)!" :context="aiContext(panel)" :conversation-id="panel.conversation" :draggable="multiPanel" :get-outline="outlineOf" :draft-open="!!draft && draft.documentId === aiDocument(panel)!.id" @draft="value => toggleDraft(aiDocument(panel)!.id, value)" :send-shortcut="preferences.shortcuts.aiSend ? shortcut('aiSend') : ''" :consume-capture="consumeSelection" @settings="openSettings('ai')" @manage="managerOpen = true" @close="closeAiPanel(panel.key)" @jump="value => jump(value, followedId(panel))" @clear-selection="clearPaneSelection(followedId(panel))" @conversation="id => setPanelConversation(panel.key, id)" @grab="startPanelDrag($event, panel.key)" :alternatives="aiAlternatives(panel)" :library="libraryIndex" @switch-document="id => switchAiDocument(panel, id)" @open-conversation="openConversationAt" @side="width => setPanelSide(panel.key, width)" @motion-start="paneResizeStart" @motion-end="paneResizeEnd" />
             </section>
-            <SummaryDraft v-if="draft && paneIds.some(id => sourceId(id) === draft!.documentId)" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documents.find(item => item.id === draft!.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
+            <SummaryDraft v-if="draft && paneIds.some(id => sourceId(id) === draft!.documentId)" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documentById(draft.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
           </TransitionGroup>
           <div v-if="selection && !captureQuick && !aiOpen && selection.image" class="selection-context"><AppIcon name="crop" :size="16" /><span>{{ captureLabel(selection) }}</span><button @click="openAssistant(true)"><AppIcon name="sparkle" :size="15" />问阅读助手</button><button class="icon-button" @click="clearSelection" data-tip="清除选区" aria-label="清除选区"><AppIcon name="close" :size="14" /></button></div>
         </section>
@@ -2532,7 +2593,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
     <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" type="button" class="gesture-hint" :style="hintPlace" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
     <Transition name="toast"><div v-if="toast" class="toast-message" role="status"><span>{{ toast }}</span><button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = undefined">{{ toastAction.label }}</button><button @click="toast = ''" data-tip="关闭提示" aria-label="关闭提示"><AppIcon name="close" :size="15" /></button></div></Transition>
     <Transition name="dialog">
-      <div v-if="detailsDoc" class="dialog-backdrop" @click.self="detailsId = ''"><aside v-trap="'.add-tag input'" class="document-details as-dialog" role="dialog" aria-modal="true" aria-label="文档详情" tabindex="-1"><div class="details-heading"><h3>文档详情</h3><button class="icon-button" @click="detailsId = ''" data-tip="关闭" aria-label="关闭文档详情"><AppIcon name="close" :size="17" /></button></div><div class="detail-icon"><AppIcon :name="detailsDoc.kind === 'pdf' ? 'file' : 'markdown'" :size="30" /></div><h4>{{ detailsDoc.name }}</h4><dl><dt>格式</dt><dd>{{ detailsDoc.kind === 'pdf' ? 'PDF' : 'Markdown' }}</dd><dt>文件大小</dt><dd>{{ size(detailsDoc.size) }}</dd><dt>加入时间</dt><dd>{{ date(detailsDoc.addedAt) }}</dd><dt>文件位置</dt><dd class="detail-path">{{ detailsDoc.path }}</dd></dl><p class="eyebrow">标签</p><div class="editable-tags"><span v-for="tag in detailsDoc.tags" :key="tag">{{ tag }}<button @click="removeTag(tag)" :data-tip="`移除标签 ${tag}`" :aria-label="`移除标签 ${tag}`"><AppIcon name="close" :size="12" /></button></span></div><form class="add-tag" @submit.prevent="addTag"><input v-model="tagInput" placeholder="添加标签" maxlength="40" /><button :disabled="!tagInput.trim()" data-tip="添加标签" aria-label="添加标签"><AppIcon name="plus" :size="16" /></button></form><button class="remove-document" @click="removeTarget = detailsDoc; detailsId = ''"><AppIcon name="trash" :size="16" />从文档库移除</button></aside></div>
+      <div v-if="detailsDoc" class="dialog-backdrop" @click.self="detailsId = ''"><aside v-trap="'.add-tag input'" class="document-details as-dialog" role="dialog" aria-modal="true" aria-label="文档详情" tabindex="-1"><div class="details-heading"><h3>文档详情</h3><button class="icon-button" @click="detailsId = ''" data-tip="关闭" aria-label="关闭文档详情"><AppIcon name="close" :size="17" /></button></div><div class="detail-icon"><AppIcon :name="detailsDoc.kind === 'pdf' ? 'file' : 'markdown'" :size="30" /></div><h4>{{ detailsDoc.name }}</h4><dl><dt>格式</dt><dd>{{ detailsDoc.kind === 'pdf' ? 'PDF' : 'Markdown' }}</dd><dt>文件大小</dt><dd>{{ size(detailsDoc.size) }}</dd><dt>加入时间</dt><dd>{{ date(detailsDoc.addedAt) }}</dd><dt>文件位置</dt><dd class="detail-path">{{ detailsDoc.path }}</dd></dl><p class="eyebrow">标签</p><div class="editable-tags"><span v-for="tag in detailsDoc.tags" :key="tag">{{ tag }}<button @click="removeTag(tag)" :data-tip="`移除标签 ${tag}`" :aria-label="`移除标签 ${tag}`"><AppIcon name="close" :size="12" /></button></span></div><form class="add-tag" @submit.prevent="addTag"><input v-model="tagInput" placeholder="添加标签" maxlength="40" /><button :disabled="!tagInput.trim()" data-tip="添加标签" aria-label="添加标签"><AppIcon name="plus" :size="16" /></button></form><button v-if="!detailsDoc.temporary" class="remove-document" @click="removeTarget = detailsDoc; detailsId = ''"><AppIcon name="trash" :size="16" />从文档库移除</button></aside></div>
     </Transition>
     <Transition name="dialog">
       <div v-if="removeBatch" class="dialog-backdrop" @click.self="removeBatch = null"><section v-trap="'.dialog-actions button'" class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-batch-title" tabindex="-1"><div class="dialog-icon"><AppIcon name="trash" :size="24" /></div><h2 id="remove-batch-title">移除 {{ removeBatch.length }} 份文档？</h2><p>{{ removeBatch.slice(0, 3).map(doc => `「${doc.name}」`).join('') }}{{ removeBatch.length > 3 ? ` 等 ${removeBatch.length} 份` : '' }}的阅读记录与标签会被移除，原文件仍保留在电脑上。</p><div class="dialog-actions"><button @click="removeBatch = null">取消</button><button class="danger-button" @click="removeDocuments">移除 {{ removeBatch.length }} 份</button></div></section></div>

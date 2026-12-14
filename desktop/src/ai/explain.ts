@@ -10,6 +10,7 @@ import { complete, completeNeedsConsent } from './complete'
 import { confirmAntigravity } from './antigravity-consent'
 import { UI_INSTRUCTIONS } from './intelligent-ui'
 import { library } from '../sdk'
+import { forgetLocal, forgetSetting } from '../library/shared.ts'
 import { useSettings } from '../settings'
 import ExplainNote from '../components/ExplainNote.vue'
 
@@ -119,8 +120,20 @@ const CARDS = 'explain.cards.v1'
 type SavedCard = { id: string; term: string; text: string; question?: string; page?: number; follow: 'page' | 'screen'; rel?: { x: number; y: number }; screen?: { left: number; top: number }; size?: { width?: number; height?: number }; base?: number }
 let cardStore: Record<string, SavedCard[]> = {}
 const openDocs = new Map<string, number>()
+let readFailed = false
+const unreadableDocs = new Set<string>()
+function readRecords<T>(raw: string | null): Record<string, T[]> {
+  const records = JSON.parse(raw ?? '{}')
+  if (!records || typeof records !== 'object' || Array.isArray(records)) throw new Error('读取失败')
+  for (const [id, list] of Object.entries(records)) {
+    if (Array.isArray(list) && list.every(item => typeof item?.text === 'string')) continue
+    unreadableDocs.add(id)
+    delete records[id]
+  }
+  return records
+}
 const cardsReady: Promise<void> = (async () => {
-  try { const value = JSON.parse(await library.getSetting(CARDS) || '{}'); if (value && typeof value === 'object') cardStore = value } catch { /* 没有记录 */ }
+  try { cardStore = readRecords(await library.getSetting(CARDS)) } catch { readFailed = true }
 })()
 function saveCards() {
   for (const doc of openDocs.keys()) {
@@ -166,23 +179,35 @@ type Saved = { id: string; line: number; term: string; text: string; question?: 
 // 以前只存在那里的也并进来。
 const SETTING = 'explain.notes.v1'
 let store: Record<string, Saved[]> = {}
-const parse = (text: string | null): Record<string, Saved[]> => { try { const value = JSON.parse(text || '{}'); return value && typeof value === 'object' ? value : {} } catch { return {} } }
 const ready: Promise<void> = (async () => {
   let local: Record<string, Saved[]> = {}
-  try { local = parse(localStorage.getItem(NOTES_KEY)) } catch { /* 读不到就算了 */ }
+  try { local = readRecords(localStorage.getItem(NOTES_KEY)) } catch { readFailed = true }
   let saved: Record<string, Saved[]> = {}
-  try { saved = parse(await library.getSetting(SETTING)) } catch { /* 文档库读不到时先用本地的 */ }
+  try { saved = readRecords(await library.getSetting(SETTING)) } catch { readFailed = true }
   const merged: Record<string, Saved[]> = { ...saved }
   for (const [doc, list] of Object.entries(local)) {
-    if (!Array.isArray(list)) continue
     const known = new Set((merged[doc] || []).map(note => note.id))
-    merged[doc] = [...(merged[doc] || []), ...list.filter(note => note && !known.has(note.id))]
+    merged[doc] = [...(merged[doc] || []), ...list.filter(note => !known.has(note.id))]
   }
   // 读取期间已经记下的不丢。
   for (const [doc, list] of Object.entries(store)) { const known = new Set(list.map(note => note.id)); merged[doc] = [...(merged[doc] || []).filter(note => !known.has(note.id)), ...list] }
   store = merged
-  if (JSON.stringify(merged) !== JSON.stringify(saved)) persist()
+  if (!readFailed && !unreadableDocs.size && JSON.stringify(merged) !== JSON.stringify(saved)) persist()
 })()
+export async function savedExplanations(id: string) {
+  await Promise.all([cardsReady, ready])
+  if (readFailed || unreadableDocs.has(id)) throw new Error('读取失败')
+  return { cards: cardStore[id] || [], notes: store[id] || [] }
+}
+export async function forgetDocument(id: string) {
+  await Promise.all([cardsReady, ready])
+  forgetLocal(NOTES_KEY, id)
+  delete store[id]
+  delete cardStore[id]
+  await forgetSetting(SETTING, id)
+  await forgetSetting(CARDS, id)
+  unreadableDocs.delete(id)
+}
 function persist() {
   const text = JSON.stringify(store)
   try { localStorage.setItem(NOTES_KEY, text) } catch { /* 备份存不下不要紧 */ }
