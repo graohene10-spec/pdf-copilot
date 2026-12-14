@@ -7,12 +7,16 @@ const { server, origin } = await startVite(vitePort(1499))
 let browser
 try {
   browser = await chromium.launch({ channel: 'msedge', headless: true })
-  const { page, errors } = await newSession(browser, { allowed: [origin] })
+  const { page, errors } = await newSession(browser, { allowed: [origin], width: 2576, height: 1378 })
   const url = origin + '/temporary-group.html'
   await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Temporary</title>' }))
   await page.goto(url)
   const fixture = await page.evaluate(async bytes => {
     const { library, importDroppedDocuments } = await import('/src/sdk/index.ts')
+    const { defaultPreferences, saveSettings } = await import('/src/settings/index.ts')
+    const prefs = defaultPreferences()
+    Object.assign(prefs.appearance, { style: 'constructivist', libraryView: 'list' })
+    await saveSettings(prefs)
     await library.setSetting('samples-seeded', 'true')
     const [md, pdf, discard] = await importDroppedDocuments([
       new File(['# 重开正文'], '重开.md'), new File([new Uint8Array(bytes)], '讲义.pdf'), new File(['待删正文'], '待删.md'),
@@ -58,6 +62,7 @@ try {
   await row('讲义.pdf').waitFor()
   assert.deepEqual(await names(), ['讲义.pdf', '待删.md', '重开.md'])
   assert.equal(await shelf.locator('[data-reorder-id]').count(), 0)
+  const shelfOnly = await shelf.boundingBox()
   checks.push('仅有临时文档时默认折叠，无空态，按最近打开排序')
 
   await page.evaluate(async () => {
@@ -71,11 +76,23 @@ try {
   await page.locator('.document-collection .group-toggle').click()
   assert.equal((await names()).length, 3)
   await page.locator('.document-collection .group-toggle').click()
-  for (const [view, mode] of [['列表视图', 'list'], ['卡片视图', 'grid']]) {
-    await page.locator('.view-switch').getByRole('button', { name: view }).click()
-    await page.locator('.document-collection.' + mode).waitFor()
-    assert.equal(await page.locator('.document-collection + .temp-shelf .temp-row').count(), 3)
+  for (const width of [2576, 1000]) {
+    await page.setViewportSize({ width, height: 1378 })
+    for (const [view, mode] of [['列表视图', 'list'], ['卡片视图', 'grid']]) {
+      await page.locator('.view-switch').getByRole('button', { name: view }).click()
+      const collection = page.locator('.document-collection.' + mode)
+      await collection.waitFor()
+      assert.equal(await page.locator('.document-collection + .temp-shelf .temp-row').count(), 3)
+      const docs = await collection.boundingBox()
+      const parts = [await shelf.locator('.group-heading').boundingBox(), await shelf.locator('.temp-list').boundingBox()]
+      if (width === 2576 && mode === 'list') parts.push(shelfOnly)
+      for (const part of parts) {
+        assert(Math.abs(part.x - docs.x) <= 1 && Math.abs(part.x + part.width - docs.x - docs.width) <= 1,
+          `${width}px ${view} 临时组左右边缘与文档区不齐`)
+      }
+    }
   }
+  await page.setViewportSize({ width: 1600, height: 1000 })
   await page.keyboard.press('Control+a')
   assert.equal(await page.locator('.batch-count b').textContent(), '1')
   await page.getByRole('button', { name: '取消选择', exact: true }).click()
