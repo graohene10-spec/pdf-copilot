@@ -6,6 +6,19 @@ import { defaultQuickPrompts, quickPromptLabelLength, limitQuickPromptLabel, QUI
 function key(code, modifiers = {}) { return { code, key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers } }
 function wheel(deltaY, modifiers = {}) { return { deltaY, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers } }
 
+test('导入方式缺省、旧设置和未知值均为加入文档库，临时打开随设置保存', () => {
+  const old = defaultPreferences()
+  assert.equal(old.importMode, 'library')
+  delete old.importMode
+  old.pdf.zoomStep = 25
+  assert.deepEqual(normalizePreferences(old), { ...old, importMode: 'library' })
+  for (const importMode of ['temp', null, true, ['temporary']]) {
+    assert.equal(normalizePreferences({ importMode }).importMode, 'library')
+  }
+  const temporary = normalizePreferences({ ...old, importMode: 'temporary' })
+  assert.deepEqual(normalizePreferences(JSON.parse(JSON.stringify(temporary))), { ...old, importMode: 'temporary' })
+})
+
 test('older assistant preferences gain only the builtin default and an empty custom URL', () => {
   const prior = defaultPreferences()
   delete prior.assistant.defaultAssistant

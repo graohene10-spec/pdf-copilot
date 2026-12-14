@@ -6,8 +6,9 @@ import { buildRows, replaceVisibleOrder } from './library/sections'
 import GroupHeading from './components/GroupHeading.vue'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
 import { size, progressPercent, stemOf } from './library/document-display'
-import type { Doc, Imported } from './sdk/types'
-import { connectImports, importAndOpen } from './library/imports'
+import type { Doc, Imported, ImportMode } from './sdk/types'
+import { connectImports, importAndOpen, importNotice, switchImport, type ImportBatch } from './library/imports'
+import ImportNotice from './components/ImportNotice.vue'
 import { applyDocument, isTemporary, loadTemporary, setTemporary, temporaryDocuments, temporaryShelf, updateMetadata } from './library/temporary'
 import { purgeTemporary, sweepTemporary } from './library/purge'
 import { forgetLocal, forgetSetting, removeId } from './library/shared'
@@ -228,7 +229,8 @@ const query = ref('')
 const category = ref('all')
 const display = ref<'grid' | 'list'>('grid')
 const loading = ref(true)
-const importing = ref(false)
+const pendingImports = ref(0)
+const importing = computed(() => pendingImports.value > 0)
 const draggingFiles = ref(false)
 const opening = ref(false)
 const sidebarOpen = ref(true)
@@ -344,9 +346,11 @@ const shelf = computed(() => temporaryShelf(category.value, query.value, groupFi
 const changingTemporary = ref(new Set<string>())
 async function changeTemporary(id: string, action: 'add' | 'delete') {
   changingTemporary.value.add(id)
+  const batch = importNotice.value
   try {
     if (action === 'add') await setTemporary([id], false)
     else await purgeTemporary(id)
+    batch?.targets.delete(id)
   } catch { notify(action === 'add' ? '保存失败' : '删除失败') }
   finally { changingTemporary.value.delete(id) }
 }
@@ -634,13 +638,19 @@ function toggleLibrary() {
   libraryShown.value = !libraryShown.value
   if (!libraryShown.value) { clearPicked(); batchTag.value = null }
 }
-async function addDocuments(load: () => Promise<Imported[]>) {
-  if (importing.value) { notify('正在加入文档，完成后再试。'); return }
+function switchBatch(batch: ImportBatch) {
+  void switchImport(batch).catch(() => notify('保存失败'))
+}
+async function addDocuments(load: (mode: ImportMode) => Promise<Imported[]>) {
   libraryShown.value = true
-  importing.value = true
-  try { await importAndOpen(load) }
-  catch (error) { notify(`加入失败：${reason(error)}`) }
-  finally { importing.value = false }
+  pendingImports.value++
+  try {
+    await importAndOpen(async () => {
+      const mode = preferences.value.importMode
+      return { docs: await load(mode), mode }
+    })
+  } catch { notify('导入失败') }
+  finally { pendingImports.value-- }
 }
 async function openImported(imported: Imported[], external: boolean) {
   const changed = new Set<string>()
@@ -664,19 +674,19 @@ async function openImported(imported: Imported[], external: boolean) {
   }
   const first = tabDoc(imported[0].id)!
   query.value = ''
-  await refresh()
-  if (!external) notify(`已加入 ${imported.length} 份文档`)
+  void refresh()
   if (first.temporary && active.value?.id === first.id && !changed.has(first.id)) recordOpened(first)
   await openDocument(first, changed.has(first.id))
   if (external && !tabDoc(first.id)) throw new Error('打开失败')
 }
 function importDocuments() {
-  return addDocuments(() => {
+  if (importing.value) return
+  return addDocuments(mode => {
     const release = hold()
-    return library.importDocuments().finally(release)
+    return library.importDocuments(mode).finally(release)
   })
 }
-function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; return addDocuments(() => importDroppedDocuments(files)) }
+function dropDocuments(files: string[] | File[]) { draggingFiles.value = false; return addDocuments(mode => importDroppedDocuments(files, mode)) }
 const {
   markdownAnchorsReady, markdownStart, flushProgress, writeReadingUpdate,
   queueProgress, onWidthDrag, getPendingProgress, getProgressWrite, forgetDocument: forgetProgress,
@@ -900,7 +910,12 @@ function closeTab(id: string) {
   if (selected) { pauseReader(); ++openEpoch; void flushProgress(); active.value = null; selection.value = undefined; opening.value = false }
   evictReader(id)
   // 另一份同书标签还开着时，对话与密码留给它。
-  if (!tabs.value.some(tab => tab.doc.id !== id && sourceId(tab.doc.id) === sourceId(id))) { closeChat(sourceId(id)); forgetPassword(sourceId(id)) }
+  const source = sourceId(id)
+  if (!tabs.value.some(tab => tab.doc.id !== id && sourceId(tab.doc.id) === source)) {
+    importNotice.value?.targets.delete(source)
+    closeChat(source)
+    forgetPassword(source)
+  }
   tabs.value.splice(index, 1)
   // 关闭并排中的焦点文件时，焦点落到相邻的一栏，其余栏保持不动。
   if (selected && rest.length) selectTab(rest[Math.min(paneIndex, rest.length - 1)])
@@ -2318,7 +2333,7 @@ let stopDropListening: (() => void) | undefined
 let disposed = false
 function fileDrag(event: DragEvent) { return !isDesktop && [...(event.dataTransfer?.types || [])].includes('Files') }
 function dragEnter(event: DragEvent) { if (fileDrag(event)) { event.preventDefault(); dragDepth++; draggingFiles.value = true } }
-function dragOver(event: DragEvent) { if (fileDrag(event)) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = importing.value ? 'none' : 'copy'; draggingFiles.value = true } }
+function dragOver(event: DragEvent) { if (fileDrag(event)) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; draggingFiles.value = true } }
 function dragLeave(event: DragEvent) { if (fileDrag(event) && (--dragDepth <= 0 || !event.relatedTarget)) { dragDepth = 0; draggingFiles.value = false } }
 function fileDrop(event: DragEvent) {
   if (!fileDrag(event)) return
@@ -2606,7 +2621,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
     <SelectionTranslation v-if="hoverTranslation" :key="hoverTranslation.item.id" :item="hoverTranslation.item" :x="hoverTranslation.x" :y="hoverTranslation.y" @close="closeHoverTranslation" />
     <ExplainCard v-for="card in explainCards" :key="card.id" :card="card" @close="closeCard(card)" />
     <Transition name="capture-focus"><CaptureQuickPrompt v-if="captureQuick && !settingsOpen" :frame="captureQuick.frame" :prompts="preferences.assistant.captureQuestions" :busy="captureQuickBusy" :status="captureQuickStatus" @ask="askCaptureQuick" @continue="continueCaptureQuick" @cancel="dismissCaptureQuick()" /></Transition>
-    <div v-if="draggingFiles" class="file-drop-overlay" aria-live="polite"><div class="file-drop-target"><AppIcon name="plus" :size="32" /><strong>加入文档库</strong><span>松开以加入 PDF / Markdown 文档</span></div></div>
+    <div v-if="draggingFiles" class="file-drop-overlay" aria-live="polite"><div class="file-drop-target"><AppIcon name="plus" :size="32" /><strong>打开文档</strong></div></div>
     <UpdateCard v-if="!settingsOpen" />
     <TransitionGroup tag="div" name="notice" class="notice-stack" aria-live="polite">
       <div v-for="notice in notices" :key="notice.id" class="answer-notice" role="status" @pointerenter="holdNotice(notice.id, true)" @pointerleave="holdNotice(notice.id, false)">
@@ -2616,6 +2631,9 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
       </div>
     </TransitionGroup>
     <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" type="button" class="gesture-hint" :style="hintPlace" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
+    <Transition name="toast" mode="out-in">
+      <ImportNotice v-if="importNotice" :key="importNotice.key" :batch="importNotice" @switch="switchBatch" @expire="importNotice = undefined" />
+    </Transition>
     <Transition name="toast"><div v-if="toast" class="toast-message" role="status"><span>{{ toast }}</span><button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = undefined">{{ toastAction.label }}</button><button @click="toast = ''" data-tip="关闭提示" aria-label="关闭提示"><AppIcon name="close" :size="15" /></button></div></Transition>
     <Transition name="dialog">
       <div v-if="detailsDoc" class="dialog-backdrop" @click.self="detailsId = ''"><aside v-trap="'.add-tag input'" class="document-details as-dialog" role="dialog" aria-modal="true" aria-label="文档详情" tabindex="-1"><div class="details-heading"><h3>文档详情</h3><button class="icon-button" @click="detailsId = ''" data-tip="关闭" aria-label="关闭文档详情"><AppIcon name="close" :size="17" /></button></div><div class="detail-icon"><AppIcon :name="detailsDoc.kind === 'pdf' ? 'file' : 'markdown'" :size="30" /></div><h4>{{ detailsDoc.name }}</h4><dl><dt>格式</dt><dd>{{ detailsDoc.kind === 'pdf' ? 'PDF' : 'Markdown' }}</dd><dt>文件大小</dt><dd>{{ size(detailsDoc.size) }}</dd><dt>加入时间</dt><dd>{{ date(detailsDoc.addedAt) }}</dd><dt>文件位置</dt><dd class="detail-path">{{ detailsDoc.path }}</dd></dl><p class="eyebrow">标签</p><div class="editable-tags"><span v-for="tag in detailsDoc.tags" :key="tag">{{ tag }}<button @click="removeTag(tag)" :data-tip="`移除标签 ${tag}`" :aria-label="`移除标签 ${tag}`"><AppIcon name="close" :size="12" /></button></span></div><form class="add-tag" @submit.prevent="addTag"><input v-model="tagInput" placeholder="添加标签" maxlength="40" /><button :disabled="!tagInput.trim()" data-tip="添加标签" aria-label="添加标签"><AppIcon name="plus" :size="16" /></button></form><button v-if="!detailsDoc.temporary" class="remove-document" @click="removeTarget = detailsDoc; detailsId = ''"><AppIcon name="trash" :size="16" />从文档库移除</button></aside></div>

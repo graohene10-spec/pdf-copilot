@@ -138,6 +138,7 @@ try {
   // 改成和应用自己的默认外观（settings/model.ts defaultPreferences）比，只有这里动过的三项（风格、主题、文档视图）不同。
   const defaultAppearance = await page.evaluate(async () => (await import('/src/settings/index.ts')).defaultPreferences().appearance);
   assert.deepEqual(initial.appearance, { ...defaultAppearance, theme: 'dark', style: 'glass', libraryView: 'list' });
+  assert.equal(initial.importMode, 'library');
   assert.equal(initial.pdf.initialZoom, 125);
   assert.equal(initial.pdf.zoomStep, 10);
   report.push('Theme, default list view and PDF numeric preferences save through the real browser adapter.');

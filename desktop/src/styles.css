@@ -1847,7 +1847,6 @@ kbd {
 }
 .file-drop-target { display: flex; flex-direction: column; align-items: center; gap: 14px; color: var(--ink); padding: 36px 46px; background-color: var(--popup-glass); background-image: var(--popup-sheen); border: 1px solid var(--glass-outline); border-radius: var(--r-2xl); box-shadow: var(--shadow-3), var(--glass-edge); animation: zg-pop-in var(--dur-bounce) var(--spring-bouncy) both; }
 .file-drop-target strong { font-size: 22px; font-family: var(--font-display); }
-.file-drop-target span { font-size: 14px; }
 
 .reader-engine {
   flex: 1;
@@ -3315,18 +3314,33 @@ kbd {
   font-weight: 600;
 }
 
-.toast-enter-active {
-  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-bounce) var(--spring-bouncy);
+.toast-message.import-notice { height: 44px; }
+.toast-message.import-notice:not(:has(button)) { padding-right: 20px; }
+.toast-message.import-notice::after { animation-duration: 8s; }
+.toast-message.import-notice:is(:hover, :focus-within)::after { animation-play-state: paused; }
+.import-count { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toast-message .toast-action:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.toast-message .toast-action:active { scale: .96; }
+.toast-message:not(.import-notice) { transition: bottom var(--dur-3) var(--ease-out); }
+:root:has(.import-notice) .toast-message:not(.import-notice) { bottom: 112px; }
+
+.toast-message.toast-enter-active {
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-bounce) var(--spring-bouncy), bottom var(--dur-3) var(--ease-out);
 }
 
-.toast-leave-active {
-  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+.toast-message.toast-leave-active {
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out), bottom var(--dur-3) var(--ease-out);
 }
 
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
   transform: translateX(-50%) translateY(16px) scale(.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .import-notice:is(.toast-enter-from, .toast-leave-to) { transform: translateX(-50%); }
 }
 
 /* ---- 对话框 ---------------------------------------------------------- */

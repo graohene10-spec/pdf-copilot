@@ -46,9 +46,12 @@ export function inOrder<T>(operation: () => Promise<T>): Promise<T> {
   return result
 }
 
-export function setTemporary(ids: string[], value: boolean): Promise<void> {
+export function setTemporary(ids: Iterable<string>, value: boolean): Promise<void> {
   return inOrder(async () => {
-    const docs = await library.setTemporary([...new Set(ids.map(id => sourceId(id)))], value)
+    // 排队期间可能已关签或重导，轮到本批时再读取剩余目标。
+    const targets = new Set(Array.from(ids, id => sourceId(id)))
+    if (!targets.size) return
+    const docs = await library.setTemporary([...targets], value)
     for (const doc of docs) applyDocument(doc)
     await workspace.refresh()
   })

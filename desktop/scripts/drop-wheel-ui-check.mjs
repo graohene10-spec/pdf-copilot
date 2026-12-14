@@ -123,7 +123,7 @@ try {
   checks.push('Dropping the same files again while reading reuses document identities and tabs.');
 
   await drag([3]);
-  await page.locator('.toast-message').filter({ hasText: /PDF/ }).waitFor();
+  await page.locator('.toast-message:not(.import-notice)').filter({ hasText: '导入失败' }).waitFor();
   assert.equal((await documents()).some(doc => doc.name === fixtures[3].name), false);
   await drag([4]); await page.waitForTimeout(250);
   assert.equal((await documents()).some(doc => doc.name === fixtures[4].name), false);

@@ -36,7 +36,8 @@ const emit = (name, paths = []) => invoke('plugin:event|emit_to', {
   target: { kind: 'Any', label: 'main' }, event: `tauri://drag-${name}`,
   payload: { paths, position: { x: 400, y: 300 } },
 });
-const ownDocuments = async () => (await invoke('list_documents', { query: '' })).filter(document => ownPaths.has(canonicalPath(document.path)));
+const listDocuments = async () => [...await invoke('list_documents', { query: '' }), ...await invoke('list_temporary_documents')];
+const ownDocuments = async () => (await listDocuments()).filter(document => ownPaths.has(canonicalPath(document.path)));
 
 try {
   await mkdir(fixtureDirectory);
@@ -63,7 +64,7 @@ try {
   await page.waitForFunction(() => window.__TAURI_INTERNALS__ && document.querySelector('.library-heading'));
   originalPreferences = await invoke('get_setting', { key: 'app.preferences.v1' });
   preferencesRead = true;
-  beforeIds = (await invoke('list_documents', { query: '' })).map(document => document.id);
+  beforeIds = (await listDocuments()).map(document => document.id);
   await emit('enter', [paths[0], paths[1]]);
   await page.locator('.file-drop-overlay').waitFor();
   await emit('leave');
@@ -84,7 +85,10 @@ try {
   importedIds = documents.map(document => document.id);
   assert.equal(documents.length, 2, 'Only the two supported files are imported.');
   assert.ok(importedIds.every(id => !beforeIds.includes(id)), 'Cleanup IDs must belong only to these unique temporary paths.');
-  await page.locator('.toast-message').filter({ hasText: '已加入 2 份文档' }).waitFor();
+  const temporary = JSON.parse(originalPreferences)?.importMode === 'temporary';
+  assert.ok(documents.every(document => document.temporary === temporary));
+  const label = temporary ? '临时打开' : '已加入文档库';
+  await page.locator('.import-notice > span').filter({ hasText: `${label} · 2 份` }).waitFor();
   assert.deepEqual(documents.map(document => document.kind).sort(), ['markdown', 'pdf']);
   checks.push('Actual Tauri drop events invoke native import_documents and SQLite; mixed paths are filtered and deduplicated before IPC.');
 
@@ -144,7 +148,7 @@ try {
     const remaining = await ownDocuments().catch(() => []);
     for (const document of remaining) {
       if (beforeIds.includes(document.id)) { errors.push('Refused to remove a pre-existing document ID.'); continue; }
-      await invoke('remove_document', { id: document.id }).catch(error => errors.push(`Remove fixture: ${error}`));
+      await invoke(document.temporary ? 'purge_temporary_document' : 'remove_document', { id: document.id }).catch(error => errors.push(`Remove fixture: ${error}`));
     }
     if (preferencesRead && await invoke('get_setting', { key: 'app.preferences.v1' }).catch(() => originalPreferences) !== originalPreferences) {
       errors.push('Preferences changed during this read-only settings test; no external concurrent change was overwritten.');
