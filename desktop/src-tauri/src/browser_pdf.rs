@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn cleanup_keeps_library_paths_even_after_rename_and_only_removes_old_uuid_directories() {
         let f = Fixture::new();
-        let mut library = Library::open(&f.0.join("library.sqlite3")).unwrap();
+        let mut library = Library::open(&f.0.join("library.sqlite3"), &f.0).unwrap();
         let saved = f.0.join(f.request());
         let doc = library.import(vec![saved.join("body.pdf").to_string_lossy().into_owned()]).unwrap().remove(0);
         library.rename(&doc.id, "保留").unwrap();
