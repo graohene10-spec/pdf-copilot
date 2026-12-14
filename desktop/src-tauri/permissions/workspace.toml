@@ -9,6 +9,11 @@ description = "Read pending browser PDFs and report opening results."
 commands.allow = ["browser_pdf_next", "browser_pdf_finish"]
 
 [[permission]]
+identifier = "web-assistant"
+description = "Manage the isolated assistant webview from the main reading workspace."
+commands.allow = ["web_assistant_open", "web_assistant_move", "web_assistant_visible", "web_assistant_destroy", "web_assistant_paste", "web_assistant_clear"]
+
+[[permission]]
 identifier = "render-recovery"
 description = "Read renderer recovery records and status, and enable or disable Graphite."
 commands.allow = ["render_recovered", "render_status", "render_set_graphite"]

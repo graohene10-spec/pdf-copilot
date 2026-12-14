@@ -56,10 +56,11 @@ export async function prepareChildEnvironment(env, port, fresh) {
   const temp = join(local, 'Temp')
   mkdirSync(temp, { recursive: true })
   const proxy = 'http://127.0.0.1:1'
+  // 由 Tauri 按隔离标识分配主资料和助手资料，进程级覆盖会合并两者。
+  const { WEBVIEW2_USER_DATA_FOLDER, ...childEnv } = env
   return {
-    ...env, TEMP: temp, TMP: temp,
+    ...childEnv, TEMP: temp, TMP: temp,
     HTTP_PROXY: proxy, HTTPS_PROXY: proxy, ALL_PROXY: proxy, NO_PROXY: 'localhost,127.0.0.1',
-    WEBVIEW2_USER_DATA_FOLDER: local,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-background-networking --proxy-server=${proxy}`,
   }
 }

@@ -6,6 +6,8 @@ mod http_stream;
 mod native_bridge;
 mod render_guard;
 mod updater;
+#[cfg(windows)]
+mod web_assistant;
 
 use db::{Document,DocumentPatch,Imported,Library,Result};
 use std::{path::{Path,PathBuf},sync::{Arc,Mutex}};
@@ -278,7 +280,13 @@ pub fn run() {
             let config = app.config().app.windows.iter().find(|window| window.label == "main").cloned().ok_or("缺少主窗口配置")?;
             let graphite = render_guard::graphite_enabled(&data_dir);
             let args = render_guard::browser_args(config.additional_browser_args.as_deref().unwrap_or(""), graphite);
-            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.additional_browser_args(&args).build()?;
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.additional_browser_args(&args);
+            #[cfg(windows)]
+            let builder = {
+                app.manage(web_assistant::Sessions::default());
+                builder.on_page_load(web_assistant::main_load)
+            };
+            let window = builder.build()?;
             render_guard::watch(&window, render, data_dir, graphite);
             if pending { let _ = app.emit_to("main", "browser-pdf-pending", ()); }
             Ok(())
@@ -291,6 +299,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![list_documents,import_documents,list_temporary_documents,set_documents_temporary,purge_temporary_document,save_summary,reveal_document,read_document,update_document,rename_document,remove_document,read_asset,index_document,get_setting,set_setting,get_credential,set_credential,native_connect,native_send,native_disconnect,http_start,http_cancel,render_recovered,render_status,render_set_graphite,
             browser_pdf_next,browser_pdf_finish,
+            #[cfg(windows)] web_assistant::web_assistant_open,
+            #[cfg(windows)] web_assistant::web_assistant_move,
+            #[cfg(windows)] web_assistant::web_assistant_visible,
+            #[cfg(windows)] web_assistant::web_assistant_destroy,
+            #[cfg(windows)] web_assistant::web_assistant_paste,
+            #[cfg(windows)] web_assistant::web_assistant_clear,
             updater::update_status,updater::update_check,updater::update_download,updater::update_cancel,updater::update_install,updater::update_open_page])
         .run(tauri::generate_context!())
         .expect("开智启动失败");

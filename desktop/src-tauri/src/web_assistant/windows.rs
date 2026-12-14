@@ -1,0 +1,216 @@
+use super::{error, policy, profile_dir, Page, Phase, Result, STALE};
+use std::{path::PathBuf, sync::{atomic::Ordering::SeqCst, Arc}};
+use tauri::{
+    webview::{NewWindowFeatures, NewWindowResponse, PlatformWebview},
+    AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
+};
+use tokio::sync::oneshot;
+use webview2_com::{
+    take_pwstr, Microsoft::Web::WebView2::Win32::*, ClearBrowsingDataCompletedHandler,
+    FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, ProcessFailedEventHandler, TrySuspendCompletedHandler,
+    WindowCloseRequestedEventHandler,
+};
+use ::windows::{
+    core::{w, Interface, BOOL, HSTRING, PWSTR},
+    Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+};
+
+pub async fn on_ui<T: Send + 'static>(
+    view: &Webview,
+    operation: impl FnOnce(PlatformWebview) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let (tx, rx) = oneshot::channel();
+    view.with_webview(move |native| {
+        let _ = tx.send(operation(native));
+    }).map_err(error)?;
+    rx.await.map_err(error)?
+}
+
+fn block_external(core: &ICoreWebView2) -> ::windows::core::Result<()> {
+    unsafe {
+        core.cast::<ICoreWebView2_18>()?.add_LaunchingExternalUriScheme(
+            &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+                if let Some(args) = args { args.SetCancel(true)?; }
+                Ok(())
+            })), &mut 0)
+    }
+}
+
+pub async fn verify_profile(view: &Webview, dir: PathBuf) -> Result<()> {
+    on_ui(view, move |native| unsafe {
+        // 进程环境可能覆盖 data_directory。核对实际目录后才导航或清除。
+        let mut folder = PWSTR::null();
+        native.environment().cast::<ICoreWebView2Environment7>().map_err(error)?
+            .UserDataFolder(&mut folder).map_err(error)?;
+        if PathBuf::from(take_pwstr(folder)) != dir {
+            return Err("unexpected WebView2 profile".into());
+        }
+        Ok(())
+    }).await
+}
+
+pub async fn prepare(view: &Webview, dir: PathBuf, page: Option<Arc<Page>>) -> Result<()> {
+    view.hide().map_err(error)?;
+    verify_profile(view, dir).await?;
+    if let Some(page) = page {
+        let app = view.app_handle().clone();
+        on_ui(view, move |native| unsafe {
+            let controller = native.controller();
+            let core = controller.CoreWebView2().map_err(error)?;
+            block_external(&core).map_err(error)?;
+            observe(&controller, &core, app, page.clone()).map_err(error)?;
+            core.Navigate(&HSTRING::from(page.site.as_str())).map_err(error)?;
+            Ok(())
+        }).await?;
+    }
+    Ok(())
+}
+
+fn observe(controller: &ICoreWebView2Controller, core: &ICoreWebView2, app: AppHandle, page: Arc<Page>)
+    -> ::windows::core::Result<()>
+{
+    unsafe {
+        let got = page.clone();
+        controller.add_GotFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| {
+            got.focused.store(true, SeqCst);
+            Ok(())
+        })), &mut 0)?;
+        let lost = page.clone();
+        controller.add_LostFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| {
+            lost.focused.store(false, SeqCst);
+            Ok(())
+        })), &mut 0)?;
+
+        let loading = page.clone();
+        let main = app.clone();
+        core.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = PWSTR::null();
+            args.Uri(&mut uri)?;
+            let Ok(url) = Url::parse(&take_pwstr(uri)) else { return args.SetCancel(true) };
+            if !policy::allow(&url) { return args.SetCancel(true); }
+            let mut nav = 0;
+            args.NavigationId(&mut nav)?;
+            loading.update(&main, nav, Phase::Loading, Some(&url));
+            Ok(())
+        })), &mut 0)?;
+        let completed = page.clone();
+        let main = app.clone();
+        core.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut nav = 0;
+            let mut success = BOOL::default();
+            args.NavigationId(&mut nav)?;
+            args.IsSuccess(&mut success)?;
+            let phase = if success.as_bool() { Phase::Ready } else { Phase::Failed };
+            completed.update(&main, nav, phase, None);
+            Ok(())
+        })), &mut 0)?;
+        core.add_ProcessFailed(&ProcessFailedEventHandler::create(Box::new(move |_, _| {
+            let nav = page.load.lock().unwrap().0;
+            page.update(&app, nav, Phase::Failed, None);
+            Ok(())
+        })), &mut 0)?;
+    }
+    Ok(())
+}
+
+pub async fn visible(view: &Webview, page: Arc<Page>, show: bool) -> Result<()> {
+    let child = view.clone();
+    on_ui(view, move |native| unsafe {
+        let core = native.controller().CoreWebView2().map_err(error)?
+            .cast::<ICoreWebView2_3>().map_err(error)?;
+        if show {
+            if page.load.lock().unwrap().1.phase == Phase::Failed { return Err(STALE.into()); }
+            core.Resume().map_err(error)?;
+            child.show().map_err(error)?;
+        } else {
+            child.hide().map_err(error)?;
+            let _ = core.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        }
+        page.visible.store(show, SeqCst);
+        Ok(())
+    }).await
+}
+
+pub async fn clear(view: &Webview) -> Result<()> {
+    let completion = on_ui(view, |native| unsafe {
+        let core = native.controller().CoreWebView2().map_err(error)?;
+        let profile = core.cast::<ICoreWebView2_13>().map_err(error)?
+            .Profile().map_err(error)?.cast::<ICoreWebView2Profile2>().map_err(error)?;
+        let (tx, rx) = oneshot::channel();
+        profile.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
+            let _ = tx.send(result.map_err(error));
+            Ok(())
+        }))).map_err(error)?;
+        Ok(rx)
+    }).await?;
+    completion.await.map_err(error)?
+}
+
+pub fn popup(app: &AppHandle, page: &Arc<Page>, url: Url, features: NewWindowFeatures)
+    -> NewWindowResponse<Wry>
+{
+    if !page.active.load(SeqCst) { return NewWindowResponse::Deny; }
+    match policy::popup(&page.site, &url) {
+        policy::Popup::External => unsafe {
+            ShellExecuteW(None, w!("open"), &HSTRING::from(url.as_str()), None, None, SW_SHOWNORMAL);
+        },
+        policy::Popup::Login if !page.popup.swap(true, SeqCst) => {
+            match login(app, page, url, features) {
+                Ok(window) if page.active.load(SeqCst) => return NewWindowResponse::Create { window },
+                Ok(window) => { let _ = window.destroy(); }
+                Err(_) => page.popup.store(false, SeqCst),
+            }
+        }
+        _ => {}
+    }
+    NewWindowResponse::Deny
+}
+
+fn login(app: &AppHandle, page: &Arc<Page>, url: Url, features: NewWindowFeatures)
+    -> tauri::Result<WebviewWindow>
+{
+    let owner = app.get_window("main").ok_or(tauri::Error::WindowNotFound)?;
+    let parent = page.clone();
+    let handle = app.clone();
+    let window = WebviewWindowBuilder::new(app, page.login_label(),
+        WebviewUrl::External("about:blank".parse().unwrap()))
+        .window_features(features)
+        .owner_raw(owner.hwnd()?)
+        .inner_size(520., 720.)
+        .center()
+        .title(url.host_str().unwrap())
+        .data_directory(profile_dir(&app.path().app_local_data_dir()?))
+        .additional_browser_args("")
+        .disable_drag_drop_handler()
+        .on_navigation(policy::allow)
+        .on_new_window(move |url, features| popup(&handle, &parent, url, features))
+        .on_page_load(|window, payload| {
+            if let Some(host) = payload.url().host_str() { let _ = window.set_title(host); }
+        })
+        .build()?;
+    let current = page.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) { current.popup.store(false, SeqCst); }
+    });
+    let label = page.login_label();
+    let handle = app.clone();
+    window.with_webview(move |native| unsafe {
+        let setup = || -> ::windows::core::Result<()> {
+            let core = native.controller().CoreWebView2()?;
+            block_external(&core)?;
+            let app = handle.clone();
+            let popup = label.clone();
+            core.add_WindowCloseRequested(&WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                if let Some(window) = app.get_window(&popup) { let _ = window.destroy(); }
+                Ok(())
+            })), &mut 0)
+        };
+        if setup().is_err() {
+            if let Some(window) = handle.get_window(&label) { let _ = window.destroy(); }
+        }
+    })?;
+    Ok(window)
+}

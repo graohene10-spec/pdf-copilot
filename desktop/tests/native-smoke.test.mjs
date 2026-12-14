@@ -18,6 +18,7 @@ function workspace(t) {
 
 test('单项运行只准备必要的前置步骤，空库检查先于导入', () => {
   assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied'])
+  assert.deepEqual(plan(['web-assistant']).steps, ['launch', 'web-assistant'])
   assert.deepEqual(plan(['restart', 'out=目录 A', 'restart']), {
     out: '目录 A', selected: ['restart'], steps: ['launch', 'import', 'restart'],
   })
@@ -53,13 +54,13 @@ test('隔离清理保留相邻目录，调试参数只传给子进程', async t 
     await assert.rejects(clearSmokeDirectory(sibling), /非冒烟目录/)
     await assert.rejects(clearSmokeDirectory(join(dir, '..')), /非冒烟目录/)
   }
-  const child = await prepareChildEnvironment(env, 24001, true)
+  const child = await prepareChildEnvironment({ ...env, WEBVIEW2_USER_DATA_FOLDER: root }, 24001, true)
   for (const dir of smokeDirectories(env)) {
     assert(!existsSync(join(dir, 'old')))
     const sibling = dir + '-other'
     assert(existsSync(sibling))
   }
-  assert.equal(child.WEBVIEW2_USER_DATA_FOLDER, join(env.LOCALAPPDATA, identifier))
+  assert(!('WEBVIEW2_USER_DATA_FOLDER' in child))
   assert.match(child.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, /--remote-debugging-port=24001\b/)
   assert.equal(child.HTTPS_PROXY, 'http://127.0.0.1:1')
   assert.equal(child.CARGO_TARGET_DIR, root)

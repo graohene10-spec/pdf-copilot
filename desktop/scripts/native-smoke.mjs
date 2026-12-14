@@ -5,6 +5,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { checkedExecutable, startApp } from './native-smoke/runtime.mjs'
+import { checkWebAssistant } from './native-smoke/web-assistant.mjs'
 import { plan, checkLaunch, checkCommands, importSamples, checkOpen, checkRestart, checkDenied } from './native-smoke/checks.mjs'
 
 const desktop = resolve(import.meta.dirname, '..')
@@ -40,6 +41,7 @@ async function run(args) {
       return checkRestart(app.page, ids)
     },
     denied: () => checkDenied(app.page),
+    'web-assistant': () => checkWebAssistant(app.page),
   }
 
   const results = []

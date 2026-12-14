@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { writePdf } from '../ui-check/lib.mjs'
 import { invoke } from './runtime.mjs'
 
-const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied']
+const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'web-assistant']
 
 export function plan(args) {
   const requested = new Set()
@@ -18,7 +18,7 @@ export function plan(args) {
       requested.add(arg)
     }
   }
-  const selected = names.filter(name => !requested.size || requested.has(name))
+  const selected = names.filter(name => requested.size ? requested.has(name) : name !== 'web-assistant')
   const steps = names.filter(name => selected.includes(name) || name === 'launch' ||
     (name === 'import' && (selected.includes('open') || selected.includes('restart'))))
   return { out, selected, steps }

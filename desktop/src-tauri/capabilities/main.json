@@ -4,6 +4,6 @@
   "description": "Only the trusted bundled reading workspace can access local documents and AI providers.",
   "webviews": ["main"],
   "permissions": [
-    "core:default", "core:window:allow-set-fullscreen", "dialog:allow-open", "reading-workspace", "browser-pdf", "render-recovery", "app-updates"
+    "core:default", "core:window:allow-set-fullscreen", "dialog:allow-open", "reading-workspace", "browser-pdf", "web-assistant", "render-recovery", "app-updates"
   ]
 }
