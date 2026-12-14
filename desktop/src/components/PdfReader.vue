@@ -41,6 +41,7 @@ import { attachLeaves } from '../reader/print-leaves'
 const props = withDefaults(defineProps<{
   data: Uint8Array
   documentId?: string
+  externalPending?: boolean
   initialPage?: number
   sidebarFitEnabled?: boolean
   initialZoom?: 'fit' | number
@@ -774,7 +775,8 @@ async function load() {
   pdf = null
   try {
     task = pdfjs.getDocument({ data: props.data.slice(), password: documentPassword(props.documentId), cMapUrl: '/vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/vendor/pdfjs/standard_fonts/', wasmUrl: '/vendor/pdfjs/wasm/' })
-    task.onPassword = (update: (password: string) => void) => {
+    task.onPassword = (update: (password: string | Error) => void) => {
+      if (props.externalPending) { update(new Error()); return }
       const release = hold()
       const value = window.prompt('这份 PDF 需要密码，请输入：')
       release()
@@ -836,6 +838,7 @@ async function load() {
   } catch (reason: any) {
     outlineDone()
     if (current !== epoch) return
+    if (props.externalPending) { emit('error', ''); return }
     error.value = reason?.message || '无法读取 PDF。'
     loading.value = false; if (active) emit('error', error.value)
   }

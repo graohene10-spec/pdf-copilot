@@ -1,4 +1,5 @@
 import type { Doc, Imported, ImportMode, Library } from './types';
+import type { ExternalPdf } from './browserPdf';
 type RecordData = { doc: Doc; data: Uint8Array; text: string };
 const MAX_BYTES = 256 * 1024 * 1024;
 let connection: Promise<IDBDatabase> | null = null;
@@ -80,7 +81,7 @@ export function mergeImports(records: RecordData[], incoming: RecordData[], mode
   return { changes, docs };
 }
 
-export async function importFiles(files: File[], mode: ImportMode = 'library'): Promise<Imported[]> {
+export async function importFiles(files: File[], mode: ImportMode = 'library', externalPath?: string): Promise<Imported[]> {
   const incoming: RecordData[] = [];
   if (files.length > 200) throw new Error('一次最多导入 200 份文档');
   let markdownBytes = 0;
@@ -96,7 +97,7 @@ export async function importFiles(files: File[], mode: ImportMode = 'library'): 
     }
     const data = new Uint8Array(await file.arrayBuffer());
     if (kind === 'pdf' && new TextDecoder().decode(data.subarray(0,5)) !== '%PDF-') throw new Error('文件不是有效的 PDF。');
-    const doc: Doc = { id: crypto.randomUUID(), name: file.name, kind, path: file.name, size: file.size, modifiedAt: file.lastModified, addedAt: Date.now(), lastOpenedAt: 0, progress: 0, page: 1, pageCount: 0, tags: [], starred: false };
+    const doc: Doc = { id: crypto.randomUUID(), name: file.name, kind, path: externalPath ?? file.name, size: file.size, modifiedAt: file.lastModified, addedAt: Date.now(), lastOpenedAt: 0, progress: 0, page: 1, pageCount: 0, tags: [], starred: false };
     incoming.push({ doc, data, text: kind === 'markdown' ? new TextDecoder('utf-8', { fatal: true }).decode(data) : '' });
   }
   return writeDocuments(async store => {
@@ -104,6 +105,37 @@ export async function importFiles(files: File[], mode: ImportMode = 'library'): 
     for (const record of changes) store.put(record);
     return docs;
   });
+}
+
+const queue: ExternalPdf[] = []
+const bodies = new Map<string, File>()
+const events = new EventTarget()
+let pdfRegistered = false
+export const browserPdfMock = {
+  async status() { return pdfRegistered },
+  async setEnabled(enabled: boolean) { pdfRegistered = enabled },
+  async showFolder() {},
+  results: [] as { id: string; ok: boolean }[],
+  async enqueue(name: string, bytes?: BlobPart) {
+    const id = crypto.randomUUID()
+    const path = `browser-inbox/${id}/body.pdf`
+    const body = bytes ?? await (await fetch('/samples/sample.pdf')).arrayBuffer()
+    bodies.set(path, new File([body], name))
+    queue.push({ id, path, name })
+    events.dispatchEvent(new Event('browser-pdf-pending'))
+    return id
+  },
+  async listen(pending: () => void) {
+    events.addEventListener('browser-pdf-pending', pending)
+    return () => events.removeEventListener('browser-pdf-pending', pending)
+  },
+  async next() { return queue[0] ?? null },
+  async finish(id: string, ok: boolean) {
+    if (queue[0]?.id !== id) throw new Error('打开失败')
+    bodies.delete(queue.shift()!.path)
+    this.results.push({ id, ok })
+  },
+  file(path: string) { return bodies.get(path) },
 }
 
 export function documentSetting(key: string, id: string) {

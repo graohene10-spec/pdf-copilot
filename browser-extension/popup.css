@@ -1,0 +1,70 @@
+:root { color-scheme: light dark; --accent: #3466d4; --ok: #2f7a5b; }
+@media (prefers-color-scheme: dark) {
+  :root { --accent: #8db2ff; --ok: #6cc49a; }
+}
+
+body {
+  box-sizing: border-box;
+  margin: 0;
+  width: 240px;
+  padding: 10px 14px 12px;
+  background: Canvas;
+  color: CanvasText;
+  font: 13px/1.45 system-ui, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 6px 0 0;
+  padding-top: 8px;
+  min-height: 1.45em;
+  font-size: 12px;
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  color: color-mix(in srgb, CanvasText 62%, Canvas);
+}
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.status:not([data-state]) .dot { visibility: hidden; }
+.status[data-state='off'] .dot { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+
+input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 23px;
+  margin: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  background: color-mix(in srgb, CanvasText 20%, transparent);
+  transition: background-color 180ms cubic-bezier(.4, 0, .2, 1);
+}
+input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / .25);
+  transition: translate 260ms cubic-bezier(.22, .9, .28, 1);
+}
+input[type='checkbox']:checked { background: var(--accent); }
+input[type='checkbox']:checked::before { translate: 15px 0; }
+input[type='checkbox']:hover:not(:checked) { background: color-mix(in srgb, CanvasText 28%, transparent); }
+input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  input[type='checkbox'], input[type='checkbox']::before { transition: none; }
+}

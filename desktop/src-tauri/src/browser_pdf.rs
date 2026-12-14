@@ -71,7 +71,7 @@ impl Inbox {
         Ok(None)
     }
 
-    pub fn finish(&self, root: &Path, id: &str, ok: bool, focus: impl FnOnce() -> bool) -> Result<()> {
+    pub fn finish(&self, root: &Path, id: &str, ready: bool, focus: impl FnOnce() -> bool) -> Result<()> {
         // 只允许完成已交给阅读器的队首。窗口操作期间不持锁。
         let mut queue = self.queue.lock().map_err(|e| e.to_string())?;
         if !queue.front().is_some_and(|item| item.delivered && item.id == id) {
@@ -80,13 +80,15 @@ impl Inbox {
         let item = queue.pop_front().unwrap();
         drop(queue);
         let pdf = item.read(root).ok_or_else(|| io::ErrorKind::InvalidData.to_string())?;
-        let ok = ok && focus();
+        let ok = ready && focus();
         let dir = pdf.path.parent().unwrap();
         let tmp = dir.join("result.tmp");
         let bytes = serde_json::to_vec(&serde_json::json!({ "id": id, "ok": ok })).unwrap();
         fs::File::create_new(&tmp).and_then(|mut file| file.write_all(&bytes))
             .and_then(|_| fs::rename(tmp, dir.join("result.json")))
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        if ready && !ok { return Err("打开失败".into()); }
+        Ok(())
     }
 }
 
@@ -261,7 +263,7 @@ mod tests {
             assert_eq!(calls.into_iter().filter_map(|call| call.join().unwrap().then_some(())).count(), 1);
         });
         assert_eq!(inbox.next(&f.0).unwrap().unwrap().id, id);
-        inbox.finish(&f.0, &id, true, || false).unwrap();
+        assert!(inbox.finish(&f.0, &id, true, || false).is_err());
         assert_eq!(f.result(&id), json!({"id":id,"ok":false}));
         assert!(inbox.finish(&f.0, &id, true, || panic!()).is_err());
         assert!(inbox.next(&f.0).unwrap().is_none());

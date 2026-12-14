@@ -7,7 +7,9 @@ import GroupHeading from './components/GroupHeading.vue'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
 import { size, progressPercent, stemOf } from './library/document-display'
 import type { Doc, Imported, ImportMode } from './sdk/types'
-import { connectImports, importAndOpen, importNotice, switchImport, type ImportBatch } from './library/imports'
+import { connectImports, importAndOpen, importNotice, openExternal, switchImport, type ImportBatch } from './library/imports'
+import { browserPdf } from './sdk/browserPdf'
+import { createBrowserPdfReader } from './library/browserPdf'
 import ImportNotice from './components/ImportNotice.vue'
 import { applyDocument, isTemporary, loadTemporary, setTemporary, temporaryDocuments, temporaryShelf, updateMetadata } from './library/temporary'
 import { purgeTemporary, sweepTemporary } from './library/purge'
@@ -654,13 +656,37 @@ function translateSelection(text = window.getSelection()?.toString() || '') {
 }
 // 文档库可以收起，只留桌面上的底板（铅笔草稿风格下是慢慢自转的流形）。「文档库」再点一次就打开 / 收起。
 const libraryShown = ref(true)
+// openExternal 已创建批次，浏览器收件要等阅读器就绪且回执成功才显示。
+const browserNotice = ref<{ key: number; ready: boolean }>()
+const visibleNotice = computed(() => {
+  const batch = importNotice.value
+  if (batch && browserNotice.value?.key === batch.key && !browserNotice.value.ready) return
+  return batch
+})
+const browserTabs = new Set<string>()
+const externalPdf = createBrowserPdfReader(browserPdf, {
+  open: openExternal,
+  activeId: () => active.value?.id,
+  opened(doc) {
+    const batch = importNotice.value
+    if (batch && browserNotice.value?.key === batch.key && batch.targets.has(doc.id) && tabDoc(doc.id) && isTemporary(doc.id)) {
+      browserNotice.value.ready = true
+    }
+  },
+  discard(id, previous) { closeTab(id, previous ?? null) },
+})
+watch(() => active.value?.id, (_, previous) => {
+  if (previous) externalPdf.settle(previous, false)
+}, { flush: 'sync' })
+onBeforeUnmount(externalPdf.stop)
 function toggleLibrary() {
   if (active.value) { closeReader(); return }
   libraryShown.value = !libraryShown.value
   if (!libraryShown.value) { clearPicked(); batchTag.value = null }
 }
 function switchBatch(batch: ImportBatch) {
-  void switchImport(batch).catch(() => notify('保存失败'))
+  const browser = browserNotice.value?.key === batch.key
+  void switchImport(batch).catch(() => { if (!browser) notify('保存失败') })
 }
 async function addDocuments(load: (mode: ImportMode) => Promise<Imported[]>) {
   libraryShown.value = true
@@ -674,6 +700,13 @@ async function addDocuments(load: (mode: ImportMode) => Promise<Imported[]>) {
   finally { pendingImports.value-- }
 }
 async function openImported(imported: Imported[], external: boolean) {
+  let incomingPdf = false
+  if (external && imported[0].kind === 'pdf') {
+    if (importNotice.value) browserNotice.value = { key: importNotice.value.key, ready: false }
+    incomingPdf = externalPdf.attach(imported[0].id)
+    if (incomingPdf) browserTabs.add(imported[0].id)
+    else browserNotice.value = undefined
+  }
   const changed = new Set<string>()
   for (const { previous, ...doc } of imported) {
     const pendingRemoval = leaving.get(doc.id)
@@ -694,6 +727,12 @@ async function openImported(imported: Imported[], external: boolean) {
     applyDocument(doc)
   }
   const first = tabDoc(imported[0].id)!
+  if (incomingPdf) {
+    if (active.value?.id === first.id && !changed.has(first.id)) {
+      if (readerCache.value.some(entry => entry.id === first.id && readyReaders.has(entry))) externalPdf.settle(first.id, true)
+    } else void showDocument(first)
+    return
+  }
   query.value = ''
   void refresh()
   if (first.temporary && active.value?.id === first.id && !changed.has(first.id)) recordOpened(first)
@@ -733,6 +772,7 @@ function readDocument(id: string) {
   }
   return promise
 }
+const readyReaders = new WeakSet<ReaderEntry>()
 function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
   let captureSequence: number
   const present = () => readerCache.value.includes(entry) && tabs.value.some(tab => tab.doc.id === entry.id)
@@ -745,8 +785,12 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
     get shortcuts() { return tipKeys.value },
     get rightCapture() { return rightCaptureDocs.value.has(sourceId(entry.id)) },
     get assistantOpen() { return aiOpen.value },
+    get externalPending() { return externalPdf.waiting(doc.id) },
   }, {
-    onReady: () => { if (focused()) opening.value = false },
+    onReady: () => {
+      readyReaders.add(entry)
+      if (focused()) { opening.value = false; externalPdf.settle(entry.id, true) }
+    },
     onProgress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
     onCaptureStart: source => {
       if (!shown()) return
@@ -759,7 +803,10 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
       if (focused() && (!value.captureSource || captureSequence === webSequence)) selectedContext(value)
     },
     onText: value => { if (shown()) indexText(entry.id, value) },
-    onError: message => { if (shown()) { if (focused()) opening.value = false; notify(message) } },
+    onError: message => {
+      if (present() && externalPdf.settle(entry.id, false)) return
+      if (shown()) { if (focused()) opening.value = false; notify(message) }
+    },
     onFontSizeChange: value => { if (focused()) setMarkdownFontSize(value) },
     // 阅读器要知道这一个「跳转前」真的留下了没有（这本书没在显示、书签已满就没留）：直接回它一声。
     keepReturn: position => { const done = shown() && !!addReturnMark(sourceId(entry.id), position); if (done) bookmarkTick.value++; return done },
@@ -841,7 +888,11 @@ async function showDocument(doc: Doc) {
     void loadGroupReaders(epoch)
     // Reading must not wait for a database write or an older position save.
     recordOpened(doc)
-  } catch (error) { if (epoch === openEpoch) { notify(`无法打开文档：${reason(error)}`); closeTab(doc.id) } }
+  } catch (error) {
+    if (epoch === openEpoch && !externalPdf.settle(doc.id, false)) {
+      notify(`无法打开文档：${reason(error)}`); closeTab(doc.id)
+    }
+  }
 }
 /** Bring the other visible documents of the group back on screen (after the library, a restart of the view…). */
 async function loadGroupReaders(epoch: number) {
@@ -929,7 +980,7 @@ function toggleSplitPicker(event?: Event) {
   splitPicker.value = bounds ? { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom } : { left: window.innerWidth - 340, top: 12, right: window.innerWidth - 12, bottom: 56 }
 }
 function selectTab(id: string) { const tab = tabs.value.find(tab => tab.doc.id === id); if (tab) void openDocument(tab.doc) }
-function closeTab(id: string) {
+function closeTab(id: string, restore?: string | null) {
   const index = tabs.value.findIndex(tab => tab.doc.id === id)
   if (index < 0) return
   contextMenu.value = undefined
@@ -943,11 +994,18 @@ function closeTab(id: string) {
   // 另一份同书标签还开着时，对话与密码留给它。
   const source = sourceId(id)
   if (!tabs.value.some(tab => tab.doc.id !== id && sourceId(tab.doc.id) === source)) {
-    importNotice.value?.targets.delete(source)
+    const batch = importNotice.value
+    if (batch?.targets.delete(source) && browserNotice.value?.key === batch.key) importNotice.value = undefined
+    browserTabs.delete(source)
     closeChat(source)
     forgetPassword(source)
   }
   tabs.value.splice(index, 1)
+  if (selected && restore !== undefined) {
+    if (restore && tabDoc(restore)) selectTab(restore)
+    else if (!tabs.value.length) clearWorkspace()
+    return
+  }
   // 关闭并排中的焦点文件时，焦点落到相邻的一栏，其余栏保持不动。
   if (selected && rest.length) selectTab(rest[Math.min(paneIndex, rest.length - 1)])
   else if (selected && tabs.value.length) selectTab(tabs.value[Math.min(index, tabs.value.length - 1)].doc.id)
@@ -2511,6 +2569,7 @@ onMounted(async () => {
   await refresh()
   if (recovering) await recoverSession(recovering)
   connectImports(openImported)
+  void externalPdf.start()
   setTimeout(() => { void organizeBacklog() }, 12000)
   // 空闲时载入常用面板的代码和样式，首次打开时只挂载内容。
   const preload = () => { void import('./components/AiPane.vue'); void import('./components/ExplainCard.vue'); void import('./components/SettingsDialog.vue'); void import('./components/MarkdownReader.vue') }
@@ -2520,8 +2579,11 @@ onMounted(async () => {
 // 打开着哪些文档记在 sessionStorage：它在页面重新载入后还在，正常关掉再打开应用时是空的。
 // 页面进程崩溃、宿主自动重新载入后，按这份记录把文档重新打开（阅读位置本来就按文档存着）。
 const SESSION_KEY = 'kaizhi.session.v1'
-watch(() => [tabs.value.map(tab => sourceId(tab.doc.id)).join(','), active.value?.id], () => {
-  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ tabs: [...new Set(tabs.value.map(tab => sourceId(tab.doc.id)))], active: sourceId(active.value?.id) || null })) } catch { /* 存不了就算了 */ }
+const sessionTabs = computed(() => [...new Set(tabs.value.map(tab => sourceId(tab.doc.id)))]
+  .filter(id => !browserTabs.has(id) || !isTemporary(id)))
+watch([sessionTabs, () => sourceId(active.value?.id)], ([ids, selected]) => {
+  const active = selected && ids.includes(selected) ? selected : null
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ tabs: ids, active })) } catch { /* 存不了就算了 */ }
 })
 function readSession(): { tabs: string[]; active: string | null } {
   try {
@@ -2740,7 +2802,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
     </TransitionGroup>
     <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" type="button" class="gesture-hint" :style="hintPlace" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
     <Transition name="toast" mode="out-in">
-      <ImportNotice v-if="importNotice" :key="importNotice.key" :batch="importNotice" @switch="switchBatch" @expire="importNotice = undefined" />
+      <ImportNotice v-if="visibleNotice" :key="visibleNotice.key" :batch="visibleNotice" @switch="switchBatch" @expire="importNotice = undefined" />
     </Transition>
     <Transition name="toast"><div v-if="toast" class="toast-message" role="status"><span>{{ toast }}</span><button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = undefined">{{ toastAction.label }}</button><button @click="toast = ''" data-tip="关闭提示" aria-label="关闭提示"><AppIcon name="close" :size="15" /></button></div></Transition>
     <Transition name="dialog">

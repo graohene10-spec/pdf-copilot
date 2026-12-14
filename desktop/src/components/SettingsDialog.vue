@@ -7,6 +7,8 @@ import ManifoldDoodle from './ManifoldDoodle.vue'
 import { SCENES } from '../sketch/manifolds'
 import { CX_LOOPS } from '../background/loops'
 import { renderGuard, type RenderFailure } from '../sdk'
+import { browserPdf } from '../sdk/browserPdf'
+import { createBrowserPdfSettings } from '../settings/browserPdf'
 import { greetingFor } from '../ai/greeting'
 import { importFontFiles, forgetFontFile, registerCustomFonts } from '../ui/custom-fonts'
 import { vLiquidSelection } from '../ui/liquid-selection'
@@ -48,6 +50,13 @@ let disposed = false
 let closing = false
 let imageRequest = 0
 const status = ref('')
+const bridge = createBrowserPdfSettings(browserPdf)
+const pageStatus = computed(() => status.value || (tab.value === 'reading' && bridge.original === null ? '登记失败' : ''))
+async function openExtension() {
+  status.value = ''
+  const error = await bridge.showFolder()
+  if (error && tab.value === 'reading') status.value = error
+}
 const recording = ref<ShortcutAction | null>(null)
 const captureError = ref('')
 const composingLabel = ref<string | null>(null)
@@ -87,7 +96,7 @@ const tabs: { id: Tab; label: string; icon: string }[] = [
 onMounted(async () => {
   await nextTick(); dialog.value?.focus()
   try {
-    await shared.load()
+    await Promise.all([shared.load(), bridge.load()])
     if (disposed || closing) return
     draft.value = normalizePreferences(shared.preferences.value)
     captureKeys.value = draft.value.assistant.captureQuestions.map(() => ++captureKeySeed)
@@ -131,7 +140,7 @@ onBeforeUnmount(() => {
 // 改过东西还没保存时，点外面、按 Esc、点关闭或取消都先在底栏问一句「放弃改动？」，免得手一滑一屋子设置全没了。
 const askDiscard = ref(false)
 const keepEditing = ref<HTMLButtonElement>()
-function dirty() { return ready.value && (JSON.stringify(draft.value) !== baseline || Boolean(aiVisited.value && aiSettings.value?.hasChanges?.())) }
+function dirty() { return ready.value && (bridge.dirty || JSON.stringify(draft.value) !== baseline || Boolean(aiVisited.value && aiSettings.value?.hasChanges?.())) }
 function requestClose() {
   if (saving.value || closing) return
   if (!dirty()) { close(); return }
@@ -141,7 +150,7 @@ function requestClose() {
 function resumeEditing() { askDiscard.value = false; void nextTick(() => dialog.value?.focus()) }
 function backdropClose() { requestClose() }
 // 问着的时候又动了设置：当作接着改，收起这个问题。
-watch(draft, () => { askDiscard.value = false }, { deep: true })
+watch([draft, () => bridge.enabled], () => { askDiscard.value = false }, { deep: true })
 function close() {
   if (saving.value || closing) return
   closing = true; imageRequest++
@@ -351,7 +360,7 @@ function restoreAll() { draft.value.shortcuts = { ...DEFAULT_SHORTCUTS }; record
 function resetTab() {
   const defaults = defaultPreferences()
   if (tab.value === 'appearance') { restoreBackground(); draft.value.appearance = defaults.appearance }
-  if (tab.value === 'reading') { draft.value.importMode = defaults.importMode; draft.value.pdf = defaults.pdf; draft.value.markdown = defaults.markdown }
+  if (tab.value === 'reading') { draft.value.importMode = defaults.importMode; draft.value.pdf = defaults.pdf; draft.value.markdown = defaults.markdown; bridge.enabled = false }
   if (tab.value === 'shortcuts') restoreAll()
   if (tab.value === 'updates') draft.value.updates = defaults.updates
   status.value = ''
@@ -374,10 +383,12 @@ async function save() {
       if (!ai) { tab.value = 'ai'; return }
       emit('ai-saved', ai)
     }
-    if (tab.value !== 'ai' || JSON.stringify(draft.value) !== baseline) {
+    if ((tab.value !== 'ai' && !bridge.dirty) || JSON.stringify(draft.value) !== baseline) {
       const value = await shared.save(draft.value)
+      baseline = JSON.stringify(value)
       emit('saved', value)
     }
+    await bridge.save()
     shared.previewAppearance(null)
     closing = true; imageRequest++
     emit('close')
@@ -516,6 +527,13 @@ function failureText(item: RenderFailure) {
             <label class="setting-row"><span>缩放步长</span><span class="number-control"><input v-model.number="draft.pdf.zoomStep" type="number" min="5" max="50" step="1" aria-label="PDF 缩放步长" /><span>%</span></span></label>
             <label class="setting-check"><input v-model="draft.pdf.fitOnPanelOverflow" type="checkbox" aria-label="侧栏打开后页面超宽时适应宽度" /><span>侧栏打开后，仅在页面超宽时适应宽度</span></label>
             <label class="setting-check"><input v-model="draft.pdf.openAssistantOnCapture" type="checkbox" aria-label="PDF 框选后自动打开阅读助手" /><span>PDF 框选后自动打开阅读助手</span></label>
+            <div class="setting-row bridge-row">
+              <label for="pdf-bridge">浏览器 PDF 跳转</label>
+              <span class="row-controls">
+                <button type="button" class="row-button" :disabled="saving || bridge.opening" :aria-busy="bridge.opening" @click="openExtension">安装扩展</button>
+                <input id="pdf-bridge" v-model="bridge.enabled" type="checkbox" :disabled="saving || bridge.original === null" @change="status = ''" />
+              </span>
+            </div>
             </div>
             <HelpTip>开启 AI 页的「框选快捷提问」时，先显示选区旁的提问气泡。</HelpTip>
             <h3 class="section-heading">Markdown</h3>
@@ -615,7 +633,7 @@ function failureText(item: RenderFailure) {
             <button type="button" class="add-capture-question" :disabled="saving || draft.assistant.captureQuestions.length >= CAPTURE_QUESTION_MAX" @click="addCaptureQuestion"><AppIcon name="plus" :size="15" />添加提问<span>{{ draft.assistant.captureQuestions.length }} / {{ CAPTURE_QUESTION_MAX }}</span></button>
           </section>
           <p v-if="ready && errors.length" class="settings-error" role="status">{{ errors[0] }}</p>
-          <p v-if="ready && status" class="settings-error" role="status">{{ status }}</p>
+          <p v-if="ready && pageStatus" class="settings-error" role="status">{{ pageStatus }}</p>
         </div>
       </div>
       <footer v-if="askDiscard" class="settings-footer" role="alertdialog" aria-labelledby="discard-question"><span id="discard-question" class="discard-question">放弃改动？</span><span class="footer-space"></span><button @click="close">放弃</button><button ref="keepEditing" class="settings-save" @click="resumeEditing">继续编辑</button></footer>
@@ -823,8 +841,12 @@ button{color:var(--control-ink)}
 .font-preview p+p{font-size:15px}
 .background-heading>span{flex:1}
 .background-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--secondary);font-size:12px}
-.background-heading button{min-height:34px;padding:6px 15px;font-size:12px;font-weight:600;background-color:var(--glass-2);background-image:var(--glass-sheen);border:1px solid var(--glass-outline);border-radius:var(--r-control);box-shadow:var(--glass-control-shadow);color:var(--control-ink)}
-.background-heading button:hover:not(:disabled){background-color:var(--control-hover);color:var(--control-ink)}
+.bridge-row label{cursor:pointer}
+.row-controls{display:flex;align-items:center;gap:12px}
+.row-button{height:30px;padding:0 12px}
+.background-heading button{min-height:34px;padding:6px 15px}
+.background-heading button,.row-button{font-size:12px;font-weight:600;background-color:var(--glass-2);background-image:var(--glass-sheen);border:1px solid var(--glass-outline);border-radius:var(--r-control);box-shadow:var(--glass-control-shadow);color:var(--control-ink)}
+.background-heading button:hover:not(:disabled),.row-button:hover:not(:disabled){background-color:var(--control-hover);color:var(--control-ink)}
 .background-file{display:none}
 .background-setting .settings-help{margin:12px 0 0}
 .quick-prompts-section{margin-top:24px;padding-top:20px;border-top:1px solid var(--separator)}

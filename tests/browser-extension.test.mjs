@@ -175,14 +175,16 @@ test('standalone probe disconnects and has no fetch or file messages', async t =
 
 test('popup defaults on, writes a local boolean and probes independently when off', async t => {
   const s = setup(t);
-  const status = {};
+  const message = {};
+  const status = { dataset: {}, querySelector(selector) { assert.equal(selector, 'span'); return message; } };
   const toggle = { addEventListener(type, listener) { toggle[type] = listener; } };
   globalThis.document = { querySelector: selector => selector === '#enabled' ? toggle : status };
   t.after(() => { delete globalThis.document; });
   s.storage.local.set = ({ enabled }) => { s.enabled = enabled; };
   await import('../browser-extension/popup.js?first');
   assert.equal(toggle.checked, true);
-  assert.equal(status.textContent, '已连接');
+  assert.equal(message.textContent, '已连接');
+  assert.equal(status.dataset.state, 'on');
   toggle.checked = false;
   toggle.change();
   assert.equal(s.enabled, false);
@@ -191,7 +193,9 @@ test('popup defaults on, writes a local boolean and probes independently when of
   assert.equal(toggle.checked, false);
   s.ports[1].onDisconnect.emit();
   await flush();
-  assert.equal(status.textContent, '未连接');
+  assert.equal(message.textContent, '未连接');
+  assert.equal(status.dataset.state, 'off');
+  assert.equal(toggle.disabled, false);
 });
 
 test('one port per transfer, no URL in frames, ack before next read, opened before success', async t => {

@@ -21,6 +21,21 @@ test('Tauri maps both hosts, the native manifest and the full extension tree nex
   assert.ok(assets.has('browser-extension/worker.js'));
 });
 
+test('extension assets include the popup stylesheet and correctly sized toolbar and management icons', async () => {
+  const dir = join(repository, 'browser-extension');
+  const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
+  assert.ok(assets.has('browser-extension/popup.css'));
+  for (const size of [16, 32, 48, 128]) {
+    const file = manifest.icons[size];
+    if (size <= 32) assert.equal(manifest.action.default_icon[size], file);
+    assert.ok(assets.has('browser-extension/' + file));
+    const png = await readFile(join(dir, file));
+    assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
+});
+
 test('staging keeps nested resources, excludes tests and keys, and rejects stale release files', async t => {
   const parent = await realpath(tmpdir());
   const root = await mkdtemp(join(parent, 'kaizhi-assets-'));

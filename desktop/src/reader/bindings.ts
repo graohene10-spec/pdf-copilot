@@ -14,6 +14,7 @@ type Settings = {
   readonly shortcuts: Record<string, string>
   readonly rightCapture: boolean
   readonly assistantOpen: boolean
+  readonly externalPending: boolean
 }
 
 export function createReaderBindings(doc: Doc, bytes: Uint8Array, view: Start | undefined, settings: Settings, actions: Actions) {
@@ -30,6 +31,7 @@ export function createReaderBindings(doc: Doc, bytes: Uint8Array, view: Start | 
       onText: actions.onText, onError: actions.onError, onLeave, onZoomStep: actions.onZoomStep,
     }
     const pdfOnly = {
+      externalPending: settings.externalPending,
       sidebarFitEnabled: settings.preferences.pdf.fitOnPanelOverflow,
       initialZoom: settings.preferences.pdf.initialZoom === 'fit-width' ? 'fit' : settings.preferences.pdf.initialZoom / 100,
       fitRequest: settings.fitRequest, pageLayout: settings.preferences.pdf.pageLayout,
@@ -51,6 +53,7 @@ export function createReaderBindings(doc: Doc, bytes: Uint8Array, view: Start | 
     return {
       data: bindings.data,
       'document-id': bindings.documentId,
+      ...(doc.kind === 'pdf' && bindings.externalPending && { 'external-pending': true }),
       'initial-page': bindings.initialPage,
       'initial-progress': bindings.initialProgress,
       'sidebar-fit-enabled': bindings.sidebarFitEnabled,

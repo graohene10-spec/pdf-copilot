@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { ExternalFile, Imported, ImportMode, Library } from './types';
-import { browserLibrary, importFiles } from './browser';
+import { browserLibrary, browserPdfMock, importFiles } from './browser';
 export type { Doc, ExternalFile, Imported, ImportMode, Library } from './types';
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -36,6 +36,12 @@ const nativeLibrary: Library = {
 };
 export const library = isDesktop ? nativeLibrary : browserLibrary;
 export async function importExternal({ path, name }: ExternalFile): Promise<Imported> {
+  if (!isDesktop && path.toLowerCase().endsWith('.pdf')) {
+    const file = browserPdfMock.file(path)
+    if (!file) throw new Error('打开失败')
+    const [doc] = await importFiles([file], 'temporary', path)
+    return doc
+  }
   const [doc] = await call<Imported[]>('import_documents', { paths: [path], temporary: true, externalName: name });
   return doc;
 }
