@@ -86,33 +86,35 @@ pub fn summary_path(source: &Path, previous: Option<&Path>, name: Option<&str>) 
 /// 在系统的文件管理器里打开文档所在的文件夹，并选中这份文档；文件已经不在了就只打开文件夹。
 pub fn reveal(path: &Path) -> Result<()> {
     let folder = path.parent().filter(|folder| folder.is_dir()).ok_or("文档所在的文件夹已不存在")?;
-    open_folder(path, folder).map_err(|e| format!("无法打开文件夹：{e}"))
+    open_folder(path.is_file().then_some(path), folder).map_err(|e| format!("无法打开文件夹：{e}"))
 }
 
 #[cfg(windows)]
-fn open_folder(path: &Path, folder: &Path) -> std::io::Result<()> {
+pub fn plain_path(path: &Path) -> String {
+    // 资源管理器和安装程序都用不带 \\?\ 前缀的路径。
+    let text = path.to_string_lossy().into_owned();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") { return format!(r"\\{rest}"); }
+    text.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(text)
+}
+
+#[cfg(windows)]
+pub fn open_folder(select: Option<&Path>, folder: &Path) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
-    // 资源管理器不认 \\?\ 开头的长路径写法。
-    fn plain(path: &Path) -> String {
-        let text = path.to_string_lossy().into_owned();
-        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") { return format!(r"\\{rest}"); }
-        text.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(text)
-    }
     let mut command = std::process::Command::new("explorer.exe");
     // /select 和路径必须是同一个参数，路径里有空格时只给路径加引号（Windows 的文件名里不会有引号）。
-    if path.is_file() { command.raw_arg(format!("/select,\"{}\"", plain(path))); } else { command.arg(plain(folder)); }
+    if let Some(path) = select { command.raw_arg(format!("/select,\"{}\"", plain_path(path))); } else { command.arg(plain_path(folder)); }
     command.spawn().map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
-fn open_folder(path: &Path, folder: &Path) -> std::io::Result<()> {
+pub fn open_folder(select: Option<&Path>, folder: &Path) -> std::io::Result<()> {
     let mut command = std::process::Command::new("open");
-    if path.is_file() { command.arg("-R").arg(path); } else { command.arg(folder); }
+    if let Some(path) = select { command.arg("-R").arg(path); } else { command.arg(folder); }
     command.spawn().map(|_| ())
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn open_folder(_path: &Path, folder: &Path) -> std::io::Result<()> {
+pub fn open_folder(_select: Option<&Path>, folder: &Path) -> std::io::Result<()> {
     std::process::Command::new("xdg-open").arg(folder).spawn().map(|_| ())
 }
 

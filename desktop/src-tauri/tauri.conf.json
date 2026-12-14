@@ -40,7 +40,10 @@
       "nsis"
     ],
     "resources": {
-      "resources/PdfCopilotHost.exe": "native-host/PdfCopilotHost.exe"
+      "resources/PdfCopilotHost.exe": "native-host/PdfCopilotHost.exe",
+      "resources/KaizhiPdfHost.exe": "native-host/KaizhiPdfHost.exe",
+      "resources/com.phydog.reading.pdf.json": "native-host/com.phydog.reading.pdf.json",
+      "resources/browser-extension/": "browser-extension/"
     },
     "windows": {
       "webviewInstallMode": {

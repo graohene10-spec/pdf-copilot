@@ -4,6 +4,8 @@ public/vendor/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/resources/*.exe
+src-tauri/resources/com.phydog.reading.pdf.json
+src-tauri/resources/browser-extension/
 release/
 test-results/
 artifacts/

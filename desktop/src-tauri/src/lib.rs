@@ -1,4 +1,5 @@
 mod browser_pdf;
+mod browser_registration;
 mod credentials;
 mod db;
 mod files;
@@ -232,6 +233,28 @@ fn browser_pdf_finish(window: tauri::Window, state: State<'_,AppState>, id: Stri
     state.inbox.finish(&state.inbox_dir, &id, ok, || focus_main(window.app_handle()).is_ok())
 }
 
+#[tauri::command]
+fn browser_pdf_status(window: tauri::Window) -> Result<bool> {
+    main_window(&window)?;
+    browser_registration::status(&window.path().resource_dir().map_err(|_| "登记失败")?)
+        .map_err(|_| "登记失败".into())
+}
+
+#[tauri::command]
+fn browser_pdf_set(window: tauri::Window, enabled: bool) -> Result<()> {
+    main_window(&window)?;
+    browser_registration::set(&window.path().resource_dir().map_err(|_| "登记失败")?, enabled)
+        .map_err(|_| "登记失败".into())
+}
+
+#[tauri::command]
+fn browser_pdf_folder(window: tauri::Window) -> Result<()> {
+    main_window(&window)?;
+    let folder = window.path().resource_dir().map_err(|_| "打开失败")?.join("browser-extension");
+    if !folder.join("manifest.json").is_file() { return Err("打开失败".into()); }
+    files::open_folder(None, &folder).map_err(|_| "打开失败".into())
+}
+
 pub fn run() {
     // 0.10.1 → 0.10.2 改名过渡：以旧名 开智.exe 启动的新程序转交给 OpenIntelligence.exe 后退出。
     #[cfg(windows)] if updater::migrate_legacy() { return; }
@@ -298,7 +321,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![list_documents,import_documents,list_temporary_documents,set_documents_temporary,purge_temporary_document,save_summary,reveal_document,read_document,update_document,rename_document,remove_document,read_asset,index_document,get_setting,set_setting,get_credential,set_credential,native_connect,native_send,native_disconnect,http_start,http_cancel,render_recovered,render_status,render_set_graphite,
-            browser_pdf_next,browser_pdf_finish,
+            browser_pdf_next,browser_pdf_finish,browser_pdf_status,browser_pdf_set,browser_pdf_folder,
             #[cfg(windows)] web_assistant::web_assistant_open,
             #[cfg(windows)] web_assistant::web_assistant_move,
             #[cfg(windows)] web_assistant::web_assistant_visible,

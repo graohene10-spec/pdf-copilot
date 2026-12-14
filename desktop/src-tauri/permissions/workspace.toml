@@ -5,8 +5,8 @@ commands.allow = ["list_documents", "import_documents", "list_temporary_document
 
 [[permission]]
 identifier = "browser-pdf"
-description = "Read pending browser PDFs and report opening results."
-commands.allow = ["browser_pdf_next", "browser_pdf_finish"]
+description = "Receive browser PDFs, manage the current user's PDF host and open the bundled extension folder."
+commands.allow = ["browser_pdf_next", "browser_pdf_finish", "browser_pdf_status", "browser_pdf_set", "browser_pdf_folder"]
 
 [[permission]]
 identifier = "web-assistant"
