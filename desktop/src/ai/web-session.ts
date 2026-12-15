@@ -1,12 +1,12 @@
 import { ref } from 'vue'
 import { assistantHostLabel } from './web-assistant.ts'
-import type { Box, Site, WebState } from '../sdk/web-assistant'
+import type { Background, Box, Site, WebState } from '../sdk/web-assistant'
 
 type Bridge = typeof import('../sdk/web-assistant')
-type Page = WebState & { site: Site; url: string; bounds?: Box }
+type Page = WebState & { site: Site; url: string; background: Background; bounds?: Box; sleeping?: boolean }
 
-// 主窗口只持有一个原生页。bounds 只记录已经显示的矩形，恢复时总要重新定位。
-export function createWebSession(api: Bridge) {
+// Map 按最近选用顺序排列。只有正在显示的页有 bounds，恢复时总要重新定位。
+export function createWebSession(api: Bridge, background: () => Background) {
   const phase = ref<WebState['phase']>('loading')
   const hostLabel = ref('')
   const uncovered = ref(false)
@@ -15,68 +15,93 @@ export function createWebSession(api: Bridge) {
   let target: Site | null = null
   let url = ''
   let rect: Box | null = null
-  let page: Page | undefined
+  const pages = new Map<Site, Page>()
+  let warmed = false
   let unlisten: (() => void) | undefined
   let opening: Map<number, WebState> | undefined
-  let replace = false
+  let replace: Page | undefined
   let failed = false
   let revision = 0
   let queue = Promise.resolve()
 
+  function warm() {
+    if (warmed || pages.size || opening || clearing.value) return
+    warmed = true
+    queue = queue.then(api.warm).catch(() => { warmed = false })
+  }
+
   function receive(state: WebState) {
-    // 首次导航可能比 open 的返回值先到。
-    if (opening) opening.set(state.id, state)
-    else if (state.id === page?.id) {
-      if (page.phase === 'ready' && state.phase !== 'ready') ++navigation.value
-      page.phase = state.phase
-      page.host = state.host
-      schedule()
+    const page = [...pages.values()].find(p => p.id === state.id)
+    if (!page) {
+      // 首次导航可能比 open 的返回值先到。
+      opening?.set(state.id, state)
+      return
     }
+    if (page.site === target && (page.phase === 'ready' || page.phase === 'content')
+      && (state.phase === 'loading' || state.phase === 'failed')) ++navigation.value
+    page.phase = state.phase
+    page.host = state.host
+    if (page.site === target || !page.sleeping) schedule()
   }
 
   // 原生 close 先撤销代次再关闭窗口。即使关闭报错，也不能再操作这个 id。
   function retire(current: Page) {
-    page = undefined
+    pages.delete(current.site)
     return api.destroy(current.id)
+  }
+
+  async function hide(page: Page) {
+    await api.visible(page.id, false, page.background)
+    page.bounds = undefined
+    page.sleeping = page.phase !== 'loading'
   }
 
   async function reconcile(turn: number) {
     if (turn !== revision || clearing.value) return
-    if (failed) {
-      if (page?.bounds) await retire(page)
-      return
-    }
-    if (page && (replace || (target && page.site !== target) || (page.site === 'custom' && page.url !== url))) {
-      await retire(page)
+    for (const cached of pages.values()) {
+      if (cached === replace || (cached.site === 'custom' && cached.url !== url) || (failed && cached.bounds)) {
+        await retire(cached)
+      } else if (cached.site !== target && !cached.sleeping && (cached.bounds || cached.phase !== 'loading')) {
+        await hide(cached)
+      }
       if (turn !== revision) return
     }
-    replace = false
-    if (!page && target) {
+    replace = undefined
+    if (!target || failed) return
+    let page = pages.get(target)
+    if (page) {
+      pages.delete(target)
+      pages.set(target, page)
+    } else {
+      if (pages.size === 3) await retire(pages.values().next().value!)
+      if (turn !== revision) return
       unlisten ??= await api.listenState(receive)
       if (turn !== revision) return
-      const site = target, entry = url
+      const site = target, entry = url, color = background()
       opening = new Map()
-      const id = await api.open(site)
+      warmed = false
+      const id = await api.open(site, color)
       const initial = opening.get(id)
-      page = { id, site, url: entry, phase: initial?.phase ?? 'loading', host: initial?.host ?? '' }
+      page = { id, site, url: entry, background: color, phase: initial?.phase ?? 'loading', host: initial?.host ?? '' }
+      pages.set(site, page)
       opening = undefined
       if (turn !== revision) return
     }
-    if (!page) return
     phase.value = page.phase
-    hostLabel.value = target ? assistantHostLabel(page.site, page.url, page.host) : ''
-    if (!target || !rect || page.phase !== 'ready') {
-      if (page.bounds) {
-        await api.visible(page.id, false)
-        page.bounds = undefined
-      }
+    hostLabel.value = assistantHostLabel(page.site, page.url, page.host)
+    if (!rect || (page.phase !== 'content' && page.phase !== 'ready')) {
+      if (page.bounds) await hide(page)
       return
     }
     if (page.bounds === rect) return
     const bounds = rect
     await api.move(page.id, bounds)
     if (turn !== revision) return
-    if (!page.bounds) await api.visible(page.id, true)
+    if (!page.bounds) {
+      page.background = background()
+      await api.visible(page.id, true, page.background)
+      page.sleeping = false
+    }
     page.bounds = bounds
   }
 
@@ -89,7 +114,7 @@ export function createWebSession(api: Bridge) {
       if (clearing.value || target !== requested || (target === 'custom' && url !== entry)) return
       failed = true
       phase.value = 'failed'
-      if (page?.bounds) schedule()
+      if ([...pages.values()].some(p => p.bounds)) schedule()
     })
     return queue
   }
@@ -112,7 +137,7 @@ export function createWebSession(api: Bridge) {
   function retry() {
     ++navigation.value
     failed = false
-    replace = true
+    replace = target ? pages.get(target) : undefined
     hostLabel.value = ''
     phase.value = 'loading'
     return schedule()
@@ -124,7 +149,8 @@ export function createWebSession(api: Bridge) {
       const turn = revision
       await queue
       if (!current() || performance.now() >= deadline || phase.value === 'failed') return
-      if (turn === revision && page?.site === site && rect && page.bounds === rect && page.phase === 'ready') {
+      const page = pages.get(site)
+      if (turn === revision && page && rect && page.bounds === rect && page.phase === 'ready') {
         await api.paste(page.id).catch(() => { /* 登录窗或焦点变化，保留剪贴板 */ })
         return
       }
@@ -135,9 +161,10 @@ export function createWebSession(api: Bridge) {
     clearing.value = true
     ++revision
     await queue
-    page = undefined
+    pages.clear()
     hostLabel.value = ''
-    replace = failed = false
+    replace = undefined
+    warmed = failed = false
     try {
       await api.clear()
       target = null
@@ -154,5 +181,5 @@ export function createWebSession(api: Bridge) {
     await schedule()
     unlisten?.()
   }
-  return { phase, hostLabel, uncovered, clearing, navigation, select, layout, retry, paste, clear, dispose }
+  return { phase, hostLabel, uncovered, clearing, navigation, warm, select, layout, retry, paste, clear, dispose }
 }

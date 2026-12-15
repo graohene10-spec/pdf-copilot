@@ -68,7 +68,7 @@ export async function checkWebLayout({ page, pid }, output) {
   return withAssistantPage(page, async ({ command, expectViews, waitFor }) => {
     const id = await command('open', { site: 'custom' })
     try {
-      await expectViews('assistant-web')
+      await expectViews('assistant-web-' + id)
       await page.evaluate(id => window.nativeSmoke.mountWeb(id), id)
       await waitFor('denied')
       await waitFor('visible')

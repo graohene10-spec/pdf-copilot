@@ -1,5 +1,5 @@
 // 只替换网页助手的 IPC 边界。文档、设置仍走浏览器预览的 IndexedDB。
-const mock = window.webMock = { calls: [], writes: [], id: 0, visible: false }
+const mock = window.webMock = { calls: [], writes: [], id: 0, visible: false, pages: {} }
 
 function record(kind, matches, source) {
   mock.writes.push({ kind, source, matches })
@@ -22,7 +22,10 @@ Object.defineProperty(navigator, 'clipboard', { value: {
 } })
 export async function listen(event, fn) {
   if (event !== 'assistant-web-state') throw Error(event)
-  mock.state = (phase, id = mock.id, host = 'example.org') => fn({ id, phase, host })
+  mock.state = (phase, id = mock.shown ?? mock.id, host = 'example.org') => {
+    if (mock.pages[id]) mock.pages[id].phase = phase
+    fn({ id, phase, host })
+  }
   return () => { delete mock.state }
 }
 
@@ -42,14 +45,22 @@ export async function invoke(command, args = {}) {
   }
   if (mock.fail === op) { delete mock.fail; throw Error(op) }
   if (op === 'open') {
-    mock.visible = false
-    mock.state('loading')
+    if (mock.visible || Object.keys(mock.pages).length >= 3) throw Error('too many pages')
     const id = mock.id
-    setTimeout(() => mock.state('ready', id), 30)
+    mock.pages[id] = { site: args.site }
+    mock.state('loading', id)
+    mock.state('content', id)
+    if (!mock.holdReady) setTimeout(() => mock.state('ready', id), 30)
     return id
   }
-  if (op === 'clear' || op === 'destroy') mock.visible = false
-  if (args.id && args.id !== mock.id) throw Error('stale')
-  if (op === 'visible') mock.visible = args.show
+  if (args.id && !mock.pages[args.id]) throw Error('stale')
+  if (op === 'clear') mock.pages = {}
+  if (op === 'destroy') delete mock.pages[args.id]
+  if (op === 'visible' && args.show) {
+    if (mock.visible || !['ready', 'content'].includes(mock.pages[args.id].phase)) throw Error('unexpected show')
+    mock.shown = args.id
+  }
+  if (op === 'clear' || (args.id === mock.shown && (op === 'destroy' || (op === 'visible' && !args.show)))) delete mock.shown
+  mock.visible = !!mock.shown
   if (op === 'move') mock.rect = args.rect
 }

@@ -9,8 +9,13 @@ description = "Receive browser PDFs, manage the current user's PDF host and open
 commands.allow = ["browser_pdf_next", "browser_pdf_finish", "browser_pdf_status", "browser_pdf_set", "browser_pdf_folder"]
 
 [[permission]]
+identifier = "web-assistant-warm"
+description = "Prepare an isolated blank assistant webview."
+commands.allow = ["web_assistant_warm"]
+
+[[permission]]
 identifier = "web-assistant"
-description = "Manage the isolated assistant webview from the main reading workspace."
+description = "Manage the isolated assistant webviews from the main reading workspace."
 commands.allow = ["web_assistant_open", "web_assistant_move", "web_assistant_visible", "web_assistant_destroy", "web_assistant_paste", "web_assistant_clear"]
 
 [[permission]]

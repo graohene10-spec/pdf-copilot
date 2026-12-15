@@ -98,7 +98,7 @@ export function glassFloor(below: RGB, material: RGB, ink: Ink, target = TARGET_
   return Math.ceil(high * 50) / 50
 }
 
-function materialColor(value: string): { rgb: RGB; alpha: number } {
+export function materialColor(value: string): { rgb: RGB; alpha: number } {
   const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/.exec(value)
   if (rgb) return { rgb: [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])], alpha: rgb[4] === undefined ? 1 : Number(rgb[4]) }
   const srgb = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/.exec(value)

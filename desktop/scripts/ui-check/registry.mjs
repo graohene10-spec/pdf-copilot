@@ -11,7 +11,7 @@
 //   result  读结果的方式，见 ui-check.mjs 的 READERS
 //   minutes 超时（分钟），默认 20
 export const CHECKS = [
-  { name: 'web-assistant', file: 'web-assistant-ui-check.mjs', what: '网页助手：切换、跨站主机名、设置、清理、布局让位、选区粘贴与内置对话隔离' },
+  { name: 'web-assistant', file: 'web-assistant-ui-check.mjs', what: '网页助手：预热、早显示、底色、三站复用与淘汰、跨站主机名、设置、清理、布局让位、选区粘贴与内置对话隔离' },
   { name: 'browser-pdf-settings', file: 'browser-pdf-settings-ui-check.mjs', what: '浏览器 PDF 设置：登记草稿、取消与恢复、打开目录、失败提示、扩展弹窗深浅色和键盘' },
   { name: 'browser-pdf', file: 'browser-pdf-ui-check.mjs', what: '浏览器 PDF：启动收件、就绪回执、临时提示、转正重试、助手连续回答、坏件和重开清理' },
   { name: 'markdown-safety', file: 'markdown-safety-ui-check.mjs', what: 'Markdown 源码切换、助手和草稿图片、Mermaid SVG、草稿外链' },
@@ -100,7 +100,7 @@ CHECKS.push(
 
 /** 在浏览器预览里测不了的：默认不跑，入口只列出来。 */
 export const MANUAL = [
-  { name: 'native-smoke', file: 'native-smoke.mjs', manual: '隔离调试版与 WebView2：node scripts/native-smoke.mjs build 后运行 node scripts/native-smoke.mjs run，含 browser-pdf、temporary、web-layout、paste（右划截图、选区提问，写入剪贴板）；另可单跑 web-assistant（写入剪贴板）' },
+  { name: 'native-smoke', file: 'native-smoke.mjs', manual: '隔离调试版与 WebView2：node scripts/native-smoke.mjs build 后运行 node scripts/native-smoke.mjs run，含 browser-pdf、temporary、web-timing（网页助手切换计时）、web-layout、paste（右划截图、选区提问，写入剪贴板）；另可单跑 web-assistant（写入剪贴板）' },
   { name: 'native-ai-smoke', file: 'native-ai-smoke.mjs', manual: '要打包好的应用（会启动 release 里的 exe），连真应用的 WebView' },
   { name: 'native-controls-smoke', file: 'native-controls-smoke.mjs', manual: '要打包好的应用，会读写真应用的设置（先备份后恢复）' },
   { name: 'native-drop-check', file: 'native-drop-check.mjs', manual: '要打包好的应用，走真应用的拖放和 SQLite 导入' },

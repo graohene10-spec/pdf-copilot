@@ -6,7 +6,7 @@ fn main() {
         "get_credential", "set_credential", "native_connect", "native_send", "native_disconnect",
         "http_start", "http_cancel",
         "browser_pdf_next", "browser_pdf_finish", "browser_pdf_status", "browser_pdf_set", "browser_pdf_folder",
-        "web_assistant_open", "web_assistant_move", "web_assistant_visible",
+        "web_assistant_warm", "web_assistant_open", "web_assistant_move", "web_assistant_visible",
         "web_assistant_destroy", "web_assistant_paste", "web_assistant_clear",
         "render_recovered", "render_status", "render_set_graphite",
         "update_status", "update_check", "update_download", "update_cancel", "update_install", "update_open_page",

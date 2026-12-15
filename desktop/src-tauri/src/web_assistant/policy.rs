@@ -34,19 +34,15 @@ pub fn start(site: Site, preferences: Option<&str>) -> Result<Url> {
 
 fn custom(url: &Url) -> bool {
     url.username().is_empty() && url.password().is_none()
-        && url.query().is_none() && url.fragment().is_none() && allow_login(url)
+        && url.query().is_none() && url.fragment().is_none() && allow(url)
 }
 
-pub fn allow_login(url: &Url) -> bool {
+pub fn allow(url: &Url) -> bool {
     #[cfg(debug_assertions)]
     if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
         return true;
     }
     url.scheme() == "https" && remote_host(url)
-}
-
-pub fn allow(url: &Url) -> bool {
-    allow_login(url) || (url.scheme() == "http" && remote_host(url))
 }
 
 fn remote_host(url: &Url) -> bool {
@@ -69,14 +65,16 @@ pub enum Popup {
 }
 
 pub fn popup(site: &Url, target: &Url) -> Popup {
-    if !allow(target) {
+    // 公网 HTTP 链接只可交给系统，不能在助手页或登录窗中导航。
+    let embedded = allow(target);
+    if !embedded && !(target.scheme() == "http" && remote_host(target)) {
         return Popup::Deny;
     }
     if site.origin() == target.origin()
         || matches!(target.host_str(), Some("accounts.google.com" | "appleid.apple.com"
             | "login.microsoftonline.com" | "login.live.com" | "auth.openai.com" | "github.com"))
     {
-        if allow_login(target) { Popup::Login } else { Popup::Deny }
+        if embedded { Popup::Login } else { Popup::Deny }
     } else {
         Popup::External
     }
@@ -131,13 +129,11 @@ mod tests {
                 let debug_page = cfg!(debug_assertions) && scheme == "http"
                     && matches!(host, "127.1" | "2130706433" | "0x7f000001");
                 assert_eq!(allow(&target), debug_page, "{scheme}://{host}");
-                assert_eq!(allow_login(&target), debug_page, "{scheme}://{host}");
                 if !debug_page { assert_eq!(popup(&site, &target), Popup::Deny); }
             }
         }
         let local = url("http://127.0.0.1:4567");
         assert_eq!(allow(&local), cfg!(debug_assertions));
-        assert_eq!(allow_login(&local), cfg!(debug_assertions));
         assert_eq!(popup(&local, &local.join("/login").unwrap()),
             if cfg!(debug_assertions) { Popup::Login } else { Popup::Deny });
         assert!(!allow(&url("https://127.0.0.1")));
@@ -145,15 +141,14 @@ mod tests {
     }
 
     #[test]
-    fn login_requires_https_at_creation_and_on_redirects() {
+    fn embedded_navigation_requires_https_at_creation_and_on_redirects() {
         let site = url("https://claude.ai");
-        assert!(allow_login(&url("https://example.org/callback?code=123")));
+        assert!(allow(&url("https://example.org/callback?code=123")));
         let login = url("http://accounts.google.com/login");
-        assert!(allow(&login));
-        assert!(!allow_login(&login));
+        assert!(!allow(&login));
         assert_eq!(popup(&site, &login), Popup::Deny);
+        assert!(!allow(&url("http://example.org")));
         assert_eq!(popup(&site, &url("http://example.org")), Popup::External);
-        assert!(!allow_login(&url("http://example.org")));
     }
 
     #[test]
@@ -162,13 +157,12 @@ mod tests {
         for raw in ["javascript:void(0)", "file:///a", "data:text/plain,x", "tauri://localhost",
                     "ipc://localhost", "example:run", "about:blank", "blob:https://chatgpt.com/a"] {
             assert!(!allow(&url(raw)));
-            assert!(!allow_login(&url(raw)));
             assert_eq!(popup(&site, &url(raw)), Popup::Deny);
             assert!(!can_paste(&site, &url(raw)));
         }
         for raw in ["https://chatgpt.com:444", "http://chatgpt.com", "https://github.com.evil.org",
                     "https://accounts.google.com@other.org", "https://chatgpt.com.evil.org"] {
-            assert!(allow(&url(raw)));
+            assert_eq!(allow(&url(raw)), raw.starts_with("https://"));
             assert_eq!(popup(&site, &url(raw)), Popup::External);
             assert!(!can_paste(&site, &url(raw)));
         }

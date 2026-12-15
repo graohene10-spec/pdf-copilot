@@ -7,7 +7,7 @@ use tauri::{
 use tokio::sync::oneshot;
 use webview2_com::{
     take_pwstr, Microsoft::Web::WebView2::Win32::*, ClearBrowsingDataCompletedHandler,
-    FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
+    ContentLoadingEventHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
     NavigationStartingEventHandler, ProcessFailedEventHandler, TrySuspendCompletedHandler,
     WindowCloseRequestedEventHandler,
 };
@@ -50,21 +50,28 @@ pub async fn verify_profile(view: &Webview, dir: PathBuf) -> Result<()> {
     }).await
 }
 
-pub async fn prepare(view: &Webview, dir: PathBuf, page: Option<Arc<Page>>) -> Result<()> {
+pub async fn prepare(view: &Webview, dir: PathBuf) -> Result<()> {
     view.hide().map_err(error)?;
-    verify_profile(view, dir).await?;
-    if let Some(page) = page {
-        let app = view.app_handle().clone();
-        on_ui(view, move |native| unsafe {
-            let controller = native.controller();
-            let core = controller.CoreWebView2().map_err(error)?;
-            block_external(&core).map_err(error)?;
-            observe(&controller, &core, app, page.clone()).map_err(error)?;
-            core.Navigate(&HSTRING::from(page.site.as_str())).map_err(error)?;
-            Ok(())
-        }).await?;
+    verify_profile(view, dir).await
+}
+
+fn set_background(controller: &ICoreWebView2Controller, [r, g, b]: [u8; 3]) -> ::windows::core::Result<()> {
+    unsafe {
+        controller.cast::<ICoreWebView2Controller2>()?
+            .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: r, G: g, B: b })
     }
-    Ok(())
+}
+
+pub async fn navigate(view: &Webview, page: Arc<Page>, background: [u8; 3]) -> Result<()> {
+    let app = view.app_handle().clone();
+    on_ui(view, move |native| unsafe {
+        let controller = native.controller();
+        set_background(&controller, background).map_err(error)?;
+        let core = controller.CoreWebView2().map_err(error)?;
+        block_external(&core).map_err(error)?;
+        observe(&controller, &core, app, page.clone()).map_err(error)?;
+        core.Navigate(&HSTRING::from(page.site.as_str())).map_err(error)
+    }).await
 }
 
 fn guard_navigation(core: &ICoreWebView2, allow: fn(&Url) -> bool, started: impl Fn(u64, &Url) + 'static)
@@ -105,6 +112,17 @@ fn observe(controller: &ICoreWebView2Controller, core: &ICoreWebView2, app: AppH
         guard_navigation(core, policy::allow, move |nav, url| {
             loading.update(&main, nav, Phase::Loading, Some(url));
         })?;
+        let content = page.clone();
+        let main = app.clone();
+        core.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut nav = 0;
+            let mut failed = BOOL::default();
+            args.NavigationId(&mut nav)?;
+            args.IsErrorPage(&mut failed)?;
+            content.update(&main, nav, if failed.as_bool() { Phase::Failed } else { Phase::Content }, None);
+            Ok(())
+        })), &mut 0)?;
         let completed = page.clone();
         let main = app.clone();
         core.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, args| {
@@ -126,18 +144,30 @@ fn observe(controller: &ICoreWebView2Controller, core: &ICoreWebView2, app: AppH
     Ok(())
 }
 
-pub async fn visible(view: &Webview, page: Arc<Page>, show: bool) -> Result<()> {
+pub async fn visible(view: &Webview, page: Arc<Page>, show: bool, background: [u8; 3]) -> Result<()> {
     let child = view.clone();
     on_ui(view, move |native| unsafe {
-        let core = native.controller().CoreWebView2().map_err(error)?
+        let controller = native.controller();
+        let core = controller.CoreWebView2().map_err(error)?
             .cast::<ICoreWebView2_3>().map_err(error)?;
+        let memory = core.cast::<ICoreWebView2_19>();
         if show {
             if page.load.lock().unwrap().1.phase == Phase::Failed { return Err(STALE.into()); }
+            set_background(&controller, background).map_err(error)?;
+            if let Ok(memory) = memory {
+                let _ = memory.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            }
             core.Resume().map_err(error)?;
             child.show().map_err(error)?;
         } else {
             child.hide().map_err(error)?;
-            let _ = core.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+            if let Ok(memory) = memory {
+                let _ = memory.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            }
+            // 首段内容到达前不能挂起，否则切回时会一直等不到 ContentLoading。
+            if page.load.lock().unwrap().1.phase != Phase::Loading {
+                let _ = core.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+            }
         }
         page.visible.store(show, SeqCst);
         Ok(())
@@ -194,7 +224,7 @@ fn login(app: &AppHandle, page: &Arc<Page>, url: Url, features: NewWindowFeature
         .data_directory(profile_dir(&app.path().app_local_data_dir()?))
         .additional_browser_args("")
         .disable_drag_drop_handler()
-        .on_navigation(policy::allow_login)
+        .on_navigation(policy::allow)
         .on_new_window(move |url, features| popup(&handle, &parent, PopupSource::Login, url, features))
         .on_page_load(|window, payload| {
             if let Some(host) = payload.url().host_str() { let _ = window.set_title(host); }
@@ -210,7 +240,7 @@ fn login(app: &AppHandle, page: &Arc<Page>, url: Url, features: NewWindowFeature
         let setup = || -> ::windows::core::Result<()> {
             let core = native.controller().CoreWebView2()?;
             block_external(&core)?;
-            guard_navigation(&core, policy::allow_login, |_, _| {})?;
+            guard_navigation(&core, policy::allow, |_, _| {})?;
             let app = handle.clone();
             let popup = label.clone();
             core.add_WindowCloseRequested(&WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {

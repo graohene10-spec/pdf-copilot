@@ -37,7 +37,7 @@ import { peekHostKey } from './reader/peek-host'
 import { createReaderRegistry } from './reader/registry'
 import { createReaderProgress } from './reader/progress'
 import { usePanelMotion } from './reader/panel-motion'
-import { installGlassContrast } from './ui/glass-contrast'
+import { installGlassContrast, materialColor } from './ui/glass-contrast'
 import { useAssistantWidth } from './ui/use-assistant-width'
 import { hold, holdFilePicker } from './ui/webview-occlusion'
 import { listenExplainEvents, type ExplainMenuEvent } from './ui/explain-events'
@@ -129,7 +129,12 @@ const following = computed(() => aiPanels.value.find(panel => panel.doc === null
 const choice = ref<{ mode: Mode; defaultAssistant: Mode }>()
 const assistantMode = computed(() => following.value && choice.value ? choice.value.mode : assistantOnOpen(preferences.value.assistant, choice.value))
 const aiOpen = computed(() => !!active.value && routeAssistant(aiPanels.value, active.value.id, assistantMode.value).kind === 'reuse')
-const web = createWebSession(webApi)
+const web = createWebSession(webApi, () => {
+  const { backgroundColor } = getComputedStyle(document.querySelector('.web-pane')!)
+  const { rgb: [r, g, b] } = materialColor(backgroundColor)
+  return [Math.round(r), Math.round(g), Math.round(b)]
+})
+provide('warmWebAssistant', web.warm)
 const webSite = computed(() => active.value && following.value && assistantMode.value !== 'builtin' ? assistantMode.value : null)
 watch([webSite, () => preferences.value.assistant.customUrl], ([site, url]) => {
   if (site === 'custom' && !url) { chooseAssistant('builtin'); return }
@@ -2572,7 +2577,13 @@ onMounted(async () => {
   void externalPdf.start()
   setTimeout(() => { void organizeBacklog() }, 12000)
   // 空闲时载入常用面板的代码和样式，首次打开时只挂载内容。
-  const preload = () => { void import('./components/AiPane.vue'); void import('./components/ExplainCard.vue'); void import('./components/SettingsDialog.vue'); void import('./components/MarkdownReader.vue') }
+  const preload = () => {
+    if (preferences.value.assistant.defaultAssistant !== 'builtin') web.warm()
+    void import('./components/AiPane.vue')
+    void import('./components/ExplainCard.vue')
+    void import('./components/SettingsDialog.vue')
+    void import('./components/MarkdownReader.vue')
+  }
   if ('requestIdleCallback' in window) requestIdleCallback(preload, { timeout: 4000 }); else setTimeout(preload, 2500)
 })
 // ---- 页面崩溃后的恢复 ----
