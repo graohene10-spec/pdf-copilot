@@ -10,11 +10,12 @@ function sessionStore() {
   };
 }
 
-test('PDF transitions reject client redirects and history regardless of qualifier order', () => {
+test('PDF transitions allow redirects but still reject history navigation', () => {
   assert.ok(allowedTransition([]));
   assert.ok(allowedTransition(['server_redirect']));
-  assert.ok(!allowedTransition(['client_redirect']));
-  assert.ok(!allowedTransition(['server_redirect', 'client_redirect']));
+  assert.ok(allowedTransition(['client_redirect']));
+  assert.ok(allowedTransition(['server_redirect', 'client_redirect']));
+  assert.ok(!allowedTransition(['client_redirect', 'forward_back']));
   assert.ok(!allowedTransition(['forward_back', 'server_redirect']));
 });
 
@@ -24,21 +25,22 @@ test('PDF admission survives worker restart and only successful reservations ext
   const startWorker = () => createPdfLimiter(session, () => now);
   assert.ok(await startWorker()(1));
   const reserve = startWorker();
-  now = 9_999;
+  now = 1_999;
   assert.equal(await reserve(1), false);
-  now = 10_000;
+  now = 2_000;
   assert.ok(await reserve(1));
-  for (const id of [2, 3, 4]) assert.ok(await reserve(id));
+  for (let id = 2; id <= 29; id++) assert.ok(await reserve(id));
   now = 59_999;
-  assert.equal(await startWorker()(5), false);
+  assert.equal(await startWorker()(30), false);
   now = 60_000;
-  assert.ok(await reserve(5));
-  assert.equal(await reserve(6), false);
-  assert.equal((await session.get({})).pdfStarts.length, 5);
+  assert.ok(await reserve(30));
+  assert.equal(await reserve(31), false);
+  assert.equal((await session.get({})).pdfStarts.length, 30);
 });
 
 test('concurrent PDF commits share one session quota across tabs', async () => {
   const reserve = createPdfLimiter(sessionStore(), () => 0);
-  assert.deepEqual(await Promise.all([1, 1, 2, 3, 4, 5, 6].map(reserve)),
-    [true, false, true, true, true, true, false]);
+  const tabs = Array.from({ length: 31 }, (_, i) => i + 1);
+  assert.deepEqual(await Promise.all([1, ...tabs].map(reserve)),
+    [true, false, ...Array(29).fill(true), false]);
 });

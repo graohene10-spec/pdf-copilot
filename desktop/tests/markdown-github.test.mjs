@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
 import { installGithubFlavor } from '../src/components/markdown-github.ts'
-import { installAssistantMedia } from '../src/ai/markdown-media.ts'
+import { installAssistantLinks } from '../src/ai/markdown-links.ts'
 
 const render = source => { const markdown = new MarkdownIt({ html: false, linkify: true }); installGithubFlavor(markdown); return markdown.render(source) }
 
@@ -25,29 +25,30 @@ test('README style html becomes plain images and links; scripts and handlers are
   assert.match(html, /text/)
 })
 
-test('answers: only data images render, other images leave escaped alt text', () => {
+test('answers render images with escaped alt text', () => {
   const markdown = new MarkdownIt({ html: false, linkify: true })
-  installAssistantMedia(markdown)
+  installAssistantLinks(markdown)
   for (const url of ['https://example.invalid/a', 'http://example.invalid/b', '//example.invalid/c', 'local.png', 'blob:https://example.invalid/d']) {
-    assert.equal(markdown.renderInline(`![**图** <img src=x> & 说明](${url})![](${url})`), '图 &lt;img src=x&gt; &amp; 说明')
+    assert.equal(markdown.renderInline(`![**图** <img src=x> & 说明](${url})![](${url})`),
+      `<img src="${url}" alt="图 &lt;img src=x&gt; &amp; 说明"><img src="${url}" alt="">`)
   }
   assert.equal(markdown.renderInline('![图](data:image/png;base64,YQ==)'), '<img src="data:image/png;base64,YQ==" alt="图">')
 })
 
-test('summary draft: Markdown and HTML images use the same restrictions, independent of the reader', () => {
+test('summary draft renders remote Markdown and HTML images like the reader', () => {
   const draft = new MarkdownIt()
   installGithubFlavor(draft)
-  installAssistantMedia(draft)
-  const source = '![甲](https://example.invalid/a) <img src="//example.invalid/b" alt="乙 & 丙"> <img src="data:text/plain,abc">'
-  assert.equal(draft.render(source).trim(), '<p>甲 乙 &amp; 丙 </p>')
+  installAssistantLinks(draft)
+  const source = '![甲](https://example.invalid/a) <img src="//example.invalid/b" alt="乙 & 丙">'
+  assert.equal(draft.render(source).trim(), '<p><img src="https://example.invalid/a" alt="甲"> <img src="//example.invalid/b" alt="乙 &amp; 丙"></p>')
   assert.match(draft.render('<img src="data:image/png;base64,YQ==" alt="图" width="50">'), /<img src="data:image\/png;base64,YQ==" alt="图" width="50">/)
-  assert.match(render(source), /<img src="https:\/\/example.invalid\/a" alt="甲">/)
+  assert.equal(draft.render(source), render(source))
 })
 
 test('summary draft: both Markdown and HTML links open outside the current window', () => {
   const draft = new MarkdownIt()
   installGithubFlavor(draft)
-  installAssistantMedia(draft)
+  installAssistantLinks(draft)
   const url = 'https://example.invalid/'
   for (const link of [`[链接](${url})`, `<a href="${url}" target="_self">链接</a>`]) {
     assert.equal(draft.render(link).trim(), `<p><a href="${url}" target="_blank" rel="noopener noreferrer">链接</a></p>`)

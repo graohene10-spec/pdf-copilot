@@ -301,19 +301,17 @@ async function worker(t) {
   return s;
 }
 
-test('client redirects and rapid repeat visits stay in the browser without host contact', async t => {
+test('client redirects transfer PDFs and rapid repeat visits stay in the browser', async t => {
   const s = await worker(t);
-  s.link();
   await s.navigate({ transitionQualifiers: ['server_redirect', 'client_redirect'] });
-  assert.equal(s.ports.length, 0);
-  assert.deepEqual(s.actions, []);
+  assert.equal(s.ports.length, 1);
   await s.navigate({ transitionQualifiers: ['server_redirect'] });
-  s.now = 9_999;
+  s.now = 1_999;
   await s.navigate();
   assert.equal(s.ports.length, 1);
   assert.equal(s.fetch.mock.callCount(), 1);
   assert.deepEqual(s.actions, [['back', 2]]);
-  s.now = 10_000;
+  s.now = 2_000;
   await s.navigate();
   assert.equal(s.ports.length, 2);
 });
