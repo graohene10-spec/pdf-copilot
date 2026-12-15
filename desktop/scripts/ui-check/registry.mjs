@@ -21,6 +21,7 @@ export const CHECKS = [
   { name: 'temporary-import', file: 'temporary-import-ui-check.mjs', what: '导入方式、选取与拖入、批量提示、八秒计时、双向切换与应用外送' },
   // ---- 新的检查（各自有逐项的报告） ------------------------------------------------------------------
   { name: 'group-fold', file: 'group-fold-ui-check.mjs', what: '文档库分组折叠：五种风格、深浅、卡片与列表、键盘焦点、筛选、重载、框选和拖排', args: c => [c.out, String(c.port)], result: 'report' },
+  { name: 'group-grid', file: 'group-grid-ui-check.mjs', what: '分组后卡片换行、键盘排序、跨行拖排与框选、窄窗、减少动效、高对比度', args: c => [c.out, String(c.port)], result: 'report' },
   { name: 'assistant-keys', file: 'assistant-keys-ui-check.mjs', what: '阅读助手：↑↓ 翻发过的问题、双击问题进编辑、Esc 停回答（和放映 / 全屏的先后）、回答下面三颗按钮', args: c => [c.out], result: 'assistant-keys' },
   { name: 'pdf-toc', file: 'pdf-toc-ui-check.mjs', what: '没有书签的 PDF 认出目录：状态、目录面板、跳转、当前章节', result: 'report' },
   { name: 'md-links', file: 'md-links-ui-check.mjs', what: 'Markdown 书内链接：按钮三种状态、下划线、悬停预览、钉住 / 拖动、点引用跳过去', result: 'checks-json:md-links-ui-check.json' },

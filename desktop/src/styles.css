@@ -4105,9 +4105,7 @@ kbd {
 }
 .document-collection.list .card-pick { display: none; }
 
-/* 文档库分组标题：组名标签（箭头、组名、收起时的份数）在前，后面一道实线拉到右沿，是这一组的上沿；
-   组名用正文的墨色，和下面的行一样重，比行间的分隔线重。标题离上一组远、离自己的行近。
-   组里的行左边一道细线串起来（0.10.181 就有）；收起的组是一条浅底的整条，像合上的一叠。 */
+/* 文档库分组标题。标签限宽，按钮占满整行。 */
 .group-heading[role='heading'] { grid-column: 1 / -1; min-width: 0; user-select: none; }
 .group-toggle {
   position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: 32px; padding: 0 10px 0 4px;
@@ -4136,20 +4134,35 @@ kbd {
 /* 临时组收起时是虚线框的一条：不在文档库里 */
 .system.collapsed > .group-toggle { background: none; border: 1px dashed var(--line-strong); }
 .system.collapsed > .group-toggle:hover:not(:disabled) { background: var(--fill-4); }
-.document-collection.grid > .group-heading { margin: 14px 0 -8px; }
+.document-collection.grid { --group-gap: 14px; --heading-offset: -8px; }
+.document-collection.grid > .group-heading { margin: var(--group-gap) 0 var(--heading-offset); }
 .document-collection.grid > .group-heading:first-child { margin-top: 0; }
 .document-collection.list > .group-heading { padding: 0 4px; margin-top: 14px; }
 .document-collection.list > .group-heading:first-child { margin-top: 2px; }
 .document-collection.list > .group-heading.collapsed + .group-heading { margin-top: 6px; }
 .list .group-toggle { height: 34px; text-shadow: none; }
 .list .group-toggle:focus-visible { outline-offset: -2px; }
-/* 组里的行：左边一道细线（同 0.10.181）；不分组的行接在一组后面时空开一段。 */
-.document-collection.list > .document-card.grouped::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none; }
+/* 组内竖线跨过行间距，首尾各缩进 6px。 */
+.document-collection.list > .document-card.grouped::after {
+  content: ''; position: absolute; left: 3px; inset-block: var(--group-line-inset, 0); width: 2px;
+  border-radius: 1px; background: color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none;
+}
 .document-collection.list > .group-heading + .document-card.grouped::after { top: 6px; }
-.document-collection.list > .document-card.grouped:is(:last-child, :has(+ :not(.grouped)), :has(+ .group-heading))::after { bottom: 6px; }
+.document-collection.list > .document-card.grouped:not(:has(+ .grouped))::after { bottom: 6px; }
 .document-collection.list > :is(.document-card.grouped, .group-heading.collapsed) + .document-card:not(.grouped) { margin-top: 14px; }
-/* 卡片视图里不分组的卡接在一组后面时另起一排，不和组里的卡排在同一排。 */
-.document-collection.grid > :is(.document-card.grouped, .group-heading.collapsed) + .document-card:not(.grouped) { grid-column-start: 1; margin-top: 14px; }
+/* 组后另起一排。单张卡保留段间距，多张卡共用网格行距，避免只有首卡下移。 */
+.document-collection.grid > .document-card.grouped + .document-card:not(.grouped) {
+  grid-column-start: 1;
+  &:not(:has(+ .document-card)) { margin-top: var(--group-gap); }
+}
+/* 折叠标题本身已占满一排，段间距放在标题下方。 */
+.document-collection.grid > .group-heading.collapsed:has(+ .document-card:not(.grouped)) { margin-bottom: calc(var(--group-gap) + var(--heading-offset)); }
+
+@media (forced-colors: active) {
+  .group-rule { border-top: 1px solid CanvasText; }
+  .document-collection.list > .document-card.grouped::after { border-left: 2px solid CanvasText; box-sizing: border-box; }
+  :root:not([data-cx]) .collapsed:not(.system) > .group-toggle:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 
 .temp-shelf { margin-top: 28px; }
 .temp-shelf .group-rule { height: 0; background: none; border-top: 1px dashed var(--line-strong); }

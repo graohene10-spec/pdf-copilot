@@ -19,6 +19,27 @@ type ReorderOptions = {
 const spring = (name: string, fallback = 'cubic-bezier(.2,.8,.2,1)') => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
+// 标题占整行，分组结束也会提前换行。按实际排版找相邻行，短行取最后一张。
+export function reorderIndex(items: readonly Pick<HTMLElement, 'offsetTop'>[], index: number, key: string) {
+  const last = items.length - 1
+  if (key === 'ArrowLeft') return Math.max(0, index - 1)
+  if (key === 'ArrowRight') return Math.min(last, index + 1)
+  if (key !== 'ArrowUp' && key !== 'ArrowDown') return
+
+  const top = items[index].offsetTop
+  const first = items.findIndex(item => item.offsetTop === top)
+  const column = index - first
+  if (key === 'ArrowUp') {
+    if (first === 0) return 0
+    const previous = items[first - 1].offsetTop
+    return Math.min(first - 1, items.findIndex(item => item.offsetTop === previous) + column)
+  }
+  const next = items.findIndex(item => item.offsetTop > top)
+  if (next === -1) return last
+  const nextTop = items[next].offsetTop
+  return Math.min(items.findLastIndex(item => item.offsetTop === nextTop), next + column)
+}
+
 export function useReorder(options: ReorderOptions) {
   const dragging = ref<string>()
   let state: {
@@ -181,12 +202,10 @@ export function useReorder(options: ReorderOptions) {
     const root = options.container()
     if (!root) return
     const ids = options.ids(), index = ids.indexOf(id)
-    const nodes = items(root), first = nodes[0]
-    const columns = first ? nodes.filter(node => node.offsetTop === first.offsetTop).length : 1
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key]
-    if (!step || index < 0) return
+    if (index < 0) return
+    const to = reorderIndex(items(root), index, event.key)
+    if (to === undefined) return
     event.preventDefault()
-    const to = Math.max(0, Math.min(ids.length - 1, index + step))
     if (to === index) return
     const next = ids.filter(item => item !== id)
     next.splice(to, 0, id)

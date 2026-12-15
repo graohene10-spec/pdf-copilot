@@ -409,7 +409,7 @@
 }
 
 /* 条状文档库：一张张横放的纸条，条与条之间留缝；竖放的小书封带一道书脊，标题用衬线。 */
-:root[data-style='warm'] .document-collection.list { gap: 8px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+:root[data-style='warm'] .document-collection.list { --strip-gap: 8px; gap: var(--strip-gap); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 :root[data-style='warm'] .list .document-card {
   min-height: 78px;
   padding: 11px 18px 11px 12px;
@@ -442,6 +442,23 @@
 :root[data-style='warm'] .list .document-card-title .format-pill { background: none; box-shadow: inset 0 0 0 1px var(--warm-rule); }
 :root[data-style='warm'] .list .document-meta { margin-top: 4px; font-size: 12px; }
 :root[data-style='warm'] .list .document-progress > div { height: 3px; border-radius: 2px; }
+
+/* 竖线在纸条外侧，上下各延伸半个行距。 */
+:root[data-style='warm']:not([data-cx]) {
+  & .document-collection.list {
+    --group-line-inset: calc(var(--strip-gap) / -2);
+    & > .document-card.grouped::after { left: -14px; background: color-mix(in srgb, var(--accent) 34%, transparent); }
+    & > .group-heading { padding: 0; margin-top: 18px; }
+    & > .group-heading:first-child { margin-top: 0; }
+    & > .group-heading.collapsed + .group-heading { margin-top: 2px; }
+    & .group-toggle { padding-left: 12px; }
+  }
+  & .group-heading.collapsed:not(.system) > .group-toggle {
+    border: 1px solid var(--warm-rule); border-radius: 10px; background-color: var(--surface); box-shadow: 0 1px 2px rgb(61 46 30 / .05);
+    &:hover:not(:disabled) { border-color: var(--line); background-color: var(--surface); }
+  }
+  & .group-name { font-family: var(--font-display); font-size: 14.5px; font-weight: 500; letter-spacing: .01em; }
+}
 
 :root[data-style='warm'] .document-collection:not(.list) .document-card:hover {
   box-shadow: 0 1px 2px rgb(61 46 30 / .05), 0 12px 28px -14px rgb(61 46 30 / .22);
@@ -710,7 +727,7 @@
 :root[data-style='sketch'] .temp-list {
   border: 1.4px dashed color-mix(in srgb, var(--pencil) 45%, transparent); border-radius: 3px; background: var(--paper);
 }
-/* 组里的行左边一道铅笔虚线（同 0.10.181）；收起的组是铅笔描的一个扁框。 */
+/* 组内竖线和收起时的铅笔框。 */
 :root[data-style='sketch'] .document-collection.list > .document-card.grouped::after {
   width: 0; border-left: 1.4px dashed color-mix(in srgb, var(--pencil) 40%, transparent); border-radius: 0; background: none;
 }
@@ -720,17 +737,6 @@
 }
 :root[data-style='sketch'] .group-heading.collapsed > .group-toggle:hover:not(:disabled) { background-color: color-mix(in srgb, var(--pencil) 5%, var(--paper)); }
 :root[data-style='sketch'] .system.collapsed > .group-toggle { border: 1.4px dashed color-mix(in srgb, var(--pencil) 45%, transparent); border-radius: 3px; }
-/* 暖色极简：条与条之间有缝，那道细线画在条的左边空白里、穿过缝；收起的组是一张扁纸条。 */
-:root[data-style='warm']:not([data-cx]) .document-collection.list > .document-card.grouped::after { left: -14px; top: -4px; bottom: -4px; background: color-mix(in srgb, var(--accent) 34%, transparent); }
-:root[data-style='warm']:not([data-cx]) .document-collection.list > .group-heading + .document-card.grouped::after { top: 6px; }
-:root[data-style='warm']:not([data-cx]) .document-collection.list > .document-card.grouped:is(:last-child, :has(+ :not(.grouped)), :has(+ .group-heading))::after { bottom: 6px; }
-:root[data-style='warm']:not([data-cx]) .document-collection.list > .group-heading { padding: 0; margin-top: 18px; }
-:root[data-style='warm']:not([data-cx]) .document-collection.list > .group-heading:first-child { margin-top: 0; }
-:root[data-style='warm']:not([data-cx]) .document-collection.list > .group-heading.collapsed + .group-heading { margin-top: 2px; }
-:root[data-style='warm']:not([data-cx]) .list .group-toggle { padding-left: 12px; }
-:root[data-style='warm']:not([data-cx]) .group-heading.collapsed:not(.system) > .group-toggle { border: 1px solid var(--warm-rule); border-radius: 10px; background-color: var(--surface); box-shadow: 0 1px 2px rgb(61 46 30 / .05); }
-:root[data-style='warm']:not([data-cx]) .group-heading.collapsed:not(.system) > .group-toggle:hover:not(:disabled) { border-color: var(--line); background-color: var(--surface); }
-:root[data-style='warm']:not([data-cx]) .group-name { font-family: var(--font-display); font-size: 14.5px; font-weight: 500; letter-spacing: .01em; }
 
 /* 文档卡片：一张张便签纸，交替轻微歪着放；悬停时拿起来摆正。 */
 :root[data-style='sketch'] .document-collection:not(.list) > .document-card {
