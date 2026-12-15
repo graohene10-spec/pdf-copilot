@@ -5,6 +5,11 @@ import type { Background, Box, Site, WebState } from '../sdk/web-assistant'
 type Bridge = typeof import('../sdk/web-assistant')
 type Page = WebState & { site: Site; url: string; background: Background; bounds?: Box; sleeping?: boolean }
 
+// 正文到达即可显示，粘贴仍须等整页加载完毕。
+export function hasWebContent(phase: WebState['phase']) {
+  return phase === 'content' || phase === 'ready'
+}
+
 // Map 按最近选用顺序排列。只有正在显示的页有 bounds，恢复时总要重新定位。
 export function createWebSession(api: Bridge, background: () => Background) {
   const phase = ref<WebState['phase']>('loading')
@@ -37,8 +42,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
       opening?.set(state.id, state)
       return
     }
-    if (page.site === target && (page.phase === 'ready' || page.phase === 'content')
-      && (state.phase === 'loading' || state.phase === 'failed')) ++navigation.value
+    if (page.site === target && hasWebContent(page.phase) && !hasWebContent(state.phase)) ++navigation.value
     page.phase = state.phase
     page.host = state.host
     if (page.site === target || !page.sleeping) schedule()
@@ -89,7 +93,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
     }
     phase.value = page.phase
     hostLabel.value = assistantHostLabel(page.site, page.url, page.host)
-    if (!rect || (page.phase !== 'content' && page.phase !== 'ready')) {
+    if (!rect || !hasWebContent(page.phase)) {
       if (page.bounds) await hide(page)
       return
     }

@@ -32,11 +32,11 @@ async function prepare(page, theme) {
   const setup = origin + '/shots-183.html'
   await page.route(setup, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>183</title>' }))
   await page.goto(setup)
-  const defaultStyle = await page.evaluate(async ({ files, temporary, groups, theme, PROGRESS, STARRED, TAGS }) => {
+  await page.evaluate(async ({ files, temporary, groups, theme, PROGRESS, STARRED, TAGS }) => {
     const { library, importDroppedDocuments } = await import('/src/sdk/index.ts')
     const { createGroup, assignGroup } = await import('/src/library/groups.ts')
     const { defaultPreferences, saveSettings } = await import('/src/settings/index.ts')
-    const prefs = defaultPreferences(), style = prefs.appearance.style
+    const prefs = defaultPreferences()
     Object.assign(prefs.appearance, { theme, style: 'constructivist', libraryView: 'list' })
     prefs.appearance.manifold.loops = ['machine']
     prefs.assistant.predictQuestions = false
@@ -57,13 +57,11 @@ async function prepare(page, theme) {
     for (const [name, progress] of Object.entries(PROGRESS)) await library.update(ids.get(name), { progress })
     for (const name of STARRED) await library.update(ids.get(name), { starred: true })
     for (const [name, tags] of Object.entries(TAGS)) await library.update(ids.get(name), { tags })
-    return style
   }, { files, temporary, groups, theme, PROGRESS, STARRED, TAGS })
   await page.goto(origin)
   await page.locator('html[data-cx="constructivist"][data-theme="' + theme + '"] .breadcrumb-toggle[aria-pressed="false"]').click()
   await page.getByRole('button', { name: '收起 课程资料' }).click()
   await page.getByRole('button', { name: '展开 临时' }).click()
-  return defaultStyle
 }
 
 const taken = [], errors = [], blocked = []
@@ -85,7 +83,7 @@ async function capture(page, theme) {
   // 阅读助手一栏：整栏宽、从顶栏下沿起往下 height 像素（再往左多带一点阅读区，看清边界）。
   async function paneClip(height = 560) {
     const box = await page.locator('.ai-panel').first().boundingBox()
-    return { x: Math.max(0, box.x - 60), y: Math.max(0, box.y - 6), width: Math.min(2576, box.width + 60) - 0, height }
+    return { x: Math.max(0, box.x - 60), y: Math.max(0, box.y - 6), width: Math.min(2576, box.width + 60), height }
   }
   async function shot(name, { crop = 560, full = true, top = false } = {}) {
     await settle()
@@ -97,16 +95,12 @@ async function capture(page, theme) {
     await save(name + '-crop', clip)
   }
   const web = page.locator('.web-pane')
-  const mock = (phase, host) => page.evaluate(([phase, host]) => window.webMock.state(phase, window.webMock.id, host), [phase, host])
+  const mock = (phase, host) => page.evaluate(([phase, host]) => window.webMock.state(phase, undefined, host), [phase, host])
   // 原生网页的替身：中性的浅色（深色）整页、几条灰条，盖在网页槽里面（槽的边框以内）。
   const standIn = on => page.evaluate(({ on, dark }) => {
     document.querySelector('.native-standin')?.remove()
     if (!on) return
-    const slot = document.querySelector('.web-slot')
-    const r = slot.getBoundingClientRect(), s = getComputedStyle(slot)
-    const left = r.left + parseFloat(s.borderLeftWidth), top = r.top + parseFloat(s.borderTopWidth)
-    const width = r.width - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth)
-    const height = r.height - parseFloat(s.borderTopWidth) - parseFloat(s.borderBottomWidth)
+    const { left, top, width, height } = document.querySelector('.web-slot').getBoundingClientRect()
     const ink = dark ? '#3a3a3a' : '#ececec', bg = dark ? '#212121' : '#ffffff', soft = dark ? '#2f2f2f' : '#f4f4f4'
     const node = document.createElement('div')
     node.className = 'native-standin'
@@ -123,6 +117,8 @@ async function capture(page, theme) {
   }, { on, dark: !light })
 
   await prepare(page, theme)
+  // 由场景推进加载状态，避免自动 ready 覆盖正在拍摄的加载面。
+  await page.evaluate(() => { window.webMock.holdReady = true })
   const note = button(page.locator('.temp-shelf'), tempNote)
   await note.click()
   await page.locator('.markdown-paper:visible').getByRole('heading', { name: '构成与网格', exact: true }).waitFor()

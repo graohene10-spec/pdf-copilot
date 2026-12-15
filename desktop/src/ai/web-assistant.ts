@@ -11,6 +11,10 @@ const SITE_HOSTS = {
   claude: 'claude.ai', chatgpt: 'chatgpt.com', gemini: 'gemini.google.com', deepseek: 'chat.deepseek.com',
 }
 
+export function assistantName(mode: Mode, customHost?: string) {
+  return mode === 'custom' && customHost ? customHost : ASSISTANT_NAMES[mode]
+}
+
 export function assistantHostLabel(site: Site, customUrl: string, host: string): string {
   const selected = site === 'custom' ? new URL(customUrl).hostname : SITE_HOSTS[site]
   return host === selected ? '' : host

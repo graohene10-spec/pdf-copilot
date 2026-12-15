@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { inject, nextTick, ref, watch } from 'vue'
-import { ASSISTANT_MODES, ASSISTANT_NAMES, type Mode } from '../ai/web-assistant'
+import { ASSISTANT_MODES, ASSISTANT_NAMES, assistantName, type Mode } from '../ai/web-assistant'
 import AppIcon from './AppIcon.vue'
 
-// 两种摆法，同一个开关：
-// - 内置助手的标题栏里收成一格（当前助手 + 下拉角），点开是菜单；这时没有网页，菜单不会把网页挡掉。
-// - 网页助手的标题栏里摊开成一排分段，一下就换；整排都在标题栏里，不压网页槽，网页不会闪没。
 const props = defineProps<{ mode: Mode; inline?: boolean; customHost?: string }>()
 const emit = defineEmits<{ select: [mode: Mode] }>()
 const root = ref<HTMLElement>()
@@ -13,7 +10,7 @@ const button = ref<HTMLButtonElement>()
 const open = ref(false)
 const warm = inject<() => void>('warmWebAssistant')!
 
-const tip = (item: Mode) => item === 'custom' && props.customHost ? props.customHost : ASSISTANT_NAMES[item]
+const tip = (item: Mode) => item === 'builtin' ? '返回内置助手' : assistantName(item, props.customHost)
 
 function outside(event: Event) {
   if (!root.value?.contains(event.target as Node)) open.value = false
@@ -33,22 +30,13 @@ function close() {
   open.value = false
   button.value?.focus()
 }
-function navigate(event: KeyboardEvent) {
-  event.stopPropagation()
-  if (event.key === 'Escape') { event.preventDefault(); close(); return }
-  const items = [...root.value!.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
-  const at = items.indexOf(event.target as HTMLButtonElement)
-  const keys: Record<string, number> = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: items.length - 1 }
-  if (!(event.key in keys)) return
-  event.preventDefault()
-  items[(keys[event.key] + items.length) % items.length].focus()
-}
-// 摊开的一排是一个工具条：Tab 进来落在当前助手上，左右键挪，Enter / 空格才换（方向键不换站，免得一路加载过去）。
 function rove(event: KeyboardEvent) {
-  const items = [...root.value!.querySelectorAll<HTMLButtonElement>('button')]
+  const items = [...(event.currentTarget as HTMLElement).querySelectorAll('button')]
   const at = items.indexOf(event.target as HTMLButtonElement)
-  const keys: Record<string, number> = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: items.length - 1 }
-  if (at < 0 || !(event.key in keys)) return
+  const previous = props.inline ? 'ArrowLeft' : 'ArrowUp'
+  const next = props.inline ? 'ArrowRight' : 'ArrowDown'
+  const keys: Record<string, number> = { [previous]: at - 1, [next]: at + 1, Home: 0, End: items.length - 1 }
+  if (!(event.key in keys)) return
   event.preventDefault()
   event.stopPropagation()
   items[(keys[event.key] + items.length) % items.length].focus()
@@ -56,26 +44,32 @@ function rove(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div v-if="inline" ref="root" class="assistant-switch strip" role="toolbar" aria-label="切换阅读助手" @pointerdown.stop @keydown="rove">
-    <template v-for="item in ASSISTANT_MODES" :key="item">
-      <button v-if="item === 'builtin'" type="button" class="segment return-builtin" aria-label="返回内置助手" data-tip="返回内置助手" data-tip-above
-        tabindex="-1" @click="emit('select', item)"><AppIcon name="sparkle" :size="15" /></button>
-      <button v-else type="button" class="segment" :aria-label="ASSISTANT_NAMES[item]" :aria-pressed="item === mode" :data-tip="tip(item)" data-tip-above
-        :tabindex="item === mode ? 0 : -1" @click="emit('select', item)"><AppIcon v-if="item === 'custom'" name="web" :size="14" /><template v-else>{{ ASSISTANT_NAMES[item].slice(0, 2) }}</template></button>
-    </template>
+  <div v-if="inline" class="assistant-switch strip" role="toolbar" aria-label="切换阅读助手" @pointerdown.stop @keydown="rove">
+    <button v-for="item in ASSISTANT_MODES" :key="item" type="button" class="segment" :class="{ 'return-builtin': item === 'builtin' }"
+      :aria-label="item === 'builtin' ? tip(item) : ASSISTANT_NAMES[item]" :aria-pressed="item === 'builtin' ? undefined : item === mode"
+      :data-tip="tip(item)" data-tip-above :tabindex="item === mode ? 0 : -1"
+      @pointerenter="warm" @focus="warm" @click="emit('select', item)">
+      <AppIcon v-if="item === 'builtin'" name="sparkle" :size="15" />
+      <AppIcon v-else-if="item === 'custom'" name="web" :size="14" />
+      <template v-else>{{ ASSISTANT_NAMES[item].slice(0, 2) }}</template>
+    </button>
   </div>
   <div v-else ref="root" class="assistant-switch" @pointerdown.stop>
     <button ref="button" type="button" class="switch-button" aria-label="切换阅读助手" data-tip="切换阅读助手"
-      aria-haspopup="menu" :aria-expanded="open" @click="open = !open">
-      <span class="site-tile" aria-hidden="true"><AppIcon v-if="mode === 'builtin'" name="sparkle" :size="14" /><AppIcon v-else-if="mode === 'custom'" name="web" :size="12" /><template v-else>{{ ASSISTANT_NAMES[mode].slice(0, 2) }}</template></span>
+      aria-haspopup="menu" :aria-expanded="open" @pointerenter="warm" @click="open = !open">
+      <span class="site-tile" aria-hidden="true"><AppIcon name="sparkle" :size="14" /></span>
       <i class="caret" aria-hidden="true" />
     </button>
     <Transition name="history-pop">
-      <div v-if="open" class="assistant-menu" role="menu" aria-label="切换阅读助手" @keydown="navigate">
+      <div v-if="open" class="assistant-menu" role="menu" aria-label="切换阅读助手" @keydown.stop="rove" @keydown.esc.prevent="close">
         <template v-for="item in ASSISTANT_MODES" :key="item">
           <hr v-if="item === 'claude'" />
           <button type="button" role="menuitemradio" :aria-checked="item === mode" tabindex="-1" @click="close(); emit('select', item)">
-            <span class="site-tile" aria-hidden="true"><AppIcon v-if="item === 'builtin'" name="sparkle" :size="14" /><AppIcon v-else-if="item === 'custom'" name="web" :size="12" /><template v-else>{{ ASSISTANT_NAMES[item].slice(0, 2) }}</template></span>
+            <span class="site-tile" aria-hidden="true">
+              <AppIcon v-if="item === 'builtin'" name="sparkle" :size="14" />
+              <AppIcon v-else-if="item === 'custom'" name="web" :size="12" />
+              <template v-else>{{ ASSISTANT_NAMES[item].slice(0, 2) }}</template>
+            </span>
             {{ ASSISTANT_NAMES[item] }}
             <AppIcon v-if="item === mode" class="checked" name="check" :size="14" />
           </button>
@@ -125,10 +119,6 @@ function rove(event: KeyboardEvent) {
 /* ---- 铅笔草稿 ---- */
 :root[data-style=sketch] .site-tile{border:1.4px solid var(--pencil);border-radius:3px}
 :root[data-style=sketch] .switch-button .site-tile{border:0}
-/* 铅笔描的框：同工具条上的按钮，真正的边框隐去，换成一圈经过噪声扰动的笔迹。 */
-:root[data-style=sketch] :is(.switch-button,.strip){border-color:transparent;border-radius:5px;background:transparent}
-:root[data-style=sketch] :is(.switch-button,.strip)::before{content:'';position:absolute;inset:0;border:1.6px solid var(--pencil);border-radius:inherit;filter:url(#sk-pencil);opacity:.88;pointer-events:none}
-:root[data-style=sketch] .strip{position:relative}
 :root[data-style=sketch] .assistant-menu{border-width:1.5px;border-color:var(--glass-outline);background-color:var(--paper)}
 :root[data-style=sketch] .segment{font-family:var(--font-hand-input);font-size:13px;font-weight:400;border-radius:40% 46% 42% 48%}
 :root[data-style=sketch] .segment:hover:not([aria-pressed=true]){background:rgb(255 226 120 / .6)}
@@ -137,7 +127,6 @@ function rove(event: KeyboardEvent) {
 :root[data-style=sketch] .return-builtin::after{background:var(--pencil);opacity:.5}
 
 /* ---- 暖色极简：细线框，选中是一块浅底 ---- */
-:root[data-style=warm]:not([data-cx]) :is(.switch-button,.strip){border-color:var(--warm-rule);background:transparent}
 :root[data-style=warm]:not([data-cx]) .segment[aria-pressed=true]{background:var(--warm-selected);box-shadow:none}
 
 /* ---- 构成主义：方角；分段控件同文档库的视图切换（发丝框，选中段是墨线框 + 底边一道朱红） ---- */
@@ -164,4 +153,8 @@ function rove(event: KeyboardEvent) {
 :root[data-cx=constructivist] .return-builtin::after{right:-1px;top:0;bottom:0;width:1.5px;background:var(--cx-rule);z-index:1}
 @container ai-header (max-width: 300px){:root[data-cx=constructivist] .segment{width:27px}}
 @media(prefers-reduced-motion:reduce){.caret{transition:none}:root[data-cx=constructivist] .assistant-menu::before{animation:none}}
+@media(forced-colors:active){
+  .segment[aria-pressed=true],.assistant-menu button[aria-checked=true]{border-bottom:3px solid Highlight}
+  .assistant-switch button:is(:hover,:focus-visible){outline:2px solid ButtonText;outline-offset:-2px}
+}
 </style>

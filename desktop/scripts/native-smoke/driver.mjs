@@ -1,37 +1,24 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { bindWebviewLayout } from '../../src/ui/webview-layout.ts'
-import { move, visible } from '../../src/sdk/web-assistant.ts'
 import { useSettings } from '../../src/settings/index.ts'
 
 window.nativeSmoke = {
   useCustomAssistant(customUrl) {
-    const { assistant } = useSettings().preferences.value
+    const prefs = useSettings().preferences.value
+    const { assistant, appearance } = prefs
     const { defaultAssistant, customUrl: url } = assistant
-    this.restoreAssistant = () => Object.assign(assistant, { defaultAssistant, customUrl: url })
+    this.restoreAssistant = () => {
+      Object.assign(assistant, { defaultAssistant, customUrl: url })
+      prefs.appearance = appearance
+    }
     Object.assign(assistant, { customUrl, defaultAssistant: 'custom' })
+  },
+  layoutStyle() {
+    const prefs = useSettings().preferences.value
+    prefs.appearance = { ...prefs.appearance, style: 'constructivist' }
+    // 已打开的栏保持自定义站。返回内置后，下一项冒烟仍能用默认值重新开栏。
+    prefs.assistant.defaultAssistant = 'builtin'
   },
   async listenPdf() {
     await getCurrentWebview().once('browser-pdf-pending', () => { this.pending = true })
-  },
-  mountWeb(id) {
-    const slot = document.createElement('div')
-    slot.className = 'web-slot'
-    slot.style.cssText = 'position:relative;flex:1;min-height:0;margin:8px'
-    const style = document.createElement('style')
-    style.textContent = '.ai-main:has(> .web-slot) > :not(.ai-header,.web-slot) { display:none!important }'
-    slot.append(style)
-    document.querySelector('.ai-panel .ai-main').append(slot)
-    let sync = Promise.resolve()
-    const unbind = bindWebviewLayout(slot, rect => {
-      sync = sync.then(async () => {
-        if (rect) await move(id, rect)
-        await visible(id, Boolean(rect), [24, 25, 26])
-      })
-    })
-    this.builtin = () => {
-      unbind()
-      slot.remove()
-      return sync
-    }
   },
 }

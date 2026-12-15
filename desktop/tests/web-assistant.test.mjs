@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assistantHostLabel, assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
+import { assistantHostLabel, assistantName, assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
+
+test('网页标题和分段提示仅在自定义站已配置时用主机名', () => {
+  assert.equal(assistantName('custom', ''), '自定义')
+  assert.equal(assistantName('custom', 'chat.example.org'), 'chat.example.org')
+  assert.equal(assistantName('gemini', 'chat.example.org'), 'Gemini')
+})
 
 test('助手顶栏只显示与所选站点不同的主机名，自定义地址忽略端口和路径', () => {
   for (const [site, host] of Object.entries({

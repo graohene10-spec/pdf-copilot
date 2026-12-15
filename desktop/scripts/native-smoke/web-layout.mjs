@@ -27,16 +27,52 @@ export function checkChild(views, main, child, expected) {
   return view.hwnd
 }
 
-async function slotEdges(page) {
-  return page.locator('.ai-panel .web-slot').evaluate(slot => {
+export function checkFrame(child, slot, tips) {
+  assert(child[0] >= slot[0] && child[1] >= slot[1] && child[2] <= slot[2] && child[3] <= slot[3],
+    `子窗口 ${child} 遮住槽外框 ${slot}`)
+  for (const { name, placement, bottom, anchor } of tips) {
+    assert(placement === 'above' && bottom <= anchor && bottom <= child[1], `${name} 提示未在按钮和网页上方`)
+  }
+}
+
+async function slotGeometry(page) {
+  return page.locator('.web-pane .web-slot').evaluate(slot => {
     const { left, top, right, bottom } = slot.getBoundingClientRect()
+    const style = getComputedStyle(slot)
+    const physical = edges => edges.map(edge => Math.round(edge * window.devicePixelRatio))
     const grip = slot.closest('.ai-panel').querySelector('.panel-resizer')
     const bounds = grip.getBoundingClientRect()
     const edges = grip.dataset.edge === 'left'
       ? [Math.max(left, bounds.right), top, right, bottom]
       : [left, top, Math.min(right, bounds.left), bottom]
-    return edges.map(edge => Math.round(edge * window.devicePixelRatio))
+    return {
+      expected: physical(edges), slot: physical([left, top, right, bottom]),
+      margin: style.margin, border: style.borderWidth, outline: style.outlineStyle,
+      offset: style.outlineOffset, width: parseFloat(style.outlineWidth) * devicePixelRatio,
+    }
   })
+}
+
+async function headerTips(page) {
+  const buttons = page.locator('.web-pane .ai-header button[data-tip-above]')
+  assert.equal(await buttons.count(), 7)
+  const tips = []
+  for (const button of await buttons.all()) {
+    await button.hover()
+    const name = await button.getAttribute('data-tip')
+    const tip = page.getByRole('tooltip').getByText(name, { exact: true })
+    await tip.waitFor()
+    tips.push(await button.evaluate(async el => {
+      const bubble = document.querySelector('.glass-tooltip.visible')
+      await Promise.all(bubble.getAnimations().map(a => a.finished))
+      return {
+        name: el.dataset.tip, placement: bubble.dataset.placement,
+        bottom: Math.round(bubble.getBoundingClientRect().bottom * devicePixelRatio),
+        anchor: Math.round(el.getBoundingClientRect().top * devicePixelRatio),
+      }
+    }))
+  }
+  return tips
 }
 
 async function dragDivider(page) {
@@ -50,29 +86,38 @@ async function dragDivider(page) {
 }
 
 export async function checkWebLayout({ page, pid }, output) {
-  await page.locator('.ai-toggle').click()
-  await page.locator('.ai-panel .ai-body').waitFor()
   const baseline = await windows(pid)
   assert.equal(baseline.length, 1, '打开网页前应只有主视图')
   const main = baseline[0].hwnd
   const measurements = { baseline }
   let child
-  async function measure(stage, visible) {
+  async function measure(stage, visible, tips = []) {
     const views = await windows(pid)
-    const expected = visible ? await slotEdges(page) : null
-    measurements[stage] = { views, expected }
+    const geometry = visible ? await slotGeometry(page) : null
+    const expected = geometry?.expected ?? null
+    measurements[stage] = { views, expected, geometry, tips }
     writeFileSync(join(output, 'web-layout.json'), JSON.stringify(measurements, null, 2))
     child = checkChild(views, main, child, expected)
+    if (geometry) {
+      assert.equal(geometry.margin, '8px')
+      assert.equal(geometry.border, '0px')
+      assert.equal(geometry.outline, 'solid')
+      assert.equal(geometry.offset, '0px')
+      assert(geometry.width >= .99)
+      checkFrame(views.find(v => v.hwnd === child).edges, geometry.slot, tips)
+    }
     return expected
   }
-  return withAssistantPage(page, async ({ command, expectViews, waitFor }) => {
-    const id = await command('open', { site: 'custom' })
+  return withAssistantPage(page, async ({ customUrl, waitFor }) => {
+    await page.evaluate(url => window.nativeSmoke.useCustomAssistant(url), customUrl)
     try {
-      await expectViews('assistant-web-' + id)
-      await page.evaluate(id => window.nativeSmoke.mountWeb(id), id)
+      await page.locator('.ai-toggle').click()
+      await page.locator('.web-pane .web-slot').waitFor()
       await waitFor('denied')
       await waitFor('visible')
-      const initial = await measure('initial', true)
+      await page.evaluate(() => window.nativeSmoke.layoutStyle())
+      await page.locator('html[data-cx="constructivist"]:not([data-view-switch]) .web-slot:empty').waitFor()
+      const initial = await measure('initial', true, await headerTips(page))
       await dragDivider(page)
       const resized = await measure('resized', true)
       assert(resized[2] - resized[0] > initial[2] - initial[0] + 10, '拖动后助手栏未变宽')
@@ -81,13 +126,15 @@ export async function checkWebLayout({ page, pid }, output) {
       await measure('settings', false)
       await page.locator('.settings-close').click()
       await page.locator('.settings-backdrop').waitFor({ state: 'detached' })
-      await measure('restored', true)
-      await page.evaluate(() => window.nativeSmoke.builtin())
+      assert.deepEqual(await measure('restored', true), resized)
+      await page.getByRole('button', { name: '返回内置助手' }).click()
       await page.locator('.ai-panel .ai-body').waitFor()
       await measure('builtin', false)
-      return '回环子页 IPC 被拒，分栏与恢复误差 ≤ 1 px，设置和内置模式隐藏'
+      return '回环子页 IPC 被拒，分栏与恢复误差 ≤ 1 px，外框可见，提示在网页上方，设置和内置模式隐藏'
     } finally {
-      await command('destroy', { id })
+      await page.evaluate(() => window.nativeSmoke.restoreAssistant())
+      await page.waitForFunction(async () => (await window.__TAURI_INTERNALS__.invoke('plugin:webview|get_all_webviews')).length === 1)
+      await page.locator('html[data-view-switch]').waitFor({ state: 'detached' })
     }
   })
 }

@@ -47,15 +47,14 @@ export function installTooltips(root: HTMLElement): () => void {
   function place(element: HTMLElement) {
     const anchor = element.getBoundingClientRect()
     const bound = element.closest(BOUND)?.getBoundingClientRect()
-    // 栏可以拖得比提示的最大宽度还窄：这时提示按栏宽折行（同窗口太窄时的做法）。
+    const above = 'tipAbove' in element.dataset
+    label.classList.toggle('single-line', above)
     tip.style.maxWidth = ''
     if (bound && tip.offsetWidth > bound.width - MARGIN * 2) tip.style.maxWidth = `${Math.max(0, Math.floor(bound.width - MARGIN * 2))}px`
     // Untransformed size: the entrance scale must not skew the centring.
     const box = { width: tip.offsetWidth, height: tip.offsetHeight }
     let top = anchor.bottom + GAP
     let placement = 'below'
-    // `data-tip-above`：控件正下方是原生网页（网页助手的标题栏），画在下面会被网页盖住；上面放得下就放上面。
-    const above = 'tipAbove' in element.dataset && anchor.top - GAP - box.height >= MARGIN
     if (above || top + box.height > win.innerHeight - MARGIN) { top = anchor.top - GAP - box.height; placement = 'above' }
     let min = MARGIN, max = win.innerWidth - box.width - MARGIN
     if (bound) { min = Math.max(min, bound.left + MARGIN); max = Math.min(max, bound.right - box.width - MARGIN) }
