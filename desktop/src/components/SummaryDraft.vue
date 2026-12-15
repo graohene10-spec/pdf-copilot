@@ -8,7 +8,7 @@ import AppIcon from './AppIcon.vue'
 import { hintLearned, offerSpaced } from '../ui/hints'
 import { chatState } from '../ai/workspace'
 import { summaryDraft } from '../ai/summary'
-import { installAssistantMedia } from '../ai/markdown-media'
+import { installAssistantLinks } from '../ai/markdown-links'
 import { documentMarkdown } from '../reader/markdown-document'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 
@@ -44,7 +44,7 @@ function watchPanes() {
 // ---- 内容：写的过程中隔一小会儿重排一次，写完立刻排最后一次。读者停在末尾时跟着往下走，往回翻了就不动他。 ----
 const paper = ref<HTMLElement>(), scroller = ref<HTMLElement>()
 const markdown = documentMarkdown()
-installAssistantMedia(markdown)
+installAssistantLinks(markdown)
 let timer = 0, shown: string | undefined
 function render() {
   timer = 0

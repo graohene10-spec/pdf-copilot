@@ -1,5 +1,5 @@
 export function allowedTransition(qualifiers) {
-  return !qualifiers.includes('forward_back') && !qualifiers.includes('client_redirect');
+  return !qualifiers.includes('forward_back');
 }
 
 export function createPdfLimiter(session, clock = Date.now) {
@@ -9,7 +9,7 @@ export function createPdfLimiter(session, clock = Date.now) {
       const { pdfStarts } = await session.get({ pdfStarts: [] });
       const now = clock();
       const recent = pdfStarts.filter(entry => now - entry.at < 60_000);
-      if (recent.length >= 5 || recent.some(entry => entry.tabId === tabId && now - entry.at < 10_000)) {
+      if (recent.length >= 30 || recent.some(entry => entry.tabId === tabId && now - entry.at < 2_000)) {
         return false;
       }
       await session.set({ pdfStarts: [...recent, { tabId, at: now }] });

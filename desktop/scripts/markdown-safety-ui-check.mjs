@@ -7,32 +7,20 @@ import { newSession, outDir, passed, viteOptions, vitePort } from './ui-check/li
 const checks = passed(outDir('../.astra/markdown-safety'))
 const port = vitePort(1496), origin = `http://127.0.0.1:${port}`
 const cacheDir = resolve('../.astra/vite-markdown-safety')
-const svg = `<svg xmlns="http://www.w3.org/2000/svg">
-  <image href="https://example.invalid/a"/>
-  <image xlink:href=" HTTP://example.invalid/b"/>
-  <image href="h&#x9;ttps://example.invalid/c"/>
-  <image href="&#x1f;https://example.invalid/control"/>
-  <image href="//example.invalid/relative"/>
-  <image href="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="/>
-  <text>保留节点</text>
-</svg>`
 const server = await createServer(viteOptions('markdown-safety', {
   cacheDir,
   server: { host: '127.0.0.1', port, strictPort: true, watch: null, hmr: false, fs: { allow: [cacheDir] } },
-  optimizeDeps: { entries: ['index.html'], exclude: ['mermaid'] },
-  plugins: [{
-    name: 'fixture-mermaid', enforce: 'pre',
-    resolveId(id) { if (id === 'mermaid') return '\0fixture-mermaid' },
-    load(id) {
-      if (id === '\0fixture-mermaid') return `export default { initialize() {}, render() { return { svg: ${JSON.stringify(svg)} } } }`
-    },
-  }],
+  optimizeDeps: { entries: ['index.html'] },
 }))
 let browser
 try {
   await server.listen()
   browser = await chromium.launch({ channel: 'msedge', headless: true })
-  const { page, blocked, errors } = await newSession(browser, { allowed: [origin] })
+  const { page, errors } = await newSession(browser, { allowed: [origin] })
+  await page.route(/^https?:\/\/example\.invalid\/(answer|empty|draft|html|node)$/, route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="12"/></svg>',
+  }))
   await page.goto(origin)
   const name = '排版检查.md'
   const source = '# 排版检查\n\n<form id="raw-marker">原文</form>\n\n![本地图片](local.png)'
@@ -62,13 +50,8 @@ try {
 
   await page.getByRole('button', { name: '阅读助手', exact: true }).click()
   await page.locator('.ai-pane').waitFor()
-  const unsafeDiagrams = [
-    'flowchart TD\nA@{ img: "https://example.invalid/node", label: "图" }',
-    'sequenceDiagram\nparticipant A\nproperties A: {"icon":"https://example.invalid/icon"}',
-    'flowchart TD\nA["<img src=//example.invalid/label>"]',
-    '%%{init: {"htmlLabels":true,"themeCSS":"rect {fill: url(https://example.invalid/css)}"}}%%\nflowchart TD\nA --> B',
-  ]
-  await page.evaluate(async ({ name, unsafeDiagrams }) => {
+  const diagramSource = 'flowchart TD\nA@{ img: "https://example.invalid/node", label: "图" }'
+  await page.evaluate(async ({ name, diagramSource }) => {
     const { library } = await import('/src/sdk/index.ts')
     const { chatState, loadConversations } = await import('/src/ai/workspace.ts')
     const { emptySummaryOptions } = await import('/src/ai/summary.ts')
@@ -76,30 +59,31 @@ try {
     await loadConversations(id)
     const state = chatState(id)
     state.summary = { options: emptySummaryOptions(), started: true }
-    const fences = unsafeDiagrams.map(source => '```mermaid\n' + source + '\n```')
+    const fence = '```mermaid\n' + diagramSource + '\n```'
     const content = [
       '![图 <img src=x> & 说明](https://example.invalid/answer)![](//example.invalid/empty)',
-      ...fences,
-      '```mermaid\nflowchart TD\nA --> B\n```',
+      fence,
       '<summary-doc>',
       '![草稿图](http://example.invalid/draft) <img src="//example.invalid/html" alt="插图">',
-      ...fences,
+      fence,
       '[甲](https://example.invalid/one) <a href="https://example.invalid/two" target="_self">乙</a>',
       '</summary-doc>',
     ].join('\n\n')
     state.messages = [{ id: 'answer', role: 'assistant', content, sources: [], finishedAt: Date.now() }]
-  }, { name, unsafeDiagrams })
+  }, { name, diagramSource })
+  const renderedImages = root => root.locator('img').evaluateAll(nodes => Promise.all(nodes.map(async img => {
+    await img.decode()
+    return [img.getAttribute('src'), img.alt]
+  })))
   const answer = page.locator('.ai-pane .answer-body')
   await answer.locator('.draft-chip').waitFor()
-  assert.match(await answer.textContent(), /图 <img src=x> & 说明/)
-  assert.equal(await answer.locator('img').count(), 0)
-  checks.push('回答只保留转义后的图片说明')
+  assert.deepEqual(await renderedImages(answer), [
+    ['https://example.invalid/answer', '图 <img src=x> & 说明'], ['//example.invalid/empty', ''],
+  ])
+  checks.push('回答显示远程图片，图片说明保留为纯文本')
 
   const diagram = answer.locator('.answer-diagram.rendered')
   await diagram.waitFor()
-  const sources = async locator => (await locator.allTextContents()).map(text => text.trim())
-  assert.deepEqual(await sources(answer.locator('.answer-diagram.failed pre code')), unsafeDiagrams)
-  checks.push('带图片、图标或远程样式的图示保留原文，后续普通图示正常绘制')
   const images = await diagram.evaluate(async figure => {
     const { renderDiagrams } = await import('/src/ai/render.ts')
     const inspect = () => [...figure.querySelectorAll('svg image')].map(image => image.getAttribute('href'))
@@ -110,21 +94,18 @@ try {
     await renderDiagrams(figure.parentElement, document.documentElement.dataset.theme === 'dark', style === 'crystal' ? 'glass' : style)
     return [first, inspect()]
   })
-  for (const list of images) {
-    assert.equal(list.length, 1)
-    assert.match(list[0], /^data:image\//)
-  }
-  assert.match(await diagram.textContent(), /保留节点/)
-  checks.push('Mermaid 首次绘制和重绘都清除远程图片，保留内嵌图和文字')
+  for (const list of images) assert.deepEqual(list, ['https://example.invalid/node'])
+  assert.match(await diagram.textContent(), /图/)
+  checks.push('Mermaid 首次绘制和重绘均保留远程图片和文字')
 
   await answer.locator('.draft-chip').click()
   const draft = page.locator('.draft-paper')
   await draft.waitFor()
-  assert.match(await draft.textContent(), /草稿图 插图/)
-  assert.deepEqual(await sources(draft.locator('pre code.language-mermaid')), unsafeDiagrams)
-  assert.equal(await draft.locator('img').count(), 0)
-  assert.deepEqual(blocked.filter(item => item.url.includes('example.invalid')), [])
-  checks.push('草稿的 Markdown 和 HTML 图片均只留说明，无远程图片请求')
+  assert.deepEqual(await renderedImages(draft), [
+    ['http://example.invalid/draft', '草稿图'], ['//example.invalid/html', '插图'],
+  ])
+  assert.equal((await draft.locator('pre code.language-mermaid').textContent()).trim(), diagramSource)
+  checks.push('草稿显示 Markdown 和 HTML 远程图片，图示保留代码')
   const links = await draft.locator('a').evaluateAll(nodes => nodes.map(a => [a.href, a.target, a.rel]))
   assert.deepEqual(links, ['one', 'two'].map(path => [`https://example.invalid/${path}`, '_blank', 'noopener noreferrer']))
   checks.push('草稿两种链接均与阅读器外链使用相同的打开方式')

@@ -48,7 +48,7 @@ struct Queue {
 impl Queue {
     fn admit(&mut self, now: Instant) -> bool {
         self.accepted.retain(|&at| now.duration_since(at) < Duration::from_secs(60));
-        if self.accepted.len() >= 10 { return false; }
+        if self.accepted.len() >= 60 { return false; }
         self.accepted.push(now);
         true
     }
@@ -261,7 +261,7 @@ mod tests {
     fn admission_uses_a_rolling_minute() {
         let start = Instant::now();
         let mut queue = Queue::default();
-        for second in 0..10 {
+        for second in 0..60 {
             assert!(queue.admit(start + Duration::from_secs(second)));
         }
         assert!(!queue.admit(start + Duration::from_millis(59_999)));
@@ -274,7 +274,7 @@ mod tests {
     fn completed_requests_still_count_and_overflow_replies_without_delivery() {
         let f = Fixture::new();
         let inbox = Inbox::default();
-        for _ in 0..10 {
+        for _ in 0..60 {
             let id = f.request();
             assert!(inbox.enqueue(&args(&id)));
             assert!(!inbox.enqueue_from(&args(&id), Some(&f.0)));
