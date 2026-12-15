@@ -73,9 +73,12 @@ export async function checkWebTiming(page, sites) {
   await page.locator('.ai-toggle').click()
   await builtin.waitFor()
 
-  async function measure(site, name) {
+  async function menuItem(name) {
     await button('切换阅读助手').click()
-    const item = page.getByRole('menuitemradio', { name, exact: true })
+    return page.getByRole('menuitemradio', { name, exact: true })
+  }
+  const strip = page.getByRole('toolbar', { name: '切换阅读助手' })
+  async function measure(site, item) {
     await item.evaluate(el => el.addEventListener('click', () => {
       window.nativeSmoke.clicked = performance.timeOrigin + performance.now()
     }, { capture: true, once: true }))
@@ -88,13 +91,13 @@ export async function checkWebTiming(page, sites) {
     return Math.round(visibleAfter(events, start) - start)
   }
 
-  const first = await measure('A', 'Claude')
+  const first = await measure('A', await menuItem('Claude'))
   const documentA = sites.documentA()
-  const next = await measure('B', 'ChatGPT')
-  const back = await measure('A', 'Claude')
+  const next = await measure('B', strip.getByRole('button', { name: 'ChatGPT', exact: true }))
+  const back = await measure('A', strip.getByRole('button', { name: 'Claude', exact: true }))
   await button('返回内置助手').click()
   await builtin.waitFor()
-  const resume = await measure('A', 'Claude')
+  const resume = await measure('A', await menuItem('Claude'))
   assert.equal(sites.documentA(), documentA, '切回 A 时重新加载了网页')
 
   // A（预热页）、B 已在各自的计时文档里验证了 IPC。补齐第三页，核对三页一起关闭。

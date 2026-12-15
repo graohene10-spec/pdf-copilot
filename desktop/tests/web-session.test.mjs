@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createWebSession } from '../src/ai/web-session.ts'
+import { createWebSession, hasWebContent } from '../src/ai/web-session.ts'
+
+test('正文到达和整页就绪都显示网页，等待与失败时留给占位面', () => {
+  assert.deepEqual(['loading', 'content', 'ready', 'failed'].map(hasWebContent), [false, true, true, false])
+})
 
 const rect = { x: 600, y: 120, width: 340, height: 490 }
 function fixture(background = () => [245, 246, 248]) {

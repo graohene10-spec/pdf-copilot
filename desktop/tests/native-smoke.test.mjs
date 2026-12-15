@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 import { checkedExecutable, prepareChildEnvironment, clearSmokeDirectory, identifier, smokeDirectories } from '../scripts/native-smoke/runtime.mjs'
 import { checkDenied, checkTemporary, documentIds, plan, sampleLine, sampleText, writeSamples } from '../scripts/native-smoke/checks.mjs'
 import { checkBrowserPdf, publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
-import { checkChild } from '../scripts/native-smoke/web-layout.mjs'
+import { checkChild, checkFrame } from '../scripts/native-smoke/web-layout.mjs'
 import { timingPage, visibleAfter } from '../scripts/native-smoke/web-timing.mjs'
 import { pastePage } from '../scripts/native-smoke/paste.mjs'
 
@@ -246,6 +246,18 @@ test('Win32 以句柄区分主视图与助手，四边各允许一个物理像�
   assert.throws(() => checkChild([main, child], 10, 11, null), /显隐/)
   assert.throws(() => checkChild([main], 10, 11, null), /子窗口/)
   assert.throws(() => checkChild([main, child], 10, 12, child.edges), /替换/)
+})
+
+test('一像素误差也不能越过外框，提示须位于控件与原生页上方', () => {
+  const slot = [100, 60, 520, 800]
+  const tip = { name: 'Claude', placement: 'above', bottom: 14, anchor: 22 }
+  checkFrame([105, 60, 520, 800], slot, [tip])
+  for (const [i, delta] of [-1, -1, 1, 1].entries()) {
+    assert.throws(() => checkFrame(slot.with(i, slot[i] + delta), slot, [tip]), /外框/)
+  }
+  for (const change of [{ placement: 'below' }, { bottom: 23 }, { anchor: 70, bottom: 61 }]) {
+    assert.throws(() => checkFrame(slot, slot, [{ ...tip, ...change }]), /提示/)
+  }
 })
 
 test('只接受目标目录下带隔离标识的 debug 程序，支持标识跨读取块', async t => {

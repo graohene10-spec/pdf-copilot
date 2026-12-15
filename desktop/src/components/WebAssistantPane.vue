@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ASSISTANT_NAMES, type Mode, type Site } from '../ai/web-assistant'
+import { assistantName, type Mode, type Site } from '../ai/web-assistant'
+import { hasWebContent } from '../ai/web-session'
 import type { WebState } from '../sdk/web-assistant'
 import { bindWebviewLayout, type Box } from '../ui/webview-layout'
 import AppIcon from './AppIcon.vue'
@@ -10,9 +11,9 @@ const props = defineProps<{ mode: Site; customUrl: string; draggable: boolean; p
 const emit = defineEmits<{
   select: [mode: Mode]; grab: [event: PointerEvent]; close: []; retry: []; layout: [rect: Box | null]
 }>()
-// 自定义站没有名字，用它的主机名当名字。
 const customHost = computed(() => URL.parse(props.customUrl)?.hostname ?? '')
-const name = computed(() => props.mode === 'custom' && customHost.value ? customHost.value : ASSISTANT_NAMES[props.mode])
+const name = computed(() => assistantName(props.mode, customHost.value))
+const hasContent = computed(() => hasWebContent(props.phase))
 const slot = ref<HTMLElement>()
 let detach: () => void
 onMounted(() => { detach = bindWebviewLayout(slot.value!, box => emit('layout', box)) })
@@ -22,16 +23,21 @@ onBeforeUnmount(() => detach())
 <template>
   <aside class="ai-pane web-pane" :data-phase="phase" aria-label="AI 阅读助手">
     <header class="ai-header" :class="{ draggable }" @pointerdown="emit('grab', $event)">
-      <!-- 标题位：站名；跳到别的主机（登录页等）时下面一行小字写主机名。整块是空白处，拖它能挪面板。 -->
-      <span class="spacer"><span class="web-title"><strong class="web-name">{{ name }}</strong><span v-if="hostLabel" class="web-host">{{ hostLabel }}</span></span></span>
+      <span class="spacer">
+        <span class="web-title">
+          <strong class="web-name">{{ name }}</strong>
+          <span v-if="hostLabel" class="web-host">{{ hostLabel }}</span>
+        </span>
+      </span>
       <AssistantSwitch inline :mode="mode" :custom-host="customHost" @select="emit('select', $event)" />
       <button type="button" class="header-button close-assistant" aria-label="关闭阅读助手" data-tip="关闭阅读助手" data-tip-above @pointerdown.stop @click="emit('close')"><AppIcon name="close" :size="15" /></button>
     </header>
-    <div ref="slot" class="web-slot">
-      <!-- 网页出来以前槽里画的东西：站的字母方块和站名，点下去马上就有；下面一道细轨上一块小方块来回走（稍后淡入，快的时候不闪）。
-           方块和站名在加载、失败两种状态里位置不变，只换下面那一块。 -->
-      <div v-if="uncovered && phase !== 'ready'" class="placard">
-        <span class="placard-tile" aria-hidden="true"><AppIcon v-if="mode === 'custom'" name="web" :size="28" /><template v-else>{{ ASSISTANT_NAMES[mode].slice(0, 2) }}</template></span>
+    <div ref="slot" class="web-slot" :class="{ 'has-content': hasContent }">
+      <div v-if="uncovered && !hasContent" class="placard">
+        <span class="placard-tile" aria-hidden="true">
+          <AppIcon v-if="mode === 'custom'" name="web" :size="28" />
+          <template v-else>{{ name.slice(0, 2) }}</template>
+        </span>
         <strong class="placard-name">{{ name }}</strong>
         <span v-if="phase === 'loading'" class="placard-track" aria-hidden="true"><i /></span>
         <div v-else class="failed">
@@ -52,24 +58,23 @@ onBeforeUnmount(() => detach())
 
 /* 槽：方块和站名落在上方约三分之一处（不是正中），失败时下面多出的文字和按钮不把它们顶走。 */
 .web-slot{position:relative;flex:1;min-height:0;margin:8px;border-radius:0;background:none;display:grid;grid-template-rows:34fr auto 66fr;justify-items:center}
-.placard{grid-row:2;position:relative;display:grid;justify-items:center;width:100%;animation:zg-fade-in var(--dur-2) var(--ease-out) both}
+.placard{grid-row:2;position:relative;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;width:100%;min-width:0;animation:zg-fade-in var(--dur-2) var(--ease-out) both}
 .placard-tile{display:grid;place-items:center;width:64px;height:64px;border-radius:18px;border:1px solid var(--hairline);background:var(--frost);font:700 22px/1 var(--font-ui);letter-spacing:-.02em;color:var(--ink)}
 .placard-name{margin-top:16px;max-width:calc(100% - 40px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px;font-weight:700;letter-spacing:.2px;color:var(--ink)}
 .placard-track,.failed{position:absolute;left:50%;top:calc(100% + 20px);translate:-50% 0}
-.placard-track{width:84px;height:2px;border-radius:2px;background:var(--hairline);animation:zg-fade-in var(--dur-3) var(--ease-out) 300ms both}
+.placard-track{--track-width:84px;width:var(--track-width);height:2px;border-radius:2px;background:var(--hairline);animation:zg-fade-in var(--dur-3) var(--ease-out) 300ms both}
 .placard-track i{position:absolute;left:0;top:0;width:24px;height:100%;border-radius:inherit;background:var(--accent);animation:web-shuttle 1.3s cubic-bezier(.6,0,.4,1) infinite alternate}
-@keyframes web-shuttle{to{transform:translateX(60px)}}
+@keyframes web-shuttle{to{transform:translateX(calc(var(--track-width) - 100%))}}
 .failed{display:grid;justify-items:center;gap:14px;width:max-content;top:calc(100% + 14px)}
 .failed p{margin:0;font-size:13px;color:var(--secondary)}
 .web-pane[data-phase=failed] .placard-tile{border-style:dashed;background:none;color:var(--muted)}
 
 /* ---- 铅笔草稿 ---- */
 :root[data-style=sketch] .placard-tile{border:1.6px solid var(--pencil);border-radius:8px 12px 9px 11px / 11px 8px 12px 9px;background:transparent;font-family:var(--font-hand-input);font-weight:400;font-size:26px;rotate:-2deg}
-:root[data-style=sketch] :is(.web-name,.placard-name){font-family:var(--font-hand-input);font-weight:400;font-size:17px}
-:root[data-style=sketch] .placard-name{font-size:22px}
-/* 手写体的字形伸出字框（i 上的点偏右上），单行省略的 overflow:hidden 会把它切掉：四周留一点。 */
-:root[data-style=sketch] :is(.web-name,.placard-name){padding:4px 6px 4px 0;line-height:1.3}
-:root[data-style=sketch] .placard-name{padding-left:6px}
+/* 同手写标签，给伸出字框的笔画留出裁切余量。 */
+:root[data-style=sketch] .web-name,
+:root[data-style=sketch] .placard-name{min-width:0;overflow:clip;overflow-clip-margin:.45em}
+:root[data-style=sketch] .placard-name{font-size:22px;padding-left:6px}
 :root[data-style=sketch] .placard-track{background:color-mix(in srgb,var(--pencil) 35%,transparent)}
 :root[data-style=sketch] .placard-track i{background:var(--red-pencil,var(--accent))}
 
@@ -83,13 +88,12 @@ onBeforeUnmount(() => detach())
 :root[data-cx=constructivist] .web-name{font-family:var(--cx-display);font-size:15px;letter-spacing:.03em}
 :root[data-cx=constructivist] .web-host{font-family:var(--cx-display);letter-spacing:.02em;color:var(--secondary)}
 :root[data-cx=constructivist] .web-host::before{content:'';display:inline-block;width:5px;height:7px;margin-right:5px;vertical-align:.5px;background:var(--cx-red);clip-path:polygon(0 0,100% 50%,0 100%)}
-:root[data-cx=constructivist] .web-slot{outline:1px solid var(--cx-hair)}
-:root[data-cx=constructivist] .web-pane:not([data-phase=ready]) .web-slot{outline:1px dashed var(--cx-hair-strong)}
+:root[data-cx=constructivist] .web-slot{outline:1px dashed var(--cx-hair-strong)}
+:root[data-cx=constructivist] .web-slot.has-content{outline:1px solid var(--cx-hair)}
 :root[data-cx=constructivist] .placard-tile{width:72px;height:72px;padding-bottom:6px;border:0;border-radius:0;background:var(--cx-block);box-shadow:inset 0 -7px 0 var(--cx-red);color:var(--cx-block-ink);font:700 26px/1 var(--cx-display);letter-spacing:.02em}
 :root[data-cx=constructivist] .placard-name{margin-top:18px;font:700 22px/1.15 var(--cx-display);letter-spacing:.04em}
-:root[data-cx=constructivist] .placard-track{top:calc(100% + 22px);width:96px;height:7px;border-radius:0;background:linear-gradient(var(--cx-rule),var(--cx-rule)) 0 50% / 100% 1.5px no-repeat}
-:root[data-cx=constructivist] .placard-track i{width:7px;border-radius:0;background:var(--cx-red);animation-name:cx-shuttle}
-@keyframes cx-shuttle{to{transform:translateX(89px)}}
+:root[data-cx=constructivist] .placard-track{top:calc(100% + 22px);--track-width:96px;height:7px;border-radius:0;background:linear-gradient(var(--cx-rule),var(--cx-rule)) 0 50% / 100% 1.5px no-repeat}
+:root[data-cx=constructivist] .placard-track i{width:7px;border-radius:0;background:var(--cx-red)}
 :root[data-cx=constructivist] .web-pane[data-phase=failed] .placard-tile{position:relative;background:none;box-shadow:none;border:1.5px dashed var(--cx-hair-strong);color:var(--muted)}
 :root[data-cx=constructivist] .web-pane[data-phase=failed] .placard-tile::after{content:'';position:absolute;right:-7px;top:-7px;width:12px;height:12px;background:var(--cx-red)}
 :root[data-cx=constructivist] .failed{top:calc(100% + 16px)}
@@ -99,7 +103,10 @@ onBeforeUnmount(() => detach())
 
 @media(prefers-reduced-motion:reduce){
   .placard,.placard-track{animation:none}
-  .placard-track i{animation:none;left:calc(50% - 12px)}
-  :root[data-cx=constructivist] .placard-track i{left:calc(50% - 3.5px)}
+  .placard-track i{animation:none;left:50%;transform:translateX(-50%)}
+}
+@media(forced-colors:active){
+  .placard-track i{border:1px solid Highlight}
+  :root[data-cx=constructivist] .placard-tile{border:1px solid CanvasText}
 }
 </style>

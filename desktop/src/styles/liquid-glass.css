@@ -317,6 +317,12 @@
   display: none;
 }
 
+.glass-tooltip .single-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .glass-tooltip[data-placement='above'] {
   transform: translateY(4px) scale(.96);
   transform-origin: 50% 100%;

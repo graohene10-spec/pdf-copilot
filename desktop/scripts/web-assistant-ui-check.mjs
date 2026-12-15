@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
-import { newSession, outDir, passed, showLibrary, viteOptions, vitePort } from './ui-check/lib.mjs'
+import { newSession, outDir, passed, setAppearance, showLibrary, viteOptions, vitePort } from './ui-check/lib.mjs'
 
 const out = outDir('../.astra/out/web-assistant'), checks = passed(out)
 const port = vitePort(1692), origin = 'http://127.0.0.1:' + port
@@ -28,7 +28,9 @@ const toggle = () => page.locator('.ai-toggle').click()
 const switcher = () => button('切换阅读助手')
 // 网页助手的标题栏里，开关摊开成一排（工具条），没有菜单；内置助手里仍是按钮 + 菜单。
 const strip = () => page.getByRole('toolbar', { name: '切换阅读助手', exact: true })
-const anySwitch = () => page.locator('.assistant-switch')
+const segment = name => strip().getByRole('button', { name, exact: true })
+const selected = () => strip().locator('[aria-pressed=true]').getAttribute('aria-label')
+const focused = locator => locator.evaluate(el => document.activeElement === el)
 const menu = () => page.locator('.assistant-menu')
 const calls = () => page.evaluate(() => window.webMock.calls)
 const commands = async () => (await calls()).map(call => call.command.slice('web_assistant_'.length))
@@ -43,10 +45,16 @@ async function settings() {
   await page.locator('.settings-tabs').getByRole('button', { name: 'AI', exact: true }).click()
   await page.locator('.web-settings').waitFor()
 }
-async function select(name) {
+async function selectFromMenu(name) {
   await switcher().click()
   await menu().getByRole('menuitemradio', { name, exact: true }).click()
   await menu().waitFor({ state: 'detached' })
+}
+async function checkSite(id, name) {
+  await page.waitForFunction(id => window.webMock.shown === id, id)
+  await checkBounds()
+  assert.equal(await selected(), name)
+  assert.equal(await page.locator('.web-slot .placard').count(), 0)
 }
 async function checkBounds() {
   await visible(true)
@@ -63,6 +71,59 @@ async function checkBounds() {
   assert.deepEqual(measured.actual, measured.expected)
   assert(!(await calls()).some(call => call.show && call.moving))
   return measured.actual
+}
+async function checkNarrowPane(longHost) {
+  const slot = page.locator('.web-slot')
+  const outline = () => slot.evaluate(el => getComputedStyle(el).outlineStyle)
+  assert.equal(await outline(), 'solid')
+  assert.equal(await page.locator('.web-pane').getAttribute('data-phase'), 'content')
+  assert.equal((await page.locator('.ai-panel').boundingBox()).width, 300)
+  assert(await page.locator('.web-pane .ai-header').evaluate(header => {
+    const bounds = header.getBoundingClientRect()
+    const controls = header.querySelectorAll('.web-name,.web-host,button')
+    let right = bounds.left
+    for (const el of controls) {
+      const rect = el.getBoundingClientRect()
+      if (!rect.width || rect.left < right || rect.right > bounds.right || rect.bottom > bounds.bottom) return false
+      if (!el.matches('.web-name')) right = rect.right
+    }
+    return controls.length === 9
+  }))
+  const setUrl = value => page.evaluate(async value => {
+    const { useSettings } = await import('/src/settings/index.ts')
+    const { assistant } = useSettings().preferences.value
+    const old = assistant.customUrl
+    assistant.customUrl = value
+    return old
+  }, value)
+  const previousUrl = await setUrl('https://' + longHost)
+  await segment('自定义').hover()
+  const tip = page.locator('.glass-tooltip.visible[data-placement=above]').getByText(longHost, { exact: true })
+  await tip.waitFor()
+  assert(await tip.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'))
+  await page.mouse.move(0, 0)
+  await setUrl(previousUrl)
+  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' })
+  await page.evaluate(() => window.webMock.state('loading'))
+  await visible(false)
+  const shuttle = slot.locator('.placard-track i')
+  await shuttle.waitFor()
+  assert.equal(await outline(), 'dashed')
+  assert(await shuttle.evaluate(el => getComputedStyle(el).animationName === 'none' && !el.getAnimations().length))
+  assert(await segment('Claude').evaluate(el => parseFloat(getComputedStyle(el).borderBottomWidth) > 0))
+  assert.equal(await slot.locator('.failed').count(), 0)
+  const tile = slot.locator('.placard-tile')
+  const loading = await tile.boundingBox()
+  await page.evaluate(() => window.webMock.state('failed'))
+  await slot.getByRole('status').waitFor()
+  assert.equal(await outline(), 'dashed')
+  assert.equal(await shuttle.count(), 0)
+  assert.deepEqual(await tile.boundingBox(), loading)
+  await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' })
+  await page.evaluate(() => { window.webMock.holdReady = false; window.webMock.state('ready') })
+  await checkSite(1, 'Claude')
+  assert.equal(await outline(), 'solid')
+  checks.push('300 px 标题与分段，悬停提示，高对比度选中标记，减少动效，加载与失败不跳位，正文和就绪均为实线')
 }
 async function drag(selector, to) {
   const area = await page.locator(selector).boundingBox()
@@ -123,10 +184,19 @@ try {
   const input = page.getByRole('textbox', { name: '向 AI 提问' })
   await input.fill('保留这条草稿')
   assert.deepEqual(await calls(), [])
+  await switcher().hover()
+  assert.deepEqual(await commands(), ['warm'])
+  assert.equal(await menu().count(), 0)
   await switcher().click()
+  await menu().locator('[aria-checked=true]:focus').waitFor()
+  await page.keyboard.press('Escape')
+  await menu().waitFor({ state: 'detached' })
+  assert(await focused(switcher()))
+  await page.keyboard.press('Enter')
+  await menu().locator('[aria-checked=true]:focus').waitFor()
   const options = menu().getByRole('menuitemradio')
   assert.deepEqual(await options.evaluateAll(items => items.map(i => i.textContent.replace(/\s/g, ''))), ['内置', 'ClClaude', 'ChChatGPT', 'GeGemini', 'DeDeepSeek', '自定义'])
-  await menu().locator('[aria-checked=true]:focus').waitFor()
+  await menu().evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true))
   const iconLefts = await options.evaluateAll(items => items.map(item => item.firstElementChild.getBoundingClientRect().left))
   assert(Math.max(...iconLefts) - Math.min(...iconLefts) <= 1, '阅读助手菜单图标左边缘不齐')
   for (const [key, index] of [['ArrowDown', 1], ['End', 5], ['Home', 0], ['ArrowUp', 5]]) {
@@ -159,7 +229,7 @@ try {
   await closeSettings(true)
   assert.equal(await input.inputValue(), '保留这条草稿')
   assert.deepEqual(await commands(), ['warm'])
-  checks.push('内置默认不预热，菜单只预热空白页，键盘与未配置自定义入口，失焦和保存校验，取消回滚，改默认不跳站')
+  checks.push('悬停与开菜单只预热一次，Esc 归还焦点，键盘与未配置自定义入口，失焦和保存校验，取消回滚，改默认不跳站')
 
   await toggle()
   await input.waitFor({ state: 'detached' })
@@ -169,14 +239,15 @@ try {
   assert.deepEqual((await commands()).slice(0, 4), ['warm', 'open', 'move', 'visible'])
   assert.equal((await calls())[1].site, 'claude')
   assert.equal(await page.evaluate(() => window.webMock.pages[1].phase), 'content')
-  assert.equal(await page.locator('.web-slot .loading, .web-slot .failed').count(), 0)
+  assert.equal(await page.locator('.web-pane').getAttribute('data-phase'), 'content')
+  assert.equal(await page.locator('.web-slot .placard').count(), 0)
   const paneColor = () => page.locator('.web-pane').evaluate(el => getComputedStyle(el).backgroundColor.match(/\d+/g).slice(0, 3).map(Number))
   assert.deepEqual((await calls())[1].background, await paneColor())
   await page.evaluate(() => { window.webMock.holdReady = false; window.webMock.state('ready') })
   checks.push('正文到达即显示，整页尚未加载完成，原生底色取助手栏 RGB')
   const hostLabel = page.locator('.web-pane .ai-header .web-host')
   const changeHost = async host => {
-    await page.evaluate(host => window.webMock.state('ready', window.webMock.id, host), host)
+    await page.evaluate(host => window.webMock.state('ready', undefined, host), host)
     await frames()
   }
   assert.equal(await hostLabel.textContent(), 'example.org')
@@ -194,21 +265,27 @@ try {
   await changeHost('claude.ai')
   checks.push('跨站显示主机名，长主机名单行截断，返回原站后隐藏，网页槽位置不变')
   // 一排都在标题栏里：键盘在里面挪动不换站、不让网页让位。
-  assert.equal(await strip().locator('[aria-pressed=true]').getAttribute('aria-label'), 'Claude')
-  await strip().getByRole('button', { name: 'Claude', exact: true }).focus()
-  await page.keyboard.press('ArrowRight')
-  assert(await strip().getByRole('button', { name: 'ChatGPT', exact: true }).evaluate(el => document.activeElement === el))
-  await page.keyboard.press('Home')
-  assert(await button('返回内置助手').evaluate(el => document.activeElement === el))
-  assert.equal(await page.evaluate(() => window.webMock.visible), true)
-  await checkBounds()
+  const beforeKeys = await calls()
+  await button('关闭阅读助手').focus()
+  await page.keyboard.press('Shift+Tab')
+  assert(await focused(segment('Claude')))
+  for (const [key, name] of [['ArrowRight', 'ChatGPT'], ['ArrowLeft', 'Claude'], ['End', '自定义'], ['Home', '返回内置助手']]) {
+    await page.keyboard.press(key)
+    assert(await focused(segment(name)))
+    assert.equal(await selected(), 'Claude')
+  }
+  await page.locator('.glass-tooltip.visible[data-placement=above]').getByText('返回内置助手', { exact: true }).waitFor()
+  assert.deepEqual(await checkBounds(), initial)
+  assert.deepEqual(await calls(), beforeKeys)
+  checks.push('Tab 落在当前站，左右与首尾键仅挪焦点，提示在上方，网页不隐藏、不重定位')
   await button('返回内置助手').click()
   await visible(false)
   assert.equal(await input.inputValue(), '保留这条草稿')
   await button('打开附属对话').click()
   await page.locator('.ai-side .ai-pane').waitFor()
-  assert.equal(await anySwitch().count(), 1)
-  await select('Claude')
+  assert.equal(await switcher().count(), 1)
+  assert.equal(await page.locator('.ai-side .assistant-switch').count(), 0)
+  await selectFromMenu('Claude')
   await checkBounds()
   assert.equal(await page.locator('.ai-side, .ai-panel.with-side, .ai-composer, .task-summary, .prompt-ghost').count(), 0)
   await button('关闭阅读助手').click()
@@ -226,19 +303,20 @@ try {
   assert.deepEqual(restored.background, await paneColor())
   assert.notDeepEqual(restored.background, (await calls())[1].background)
   assert.deepEqual((await commands()).filter(op => !['move', 'visible'].includes(op)), ['warm', 'open'])
-  checks.push('建页、定位、显示，菜单与 Esc 归还焦点，保留草稿，释放附属栏，同站复用')
+  checks.push('保留草稿，释放附属栏，同站复用，切换主题后更新底色')
 
   await pdf.click({ button: 'right' })
   await page.getByRole('menuitem', { name: '为这份文档单独开阅读助手' }).click()
   await input.waitFor()
-  assert.equal(await anySwitch().count(), 1)
+  assert.equal(await strip().count(), 1)
+  assert.equal(await page.locator('.ai-pane:not(.web-pane) .assistant-switch').count(), 0)
   await toggle()
   await page.locator('.web-pane').waitFor({ state: 'detached' })
   assert(await input.isVisible())
   await toggle()
   await checkBounds()
   assert.equal(await page.locator('.ai-panel').count(), 2)
-  assert(await anySwitch().evaluate(async el => {
+  assert(await strip().locator('[aria-pressed=true]').evaluate(async el => {
     const { useSettings } = await import('/src/settings/index.ts')
     const { preferences } = useSettings()
     preferences.value.shortcuts.aiSend = 'Ctrl+Shift+KeyY'
@@ -376,16 +454,17 @@ try {
   checks.push('拖宽、换位、窗口尺寸、PDF 与 Markdown 切换、回库与恢复')
 
   // 用可控的位置逐组核对真实的浮层选择器，两个层反序退出，最后一层移出相交区。
-  await page.evaluate(() => {
+  const layerCount = await page.evaluate(() => {
     const slot = document.querySelector('.web-slot').getBoundingClientRect()
-    window.layers = ['dialog-backdrop', 'context-menu', 'page-peek', 'history-menu'].map(name => {
+    window.layers = ['dialog-backdrop', 'context-menu', 'page-peek', 'history-menu', 'assistant-menu'].map(name => {
       const node = document.createElement('div')
       node.className = name
       node.style.cssText = 'all:initial;position:fixed;display:block;width:50px;height:50px;top:' + (slot.top + 30) + 'px;left:' + (slot.left + 30) + 'px'
       return node
     })
+    return window.layers.length
   })
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < layerCount; i++) {
     await page.evaluate(i => document.body.append(window.layers[i]), i)
     await visible(false)
     await page.evaluate(i => window.layers[i].remove(), i)
@@ -412,18 +491,21 @@ try {
   await visible(false)
   await page.evaluate(() => window.layers[1].remove())
   await page.waitForFunction(() => !!window.webMock.release)
+  assert.equal((await calls()).at(-1).command, 'web_assistant_move')
   await settings()
   await frames()
   const beforeRelease = (await calls()).length
   await page.evaluate(() => window.webMock.release())
   await frames()
   assert(!(await calls()).slice(beforeRelease).some(call => call.show))
+  assert.equal(await page.evaluate(() => window.webMock.visible), false)
   await closeSettings(false)
   await checkBounds()
   checks.push('全局、菜单、预览、跨栏遮挡，叠层让位和移出，迟到定位不盖住设置')
 
-  await strip().getByRole('button', { name: '自定义', exact: true }).click()
-  await checkBounds()
+  await segment('自定义').click()
+  await checkSite(2, '自定义')
+  assert.equal(await page.locator('.web-name').textContent(), 'chat.example.org')
   await changeHost('chat.example.org')
   assert.equal(await hostLabel.count(), 0)
   await changeHost('login.example.org')
@@ -447,9 +529,8 @@ try {
   checks.push('换站保留，自定义改址仅销毁旧地址，忽略过期状态，加载失败后重试')
 
   for (const [name, id] of [['ChatGPT', 5], ['Claude', 1], ['Gemini', 6]]) {
-    await select(name)
-    await checkBounds()
-    assert.equal(await page.evaluate(() => window.webMock.shown), id)
+    await segment(name).click()
+    await checkSite(id, name)
   }
   assert.deepEqual(await page.evaluate(() => Object.keys(window.webMock.pages)), ['1', '5', '6'])
   assert.deepEqual((await calls()).filter(c => c.command.endsWith('_destroy')).map(c => c.id), [2, 3, 4])
@@ -469,12 +550,26 @@ try {
   assert.deepEqual(await commands(), ['warm'])
   await button('打开 web.pdf').click()
   await page.locator('#page-surface.page-ready').waitFor()
+  await setAppearance(page, { style: 'constructivist' })
+  await page.evaluate(() => {
+    localStorage.setItem('kaizhi.assistant.width', '300')
+    window.webMock.holdReady = true
+  })
   await toggle()
-  await checkBounds()
+  await checkSite(1, 'Claude')
   assert.equal((await calls())[1].site, 'claude')
-  await select('ChatGPT')
-  await checkBounds()
+  await checkNarrowPane(longHost)
+  await segment('Claude').focus()
+  for (const [move, key, name, id] of [['ArrowRight', 'Enter', 'ChatGPT', 2], ['ArrowLeft', 'Space', 'Claude', 1]]) {
+    const previous = await selected()
+    await page.keyboard.press(move)
+    assert(await focused(segment(name)))
+    assert.equal(await selected(), previous)
+    await page.keyboard.press(key)
+    await checkSite(id, name)
+  }
   assert.equal(await page.evaluate(() => Object.keys(window.webMock.pages).length), 2)
+  checks.push('Enter 和空格切换到焦点站点，保留已打开的两页')
   await settings()
   await visible(false)
   const clear = button('清除网页登录')
@@ -493,6 +588,11 @@ try {
   await closeSettings(false)
   await input.waitFor()
   assert.equal(await page.locator('.web-pane').count(), 0)
+  await switcher().press('Enter')
+  await menu().locator('[aria-checked=true]:focus').waitFor()
+  assert.equal((await commands()).filter(op => op === 'warm').length, 2)
+  await page.keyboard.press('Escape')
+  await menu().waitFor({ state: 'detached' })
   await settings()
   await page.evaluate(() => { window.webMock.fail = 'clear'; window.webMock.pause = 'clear' })
   await clear.click()
