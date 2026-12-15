@@ -71,20 +71,65 @@
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star { right: 48px; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star.is-starred { color: var(--cx-red); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star.is-starred svg { fill: currentColor; }
-/* 分组标题与临时文档 */
-:root[data-cx='constructivist'] {
-  & .group-name {
-    height: 22px; padding: 0 10px; background: var(--cx-block); color: var(--cx-block-ink);
-    font: 600 11.5px/22px var(--cx-display); letter-spacing: .08em; text-shadow: none;
+/* 分组：表里的一段（0.10.181 的样子，加上折叠）。
+   组名是压在一道通栏墨线上的黑底标签，贴着表的左沿；折叠箭头在标签里，标签就是按钮的脸。组里的行左边一道墨线串起来。
+   收起时：墨线下面一截斜纹封条，左边接着那道竖墨线，像一段合上的表；份数写在标签里、组名后面隔一道细线（不用朱红：收起的组不该比展开的抢眼）。
+   临时组不在文档库里：同样的骨架，标签空心、线是虚线，左边的竖线断开。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] {
+  & .group-toggle { position: relative; align-items: flex-end; gap: 0; padding: 0; border-radius: 0; background: none; color: var(--ink); text-shadow: none; }
+  & .group-toggle:is(:hover, :active):not(:disabled) { background: none; }
+  & .group-toggle:focus-visible { outline: none; }
+  & .group-tab {
+    position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: min(64%, 760px); height: 24px; margin-bottom: 2px; padding: 0 12px 0 7px;
+    background: var(--cx-block); color: var(--cx-block-ink); font: 600 12px/24px var(--cx-display); letter-spacing: .08em;
+    transition: background-color var(--dur-1) var(--ease-soft), color var(--dur-1) var(--ease-soft);
   }
-  & .group-rule { height: 2px; background: var(--cx-rule); }
+  & .group-caret, & .group-mark { color: inherit; }
+  & .group-toggle:hover .group-caret { color: inherit; }
+  & .group-name { max-width: none; }
+  & .group-count {
+    margin-left: 4px; padding-left: 9px; color: color-mix(in srgb, currentColor 72%, transparent);
+    box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 40%, transparent); font: 600 11.5px/14px var(--cx-display); letter-spacing: .04em;
+  }
+  & .group-rule { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; margin: 0; background: var(--cx-rule); opacity: 1; }
+  & .group-heading.collapsed > .group-toggle { border: 0; background: none; }
+  & .group-toggle:hover .group-tab { background: var(--cx-red); }
+  & .group-toggle:focus-visible .group-tab { outline: 2px solid var(--cx-red); outline-offset: 2px; }
+  /* 收起：墨线下一截斜纹封条 */
+  & .group-heading.collapsed { padding-bottom: 12px; }
+  & .collapsed > .group-toggle::after {
+    content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 12px;
+    background: linear-gradient(var(--cx-rule), var(--cx-rule)) 0 0 / 4px 100% no-repeat,
+      repeating-linear-gradient(-55deg, var(--cx-hair-strong) 0 1.2px, transparent 1.2px 6px) var(--surface);
+    box-shadow: inset 0 -1px 0 var(--cx-hair-strong);
+  }
+  /* 组里的行：左边一道墨线 */
+  & .document-collection > .document-card.grouped::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; width: 4px; border-radius: 0; background: var(--cx-rule); pointer-events: none; }
+  & .document-collection.list > .document-card.grouped::after { top: 0; bottom: -1px; }
+
+  /* 临时组：空心标签、虚线 */
+  & .temp-shelf { margin-top: 40px; }
+  & .system .group-tab { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--cx-rule); }
+  & .system .group-toggle:hover .group-tab { background: var(--surface); color: var(--cx-red); box-shadow: inset 0 0 0 1.5px var(--cx-red); }
+  & .system .group-rule { height: 0; background: none; border-top: 2px dashed var(--cx-rule); }
+  & .system.collapsed > .group-toggle::after {
+    background: repeating-linear-gradient(180deg, var(--cx-rule) 0 4px, transparent 4px 7px) 0 0 / 4px 100% no-repeat,
+      repeating-linear-gradient(-55deg, var(--cx-hair) 0 1.2px, transparent 1.2px 6px) var(--surface);
+    box-shadow: none; border-bottom: 1.5px dashed var(--cx-hair-strong); box-sizing: border-box;
+  }
+  & .temp-list {
+    margin: 0; padding: 4px 4px 4px 10px; border: 0; border-bottom: 2px dashed var(--cx-rule); border-radius: 0;
+    background: repeating-linear-gradient(180deg, var(--cx-rule) 0 6px, transparent 6px 10px) 0 0 / 4px 100% no-repeat, var(--surface);
+  }
   & .group-toggle, & .temp-row, & .temp-act { border-radius: 0; }
-  & .group-heading:not(.system) .group-toggle:hover .group-name { background: var(--cx-red); }
-  & .group-caret { color: var(--ink); }
-  & .temp-list { border: 1.5px dashed var(--cx-rule); border-radius: 0; background: var(--surface); }
-  & .system .group-name { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--cx-rule); }
-  & .temp-shelf .group-rule { height: 0; background: none; border-top: 2px dashed var(--cx-rule); }
 }
+/* 列表：标签上方留出一段空白，和上一组隔开；不分组的行接在一组后面时，同样隔开、顶上一道墨线。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list > .group-heading { padding-inline: 0; margin-top: 8px; }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list > .group-heading:first-child { margin-top: 0; }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list > :is(.document-card.grouped, .group-heading.collapsed) + .document-card:not(.grouped) { margin-top: 24px; border-top: 2px solid var(--cx-rule); }
+/* 卡片：标题和下面的卡片挨得近，和上面的卡片离得远。 */
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid > .group-heading { margin: 14px 0 -8px; }
+:root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.grid > .group-heading:first-child { margin-top: 0; }
 
 /* ---- 文档库 · 卡片视图 ----
    换过封面（首页预览、自选图片）的卡片还是原来的圆角内嵌封面，比旁边的占位封面矮、还缩进一圈，
