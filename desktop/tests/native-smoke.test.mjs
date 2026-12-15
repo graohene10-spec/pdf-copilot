@@ -7,6 +7,7 @@ import { checkedExecutable, prepareChildEnvironment, clearSmokeDirectory, identi
 import { checkDenied, checkTemporary, documentIds, plan, sampleLine, sampleText, writeSamples } from '../scripts/native-smoke/checks.mjs'
 import { checkBrowserPdf, publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
 import { checkChild } from '../scripts/native-smoke/web-layout.mjs'
+import { timingPage, visibleAfter } from '../scripts/native-smoke/web-timing.mjs'
 import { pastePage } from '../scripts/native-smoke/paste.mjs'
 
 function workspace(t) {
@@ -21,7 +22,8 @@ function workspace(t) {
 }
 
 test('单项运行只准备必要的前置步骤，空库检查先于导入', () => {
-  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'paste'])
+  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'paste', 'web-timing'])
+  assert.deepEqual(plan(['web-timing']).steps, ['launch', 'import', 'web-timing'])
   assert.deepEqual(plan(['paste']).steps, ['launch', 'import', 'paste'])
   assert.deepEqual(plan(['web-layout']).steps, ['launch', 'import', 'web-layout'])
   assert.deepEqual(plan(['temporary', 'browser-pdf']).steps, ['launch', 'browser-pdf', 'temporary'])
@@ -32,6 +34,49 @@ test('单项运行只准备必要的前置步骤，空库检查先于导入', ()
   assert.deepEqual(plan(['open', 'commands']).steps, ['launch', 'commands', 'import', 'open'])
   assert.deepEqual(plan(['denied']).steps, ['launch', 'denied'])
   assert.throws(() => plan(['unknown']), /未知项目/)
+})
+
+test('计时页在图片加载前即可报告首次可见，隐藏、旧回报和加载完成不计入切回时间', async () => {
+  const events = [], commands = []
+  const document = { hidden: true, addEventListener(name, fn) { this[name] = fn } }
+  const performance = { timeOrigin: 1000, now: () => 30.5 }
+  const html = timingPage('A', 'probe')
+  assert.match(html, /<p>A<\/p>[\s\S]*<img src="\/probe\/slow.svg"/)
+  const context = {
+    document, performance,
+    window: { __TAURI_INTERNALS__: { async invoke(command) { commands.push(command); throw new Error('not allowed') } } },
+    fetch(path) { events.push(path.slice('/probe/'.length)) },
+  }
+  await runInNewContext(html.match(/<script>([\s\S]+)<\/script>/)[1], context)
+  assert.deepEqual(commands, ['list_documents', 'plugin:window|title'])
+  assert.deepEqual(events, ['denied'])
+  document.hidden = false
+  document.visibilitychange()
+  assert.equal(visibleAfter(events, 1010), 1030.5)
+  events.push('loaded')
+  document.hidden = true
+  document.visibilitychange()
+  assert.equal(visibleAfter(events, 3200), undefined)
+  performance.now = () => 2212
+  document.hidden = false
+  document.visibilitychange()
+  assert.equal(visibleAfter(events, 3200), 3212)
+  assert.equal(visibleAfter(events, 1010), 1030.5)
+})
+
+test('计时页初始已可见也能计时，任一命令获准或图片失败都不能通过', async () => {
+  for (const allowed of ['list_documents', 'plugin:window|title']) {
+    const events = []
+    await runInNewContext(timingPage('B', 'probe').match(/<script>([\s\S]+)<\/script>/)[1], {
+      document: { hidden: false, addEventListener() {} },
+      performance: { timeOrigin: 1000, now: () => 20 },
+      window: { __TAURI_INTERNALS__: { async invoke(command) { if (command !== allowed) throw new Error('denied') } } },
+      fetch(path) { events.push(path.slice('/probe/'.length)) },
+    })
+    assert.deepEqual(events, ['visible/1020', 'ipc-error'])
+    assert.throws(() => visibleAfter(events, 1000), /ipc-error/)
+  }
+  assert.throws(() => visibleAfter(['visible/1020', 'image-error'], 1000), /image-error/)
 })
 
 function pasteProbe() {

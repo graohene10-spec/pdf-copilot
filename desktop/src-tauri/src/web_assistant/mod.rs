@@ -221,6 +221,17 @@ pub async fn web_assistant_open(caller: Webview, site: Site) -> Result<u32> {
             db.get_setting("app.preferences.v1")).await?
     } else { None };
     let url = policy::start(site, prefs.as_deref())?;
+    // 启动器扫描完整标识，普通调试程序不能嵌入该字面量。
+    #[cfg(debug_assertions)]
+    let url = match site {
+        Site::Claude | Site::ChatGpt
+            if caller.config().identifier.rsplit_once('.') == Some(("dev.kaizhi", "smoke")) => {
+            let key = if site == Site::Claude { "KAIZHI_SMOKE_PORT_A" } else { "KAIZHI_SMOKE_PORT_B" };
+            let port = std::env::var(key).map_err(error)?.parse::<u16>().map_err(error)?;
+            Url::parse(&format!("http://127.0.0.1:{port}/")).map_err(error)?
+        }
+        _ => url,
+    };
     session.close(caller.app_handle())?;
     session.generation += 1;
     let page = Arc::new(Page::new(session.generation, url));

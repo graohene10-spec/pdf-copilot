@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { checkedExecutable, startApp } from './native-smoke/runtime.mjs'
 import { checkWebAssistant } from './native-smoke/web-assistant.mjs'
 import { checkWebLayout } from './native-smoke/web-layout.mjs'
+import { startTimingSites, checkWebTiming } from './native-smoke/web-timing.mjs'
 import { checkPaste } from './native-smoke/paste.mjs'
 import { checkBrowserPdf } from './native-smoke/browser-pdf.mjs'
 import { plan, needsSamples, checkLaunch, checkCommands, importSamples, checkOpen, checkRestart, checkDenied, checkTemporary, openSamplePdf } from './native-smoke/checks.mjs'
@@ -27,7 +28,8 @@ async function run(args) {
   mkdirSync(output, { recursive: true })
   const root = resolve(tmpdir())
   const samples = mkdtempSync(join(root, 'kaizhi-smoke-'))
-  let app, ids, canvas
+  let app, ids, canvas, timing
+  const separateTiming = selected.some(name => ['web-layout', 'web-assistant', 'paste'].includes(name))
   async function prepareReader() {
     if (canvas) return canvas
     canvas = await openSamplePdf(app.page, ids[0])
@@ -38,7 +40,8 @@ async function run(args) {
   }
   const checks = {
     async launch() {
-      app = await startApp(true)
+      if (selected.includes('web-timing') && !separateTiming) timing = await startTimingSites()
+      app = await startApp(true, timing?.ports)
       return checkLaunch(app.page)
     },
     commands: () => checkCommands(app.page),
@@ -49,12 +52,23 @@ async function run(args) {
     open: () => checkOpen(app.page, output, ids[0]),
     async restart() {
       await app.stop()
-      app = await startApp(false)
+      app = await startApp(false, timing?.ports)
       return checkRestart(app.page, ids)
     },
     denied: () => checkDenied(app.page),
     'browser-pdf': () => checkBrowserPdf(app),
     temporary: () => checkTemporary(app.page, samples),
+    async 'web-timing'() {
+      if (separateTiming) {
+        await app.stop()
+        timing = await startTimingSites()
+        app = await startApp(true, timing.ports)
+        canvas = undefined
+        await checks.import()
+      }
+      await prepareReader()
+      return checkWebTiming(app.page, timing)
+    },
     async 'web-layout'() {
       await prepareReader()
       return checkWebLayout(app, output)
@@ -93,6 +107,7 @@ async function run(args) {
       if (selected.includes(name)) console.log(result.ok ? '过' : '不过', name, result.reason.replace(/\s+/g, ' '))
     }
   } finally {
+    timing?.close()
     try {
       await app?.stop()
       assert(dirname(samples) === root && basename(samples).startsWith('kaizhi-smoke-'))

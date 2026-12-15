@@ -76,10 +76,14 @@ async function waitFor(child, description, probe) {
   throw new Error(`${description}超时`)
 }
 
-export async function startApp(fresh) {
+export async function startApp(fresh, timingPorts) {
   const port = await debugPort()
   const exe = await checkedExecutable(process.env.CARGO_TARGET_DIR)
   const env = await prepareChildEnvironment(process.env, port, fresh)
+  if (timingPorts) {
+    env.KAIZHI_SMOKE_PORT_A = String(timingPorts.A)
+    env.KAIZHI_SMOKE_PORT_B = String(timingPorts.B)
+  }
   const child = spawn(exe, [], {
     cwd: dirname(exe), env, windowsHide: true, stdio: 'ignore',
   })

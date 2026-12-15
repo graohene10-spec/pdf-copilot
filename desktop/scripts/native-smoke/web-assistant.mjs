@@ -5,18 +5,22 @@ import { createServer } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { identifier, invoke } from './runtime.mjs'
 
+// 仅放入本地冒烟页，同时核对应用命令和插件命令。
+export async function ipcDenied() {
+  async function denied(command, args) {
+    try { await window.__TAURI_INTERNALS__.invoke(command, args) }
+    catch (e) { return /not allowed|denied/i.test(String(e)) }
+    return false
+  }
+  return await denied('list_documents', { query: '' }) && await denied('plugin:window|title', { label: 'main' })
+}
+
 function fixture(marker) {
   return `<!doctype html><meta charset="utf-8"><form><textarea autofocus></textarea></form>
   <script>
     const report = name => fetch('/${marker}/' + name, { method: 'POST' })
-    async function denied(command, args) {
-      try { await window.__TAURI_INTERNALS__.invoke(command, args) }
-      catch (e) { return /not allowed|denied/i.test(String(e)) }
-      return false
-    }
     async function check() {
-      if (!await denied('list_documents', {query:''}) ||
-          !await denied('plugin:window|title', {label:'main'})) return report('ipc-error')
+      if (!await (${ipcDenied})()) return report('ipc-error')
       report('denied')
       if (window.opener) {
         window.opener.postMessage('${marker}', location.origin)
