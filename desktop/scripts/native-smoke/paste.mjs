@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { sampleLine, sampleText } from './checks.mjs'
-import { withAssistantPage } from './web-assistant.mjs'
+import { ipcDenied, withAssistantPage } from './web-assistant.mjs'
+import { invoke } from './runtime.mjs'
 
 function observePaste(input, expected, report) {
   const doc = input.ownerDocument
@@ -48,6 +49,9 @@ export function pastePage(marker) {
     <script>
       (${observePaste})(document.querySelector('input'), ${JSON.stringify(sampleText)},
         name => fetch('/${marker}/' + name, { method: 'POST' }))
+    </script>
+    <script>
+      (${ipcDenied})().then(ok => fetch('/${marker}/' + (ok ? 'denied' : 'ipc-error'), { method: 'POST' }))
     </script>`
 }
 
@@ -89,7 +93,7 @@ export async function checkPaste(page, canvas) {
   }
   await page.locator('.pdf-reader:visible .crop-toggle').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '开启右键拖动截图', exact: true }).click()
-  return withAssistantPage(page, async ({ customUrl, waitFor, expectViews, events }) => {
+  return withAssistantPage(page, async ({ customUrl, waitFor, events }) => {
     await page.evaluate(url => window.nativeSmoke.useCustomAssistant(url), customUrl)
     try {
       await page.locator('.ai-toggle').click()
@@ -97,8 +101,10 @@ export async function checkPaste(page, canvas) {
       assert(await panel.locator('.web-pane .web-slot').isVisible(),
         await panel.locator('.assistant-switch').count() ? '已接入切换器，但未进入自定义网页助手' : '当前构建缺少网页助手入口，无法检查粘贴')
       await waitFor('focused')
-      await expectViews('assistant-web')
-      const reports = () => events.filter(name => name !== 'focused')
+      await waitFor('denied')
+      const views = await invoke(page, 'plugin:webview|get_all_webviews')
+      assert.match(views.map(v => v.label).sort().join(','), /^assistant-web-\d+,main$/)
+      const reports = () => events.filter(name => !['focused', 'denied'].includes(name))
       assert.deepEqual(reports(), [])
       await rightCrop(page, canvas)
       await waitFor('image-1-0')

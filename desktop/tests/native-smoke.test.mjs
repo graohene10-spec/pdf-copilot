@@ -79,6 +79,19 @@ test('计时页初始已可见也能计时，任一命令获准或图片失败�
   assert.throws(() => visibleAfter(['visible/1020', 'image-error'], 1000), /image-error/)
 })
 
+const [pasteScript, permissionScript] = Array.from(pastePage('probe').matchAll(/<script>([\s\S]+?)<\/script>/g), match => match[1])
+
+test('粘贴页同时核对应用和插件权限，任一命令获准就报告错误', async () => {
+  for (const allowed of [undefined, 'list_documents', 'plugin:window|title']) {
+    const events = []
+    await runInNewContext(permissionScript, {
+      window: { __TAURI_INTERNALS__: { async invoke(command) { if (command !== allowed) throw Error('denied') } } },
+      fetch(path) { events.push(path) },
+    })
+    assert.deepEqual(events, [allowed ? '/probe/ipc-error' : '/probe/denied'])
+  }
+})
+
 function pasteProbe() {
   const reports = []
   const context = {
@@ -91,8 +104,7 @@ function pasteProbe() {
     addEventListener(name, fn) { this[name] = fn },
   }
   const input = { form: {}, ownerDocument: document, focus() { document.activeElement = input } }
-  const script = pastePage('probe').match(/<script>([\s\S]+)<\/script>/)[1]
-  runInNewContext(script, {
+  runInNewContext(pasteScript, {
     document, createImageBitmap: async file => ({ ...file, close() {} }),
     fetch(path) { reports.push(path.slice('/probe/'.length)) },
   })

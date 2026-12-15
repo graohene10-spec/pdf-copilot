@@ -25,7 +25,7 @@ window.nativeSmoke = {
     const unbind = bindWebviewLayout(slot, rect => {
       sync = sync.then(async () => {
         if (rect) await move(id, rect)
-        await visible(id, Boolean(rect))
+        await visible(id, Boolean(rect), [24, 25, 26])
       })
     })
     this.builtin = () => {

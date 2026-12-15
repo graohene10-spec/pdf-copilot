@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { until } from '../ui-check/reader-actions.mjs'
 import { identifier, invoke } from './runtime.mjs'
-import { ipcDenied } from './web-assistant.mjs'
+import { ipcDenied, withAssistantPage } from './web-assistant.mjs'
 
 export function timingPage(site, token) {
   return `<!doctype html><meta charset="utf-8"><p>${site}</p>
@@ -41,7 +41,7 @@ function timingSite(site) {
       res.writeHead(204).end()
     } else res.writeHead(404).end()
   })
-  return { server, events }
+  return { server, events, document: () => token }
 }
 
 export async function startTimingSites() {
@@ -52,6 +52,7 @@ export async function startTimingSites() {
   }
   return {
     A: a.events, B: b.events,
+    documentA: a.document,
     ports: { A: a.server.address().port, B: b.server.address().port },
     close() { a.server.close(); b.server.close() },
   }
@@ -88,11 +89,29 @@ export async function checkWebTiming(page, sites) {
   }
 
   const first = await measure('A', 'Claude')
+  const documentA = sites.documentA()
   const next = await measure('B', 'ChatGPT')
   const back = await measure('A', 'Claude')
   await button('返回内置助手').click()
   await builtin.waitFor()
   const resume = await measure('A', 'Claude')
+  assert.equal(sites.documentA(), documentA, '切回 A 时重新加载了网页')
+
+  // A（预热页）、B 已在各自的计时文档里验证了 IPC。补齐第三页，核对三页一起关闭。
+  const views = await invoke(page, 'plugin:webview|get_all_webviews')
+  const retained = views.map(v => v.label).filter(label => label !== 'main')
+  assert.equal(retained.length, 2)
+  for (const label of retained) assert.match(label, /^assistant-web-\d+$/)
+  await withAssistantPage(page, async ({ command, waitFor, expectViews }) => {
+    const id = await command('open', { site: 'custom' })
+    await waitFor('denied')
+    await expectViews(...retained, 'assistant-web-' + id)
+    await assert.rejects(command('visible', { id, show: true }), /stale web assistant/)
+    await button('返回内置助手').click()
+    await builtin.waitFor()
+    await command('clear')
+    await expectViews()
+  }, undefined, retained)
 
   return `首次 A ${first} ms，A → B ${next} ms，B → A ${back} ms，内置 → A ${resume} ms`
 }

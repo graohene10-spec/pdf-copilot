@@ -3,11 +3,13 @@ import type { Site } from '../ai/web-assistant'
 import type { Box } from '../ui/webview-layout'
 
 export type { Box, Site }
-export type WebState = { id: number; phase: 'loading' | 'ready' | 'failed'; host: string }
+export type WebState = { id: number; phase: 'loading' | 'content' | 'ready' | 'failed'; host: string }
+export type Background = readonly [number, number, number]
 
-export const open = (site: Site) => invoke<number>('web_assistant_open', { site })
+export const warm = () => invoke<void>('web_assistant_warm')
+export const open = (site: Site, background: Background) => invoke<number>('web_assistant_open', { site, background })
 export const move = (id: number, rect: Box) => invoke<void>('web_assistant_move', { id, rect })
-export const visible = (id: number, show: boolean) => invoke<void>('web_assistant_visible', { id, show })
+export const visible = (id: number, show: boolean, background: Background) => invoke<void>('web_assistant_visible', { id, show, background })
 export const destroy = (id: number) => invoke<void>('web_assistant_destroy', { id })
 export const paste = (id: number) => invoke<void>('web_assistant_paste', { id })
 export const clear = () => invoke<void>('web_assistant_clear')

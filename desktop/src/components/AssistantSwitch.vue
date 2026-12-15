@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { inject, nextTick, ref, watch } from 'vue'
 import { ASSISTANT_MODES, ASSISTANT_NAMES, type Mode } from '../ai/web-assistant'
 import AppIcon from './AppIcon.vue'
 
@@ -8,12 +8,14 @@ const emit = defineEmits<{ select: [mode: Mode] }>()
 const root = ref<HTMLElement>()
 const button = ref<HTMLButtonElement>()
 const open = ref(false)
+const warm = inject<() => void>('warmWebAssistant')!
 
 function outside(event: Event) {
   if (!root.value?.contains(event.target as Node)) open.value = false
 }
 watch(open, (value, _, cleanup) => {
   if (!value) return
+  warm()
   document.addEventListener('pointerdown', outside, true)
   document.addEventListener('focusin', outside, true)
   cleanup(() => {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-web-assistant-warm"
+description = "Enables the web_assistant_warm command without any pre-configured scope."
+commands.allow = ["web_assistant_warm"]
+
+[[permission]]
+identifier = "deny-web-assistant-warm"
+description = "Denies the web_assistant_warm command without any pre-configured scope."
+commands.deny = ["web_assistant_warm"]

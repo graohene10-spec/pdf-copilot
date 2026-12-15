@@ -21,7 +21,7 @@ function fixture(marker) {
     const report = name => fetch('/${marker}/' + name, { method: 'POST' })
     async function check() {
       if (!await (${ipcDenied})()) return report('ipc-error')
-      report('denied')
+      await report('denied')
       if (window.opener) {
         window.opener.postMessage('${marker}', location.origin)
         window.close()
@@ -67,7 +67,7 @@ function fixture(marker) {
   </script>`
 }
 
-export async function withAssistantPage(page, run, render = fixture) {
+export async function withAssistantPage(page, run, render = fixture, retained = []) {
   assert.equal(await invoke(page, 'plugin:app|identifier'), identifier)
   const marker = randomUUID()
   const events = []
@@ -86,7 +86,8 @@ export async function withAssistantPage(page, run, render = fixture) {
   const key = 'app.preferences.v1'
   const original = await invoke(page, 'get_setting', { key })
   const prefs = JSON.parse(original ?? '{}')
-  const command = (name, args) => invoke(page, 'web_assistant_' + name, args)
+  const command = (name, args) => invoke(page, 'web_assistant_' + name,
+    ['open', 'visible'].includes(name) ? { background: [24, 25, 26], ...args } : args)
   async function expectViews(...labels) {
     const views = await invoke(page, 'plugin:webview|get_all_webviews')
     assert.deepEqual(views.map(view => view.label).sort(), ['main', ...labels].sort())
@@ -103,7 +104,7 @@ export async function withAssistantPage(page, run, render = fixture) {
   const customUrl = `http://127.0.0.1:${server.address().port}/${marker}`
   const value = JSON.stringify({ ...prefs, assistant: { ...prefs.assistant, customUrl } })
   try {
-    await expectViews()
+    await expectViews(...retained)
     await page.bringToFront()
     await invoke(page, 'set_setting', { key, value })
     const reason = await run({ command, expectViews, waitFor, marker, key, value, customUrl, events })
@@ -119,11 +120,11 @@ export function checkWebAssistant(page) {
   return withAssistantPage(page, async ({ command, expectViews, waitFor, marker, key, value, events }) => {
     async function open() {
       const id = await command('open', { site: 'custom' })
-      await expectViews('assistant-web')
-      // 跟网页栏一致，隐藏建页，导航完成后才定位和显示。
+      await expectViews('assistant-web-' + id)
+      // 粘贴检查须等到整页完成。
       await page.waitForFunction(id => window.smokeStates.some(s => s.id === id && s.phase === 'ready' &&
         s.host === '127.0.0.1' && Object.keys(s).length === 3), id)
-      assert.deepEqual(await page.evaluate(id => window.smokeStates.filter(s => s.id === id).map(s => s.phase), id), ['loading', 'ready'])
+      assert.deepEqual(await page.evaluate(id => window.smokeStates.filter(s => s.id === id).map(s => s.phase), id), ['loading', 'content', 'ready'])
       await command('move', { id, rect: { x: 40, y: 60, width: 400, height: 480 } })
       await command('visible', { id, show: true })
       return id
@@ -139,11 +140,13 @@ export function checkWebAssistant(page) {
     }, marker)
     await command('clear')
     await expectViews()
+    await command('warm')
+    await command('warm')
     const first = await open()
     await waitFor('fresh')
     await waitFor('visible')
     await command('visible', { id: first, show: false })
-    await expectViews('assistant-web')
+    await expectViews('assistant-web-' + first)
     await assert.rejects(command('paste', { id: first }), /stale web assistant/)
     await page.evaluate(marker => navigator.clipboard.writeText(marker), marker)
     await command('visible', { id: first, show: true })
@@ -153,6 +156,7 @@ export function checkWebAssistant(page) {
     await command('paste', { id: first })
     await waitFor('paste')
     await waitFor('login')
+    await waitFor('denied', 2)
     await page.waitForFunction(async () => !(await window.__TAURI_INTERNALS__.invoke('plugin:webview|get_all_webviews'))
       .some(view => view.label.startsWith('assistant-auth-')))
     await command('visible', { id: first, show: false })
@@ -175,10 +179,12 @@ export function checkWebAssistant(page) {
     assert.notEqual(second, first)
     await assert.rejects(command('destroy', { id: first }), /stale web assistant/)
     await waitFor('saved')
+    await waitFor('denied', 3)
     await command('clear')
     await expectViews()
     const third = await open()
     await waitFor('fresh', 2)
+    await waitFor('denied', 4)
     await command('destroy', { id: third })
     await expectViews()
     assert.equal(await page.evaluate(() => localStorage.getItem('smoke-main')), marker)

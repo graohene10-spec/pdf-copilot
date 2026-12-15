@@ -41,7 +41,7 @@ fn main_window(caller: &tauri::Webview) -> Result<()> {
 #[test]
 fn only_the_main_view_in_the_main_window_can_invoke() {
     assert!(trusted("main", "main"));
-    assert!(!trusted("assistant-web", "main"));
+    assert!(!trusted("assistant-web-1", "main"));
     assert!(!trusted("assistant-auth-1", "assistant-auth-1"));
     assert!(!trusted("main", "other"));
 }
@@ -349,6 +349,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![list_documents,import_documents,list_temporary_documents,set_documents_temporary,purge_temporary_document,save_summary,reveal_document,read_document,update_document,rename_document,remove_document,read_asset,index_document,get_setting,set_setting,get_credential,set_credential,native_connect,native_send,native_disconnect,http_start,http_cancel,render_recovered,render_status,render_set_graphite,
             browser_pdf_next,browser_pdf_finish,browser_pdf_status,browser_pdf_set,browser_pdf_folder,
+            #[cfg(windows)] web_assistant::web_assistant_warm,
             #[cfg(windows)] web_assistant::web_assistant_open,
             #[cfg(windows)] web_assistant::web_assistant_move,
             #[cfg(windows)] web_assistant::web_assistant_visible,

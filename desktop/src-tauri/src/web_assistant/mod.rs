@@ -7,7 +7,7 @@ use policy::Site;
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
-    sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering::SeqCst}, Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use tauri::{
@@ -16,8 +16,11 @@ use tauri::{
     WebviewUrl, WebviewWindow,
 };
 
-const CHILD: &str = "assistant-web";
 const STALE: &str = "stale web assistant";
+
+fn label(id: u32) -> String {
+    format!("assistant-web-{id}")
+}
 
 fn profile_dir(local: &Path) -> PathBuf {
     let mut name = local.file_name().unwrap().to_owned();
@@ -33,6 +36,7 @@ fn error(e: impl std::fmt::Display) -> String {
 #[serde(rename_all = "lowercase")]
 enum Phase {
     Loading,
+    Content,
     Ready,
     Failed,
 }
@@ -51,23 +55,23 @@ enum PopupSource {
 
 struct Page {
     id: u32,
+    key: Site,
     site: Url,
     active: AtomicBool,
     visible: AtomicBool,
     focused: AtomicBool,
     popup: AtomicBool,
-    started: Instant,
-    next_external_ns: AtomicU64,
+    next_external: Arc<Mutex<Instant>>,
     load: Mutex<(u64, WebState)>,
 }
 
 impl Page {
-    fn new(id: u32, site: Url) -> Self {
+    fn new(id: u32, key: Site, site: Url, next_external: Arc<Mutex<Instant>>) -> Self {
         let state = WebState { id, phase: Phase::Loading, host: site.host_str().unwrap().into() };
         Self {
-            id, site, active: AtomicBool::new(true), visible: AtomicBool::new(false),
+            id, key, site, active: AtomicBool::new(true), visible: AtomicBool::new(false),
             focused: AtomicBool::new(false), popup: AtomicBool::new(false),
-            started: Instant::now(), next_external_ns: AtomicU64::new(0),
+            next_external,
             load: Mutex::new((0, state)),
         }
     }
@@ -84,12 +88,9 @@ impl Page {
         }
         let target = policy::popup(&self.site, url);
         if target == Popup::External {
-            let elapsed = now.duration_since(self.started).as_nanos() as u64;
-            let limit = self.next_external_ns.load(SeqCst);
-            let next = elapsed + Duration::from_secs(1).as_nanos() as u64;
-            if elapsed < limit || self.next_external_ns.compare_exchange(limit, next, SeqCst, SeqCst).is_err() {
-                return Popup::Deny;
-            }
+            let mut next = self.next_external.lock().unwrap();
+            if now < *next { return Popup::Deny; }
+            *next = now + Duration::from_secs(1);
         }
         target
     }
@@ -100,7 +101,8 @@ impl Page {
         if let Some(url) = url {
             load.0 = nav;
             load.1.host = url.host_str().unwrap().into();
-        } else if load.0 != nav {
+        } else if load.0 != nav || load.1.phase == Phase::Failed
+            || (phase == Phase::Content && load.1.phase != Phase::Loading) {
             return None;
         }
         load.1.phase = phase;
@@ -111,7 +113,7 @@ impl Page {
         let Some(state) = self.transition(nav, phase, url) else { return };
         if phase == Phase::Failed {
             self.visible.store(false, SeqCst);
-            if let Some(view) = app.get_webview(CHILD) {
+            if let Some(view) = app.get_webview(&label(self.id)) {
                 let _ = restore_focus(&view, self);
                 let _ = view.hide();
             }
@@ -126,34 +128,72 @@ impl Page {
     }
 }
 
-#[derive(Default)]
+// 预热只建空白视图。首次打开时才绑定站点和弹窗归属。
+type Owner = Arc<OnceLock<Arc<Page>>>;
+
 struct Session {
     generation: u32,
-    page: Option<Arc<Page>>,
+    pages: Vec<Arc<Page>>,
+    warm: Option<Owner>,
+    next_external: Arc<Mutex<Instant>>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            generation: 0, pages: Vec::new(), warm: None,
+            next_external: Arc::new(Mutex::new(Instant::now())),
+        }
+    }
 }
 
 impl Session {
     fn current(&self, id: u32) -> Result<&Arc<Page>> {
-        self.page.as_ref().filter(|p| p.id == id && p.active.load(SeqCst))
-            .ok_or_else(|| STALE.into())
+        self.pages.iter().find(|p| p.id == id).ok_or_else(|| STALE.into())
     }
 
-    fn retire(&mut self) -> Option<Arc<Page>> {
-        let page = self.page.take()?;
+    fn can_open(&self, key: Site) -> bool {
+        self.pages.len() < 3 && self.pages.iter().all(|p| p.key != key)
+    }
+
+    fn can_show(&self, id: u32) -> bool {
+        self.pages.iter().all(|p| p.id == id || !p.visible.load(SeqCst))
+    }
+
+    fn retire(&mut self, id: u32) -> Result<Arc<Page>> {
+        let index = self.pages.iter().position(|p| p.id == id).ok_or(STALE)?;
+        let page = self.pages.remove(index);
         page.active.store(false, SeqCst);
-        Some(page)
+        Ok(page)
     }
 
-    fn close(&mut self, app: &AppHandle) -> Result<()> {
-        if let Some(page) = self.retire() {
-            let login = app.get_window(&page.login_label()).map(|w| w.destroy()).transpose();
-            let view = child(app)?;
-            let focus = restore_focus(&view, &page);
-            view.close().map_err(error)?;
-            login.map_err(error)?;
-            focus?;
+    fn close(&mut self, app: &AppHandle, id: u32) -> Result<()> {
+        let page = self.retire(id)?;
+        let login = app.get_window(&page.login_label()).map(|w| w.destroy()).transpose();
+        let view = child(app, id)?;
+        let focus = restore_focus(&view, &page);
+        view.close().map_err(error)?;
+        login.map_err(error)?;
+        focus
+    }
+
+    fn close_all(&mut self, app: &AppHandle) -> Result<()> {
+        let mut result = Ok(());
+        while let Some(page) = self.pages.last() {
+            result = result.and(self.close(app, page.id));
         }
-        Ok(())
+        if self.warm.take().is_some() {
+            child(app, self.generation)?.close().map_err(error)?;
+        }
+        result
+    }
+
+    async fn blank(&mut self, caller: &Webview) -> Result<(Webview, Owner)> {
+        if let Some(owner) = self.warm.take() {
+            return Ok((child(caller.app_handle(), self.generation)?, owner));
+        }
+        self.generation += 1;
+        create(caller, self.generation).await
     }
 }
 
@@ -165,8 +205,8 @@ fn sessions(caller: &Webview) -> Result<tauri::State<'_, Sessions>> {
     Ok(caller.state())
 }
 
-fn child(app: &AppHandle) -> Result<Webview> {
-    app.get_webview(CHILD).ok_or_else(|| STALE.into())
+fn child(app: &AppHandle, id: u32) -> Result<Webview> {
+    app.get_webview(&label(id)).ok_or_else(|| STALE.into())
 }
 
 fn restore_focus(view: &Webview, page: &Page) -> Result<()> {
@@ -178,42 +218,55 @@ fn restore_focus(view: &Webview, page: &Page) -> Result<()> {
 
 pub fn main_load(window: WebviewWindow, payload: PageLoadPayload<'_>) {
     if matches!(payload.event(), PageLoadEvent::Started) {
-        if let Some(view) = window.get_webview(CHILD) {
-            let _ = view.hide();
-            tauri::async_runtime::spawn(async move {
-                let sessions = window.state::<Sessions>();
-                let _ = sessions.0.lock().await.close(window.app_handle());
-            });
+        for view in window.webviews().values() {
+            if view.label().starts_with("assistant-web-") { let _ = view.hide(); }
         }
+        tauri::async_runtime::spawn(async move {
+            let sessions = window.state::<Sessions>();
+            let _ = sessions.0.lock().await.close_all(window.app_handle());
+        });
     }
 }
 
-async fn create(caller: &Webview, page: Option<Arc<Page>>) -> Result<Webview> {
+async fn create(caller: &Webview, id: u32) -> Result<(Webview, Owner)> {
     let local = caller.path().app_local_data_dir().map_err(error)?;
     let dir = profile_dir(&local);
     windows::verify_profile(caller, local).await?;
-    let mut builder = WebviewBuilder::new(CHILD, WebviewUrl::External("about:blank".parse().unwrap()))
+    let owner = Arc::new(OnceLock::<Arc<Page>>::new());
+    let parent = owner.clone();
+    let app = caller.app_handle().clone();
+    let builder = WebviewBuilder::new(label(id), WebviewUrl::External("about:blank".parse().unwrap()))
         .focused(false)
         .disable_drag_drop_handler()
         .data_directory(dir.clone())
         .additional_browser_args("")
-        .on_navigation(policy::allow);
-    if let Some(page) = page.clone() {
-        let app = caller.app_handle().clone();
-        builder = builder.on_new_window(move |url, features|
-            windows::popup(&app, &page, PopupSource::Assistant, url, features));
-    }
+        .on_navigation(policy::allow)
+        .on_new_window(move |url, features| match parent.get() {
+            Some(page) => windows::popup(&app, page, PopupSource::Assistant, url, features),
+            None => tauri::webview::NewWindowResponse::Deny,
+        });
     let view = caller.window().add_child(builder, PhysicalPosition::new(-2, -2), PhysicalSize::new(1, 1))
         .map_err(error)?;
-    if let Err(e) = windows::prepare(&view, dir, page).await {
+    if let Err(e) = windows::prepare(&view, dir).await {
         let _ = view.close();
         return Err(e);
     }
-    Ok(view)
+    Ok((view, owner))
 }
 
 #[tauri::command]
-pub async fn web_assistant_open(caller: Webview, site: Site) -> Result<u32> {
+pub async fn web_assistant_warm(caller: Webview) -> Result<()> {
+    let sessions = sessions(&caller)?;
+    let mut session = sessions.0.lock().await;
+    if session.pages.is_empty() && session.warm.is_none() {
+        let (_, owner) = session.blank(&caller).await?;
+        session.warm = Some(owner);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn web_assistant_open(caller: Webview, site: Site, background: [u8; 3]) -> Result<u32> {
     let sessions = sessions(&caller)?;
     let mut session = sessions.0.lock().await;
     let prefs = if site == Site::Custom {
@@ -232,11 +285,18 @@ pub async fn web_assistant_open(caller: Webview, site: Site) -> Result<u32> {
         }
         _ => url,
     };
-    session.close(caller.app_handle())?;
-    session.generation += 1;
-    let page = Arc::new(Page::new(session.generation, url));
-    create(&caller, Some(page.clone())).await?;
-    session.page = Some(page);
+    // 前端按最近使用顺序淘汰，原生层也不允许重复建站或超出上限。
+    if !session.can_open(site) {
+        return Err(STALE.into());
+    }
+    let (view, owner) = session.blank(&caller).await?;
+    let page = Arc::new(Page::new(session.generation, site, url, session.next_external.clone()));
+    let _ = owner.set(page.clone());
+    if let Err(e) = windows::navigate(&view, page.clone(), background).await {
+        let _ = view.close();
+        return Err(e);
+    }
+    session.pages.push(page);
     Ok(session.generation)
 }
 
@@ -253,30 +313,32 @@ pub async fn web_assistant_move(caller: Webview, id: u32, rect: BoxPx) -> Result
     let sessions = sessions(&caller)?;
     let session = sessions.0.lock().await;
     session.current(id)?;
-    child(caller.app_handle())?.set_bounds(Rect {
+    child(caller.app_handle(), id)?.set_bounds(Rect {
         position: PhysicalPosition::new(rect.x, rect.y).into(),
         size: PhysicalSize::new(rect.width, rect.height).into(),
     }).map_err(error)
 }
 
 #[tauri::command]
-pub async fn web_assistant_visible(caller: Webview, id: u32, show: bool) -> Result<()> {
+pub async fn web_assistant_visible(caller: Webview, id: u32, show: bool, background: [u8; 3]) -> Result<()> {
     let sessions = sessions(&caller)?;
     let session = sessions.0.lock().await;
     let page = session.current(id)?;
-    let view = child(caller.app_handle())?;
+    let view = child(caller.app_handle(), id)?;
+    if show && !session.can_show(id) {
+        return Err(STALE.into());
+    }
     if !show {
         restore_focus(&view, page)?;
     }
-    windows::visible(&view, page.clone(), show).await
+    windows::visible(&view, page.clone(), show, background).await
 }
 
 #[tauri::command]
 pub async fn web_assistant_destroy(caller: Webview, id: u32) -> Result<()> {
     let sessions = sessions(&caller)?;
     let mut session = sessions.0.lock().await;
-    session.current(id)?;
-    session.close(caller.app_handle())
+    session.close(caller.app_handle(), id)
 }
 
 #[tauri::command]
@@ -285,7 +347,7 @@ pub async fn web_assistant_paste(caller: Webview, id: u32) -> Result<()> {
     let completion = {
         let session = sessions.0.try_lock().map_err(|_| STALE)?;
         let page = session.current(id)?.clone();
-        paste::dispatch(&child(caller.app_handle())?, page).await?
+        paste::dispatch(&child(caller.app_handle(), id)?, page).await?
     };
     completion.await.map_err(error)?
 }
@@ -294,8 +356,8 @@ pub async fn web_assistant_paste(caller: Webview, id: u32) -> Result<()> {
 pub async fn web_assistant_clear(caller: Webview) -> Result<()> {
     let sessions = sessions(&caller)?;
     let mut session = sessions.0.lock().await;
-    session.close(caller.app_handle())?;
-    let blank = create(&caller, None).await?;
+    session.close_all(caller.app_handle())?;
+    let (blank, _) = session.blank(&caller).await?;
     let cleared = windows::clear(&blank).await;
     let closed = blank.close().map_err(error);
     cleared.and(closed)
@@ -304,6 +366,10 @@ pub async fn web_assistant_clear(caller: Webview) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn page(id: u32, key: Site, session: &Session) -> Page {
+        Page::new(id, key, policy::start(key, None).unwrap(), session.next_external.clone())
+    }
 
     #[test]
     fn profile_is_a_sibling_specific_to_the_app() {
@@ -316,9 +382,9 @@ mod tests {
     #[test]
     fn assistant_popups_require_visibility_and_focus_but_login_requests_do_not() {
         use policy::Popup;
-        let page = Page::new(1, Url::parse("https://claude.ai").unwrap());
+        let page = page(1, Site::Claude, &Session::default());
         let external = Url::parse("https://example.org").unwrap();
-        let now = page.started;
+        let now = Instant::now();
         for (visible, focused) in [(false, false), (true, false), (false, true)] {
             page.visible.store(visible, SeqCst);
             page.focused.store(focused, SeqCst);
@@ -333,30 +399,58 @@ mod tests {
     #[test]
     fn external_opens_share_one_interval_across_both_views() {
         use policy::Popup;
-        let page = Page::new(1, Url::parse("https://claude.ai").unwrap());
+        let session = Session::default();
+        let other = page(2, Site::Gemini, &session);
+        let page = page(1, Site::Claude, &session);
         page.visible.store(true, SeqCst);
         page.focused.store(true, SeqCst);
         let external = Url::parse("https://example.org").unwrap();
-        let at = |ms| page.started + Duration::from_millis(ms);
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
         assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(0)), Popup::External);
         assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(0)), Popup::Deny);
         assert_eq!(page.popup_target(PopupSource::Assistant, &page.site, at(10)), Popup::Login);
         assert_eq!(page.popup_target(PopupSource::Login, &external, at(999)), Popup::Deny);
+        assert_eq!(other.popup_target(PopupSource::Login, &external, at(999)), Popup::Deny);
         assert_eq!(page.popup_target(PopupSource::Login, &external, at(1000)), Popup::External);
         assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(1999)), Popup::Deny);
         assert_eq!(page.popup_target(PopupSource::Assistant, &external, at(2000)), Popup::External);
     }
 
     #[test]
+    fn three_distinct_sites_share_one_visible_slot() {
+        let mut session = Session::default();
+        for (id, key) in [(1, Site::Claude), (2, Site::Gemini), (3, Site::Custom)] {
+            assert!(session.can_open(key));
+            session.pages.push(Arc::new(Page::new(id, key, Url::parse("https://example.org").unwrap(),
+                session.next_external.clone())));
+            assert!(!session.can_open(key));
+        }
+        assert!(!session.can_open(Site::DeepSeek));
+        session.current(1).unwrap().visible.store(true, SeqCst);
+        assert!(session.can_show(1));
+        assert!(!session.can_show(2));
+        session.retire(1).unwrap();
+        assert!(session.can_show(2));
+        assert!(session.can_open(Site::DeepSeek));
+    }
+
+    #[test]
     fn stale_generation_cannot_address_the_replacement_or_paste() {
         let url = Url::parse("https://example.org").unwrap();
-        let first = Arc::new(Page::new(1, url.clone()));
-        let mut session = Session { generation: 1, page: Some(first.clone()) };
+        let mut session = Session::default();
+        let first = Arc::new(page(1, Site::Claude, &session));
+        session.pages.push(first.clone());
+        session.pages.push(Arc::new(page(2, Site::Gemini, &session)));
         assert!(session.current(1).is_ok());
         first.visible.store(true, SeqCst);
         assert_eq!(first.paste_target(), None);
         first.transition(4, Phase::Loading, Some(&url));
+        assert!(first.transition(3, Phase::Content, None).is_none());
+        assert!(first.transition(4, Phase::Content, None).is_some());
+        assert_eq!(first.paste_target(), None);
         first.transition(4, Phase::Ready, None);
+        assert!(first.transition(4, Phase::Content, None).is_none());
         assert_eq!(first.paste_target(), Some(4));
         first.popup.store(true, SeqCst);
         assert_eq!(first.paste_target(), None);
@@ -367,8 +461,10 @@ mod tests {
             serde_json::json!({"id":1, "phase":"loading", "host":"other.org"}));
         assert!(first.transition(4, Phase::Ready, None).is_none());
         assert_eq!(first.paste_target(), None);
-        session.retire();
-        session.page = Some(Arc::new(Page::new(2, url)));
+        first.transition(5, Phase::Failed, None);
+        assert!(first.transition(5, Phase::Content, None).is_none());
+        assert!(first.transition(5, Phase::Ready, None).is_none());
+        session.retire(1).unwrap();
         assert!(session.current(1).is_err());
         assert!(session.current(2).is_ok());
         assert!(first.transition(5, Phase::Ready, None).is_none());
