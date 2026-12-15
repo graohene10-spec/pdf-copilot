@@ -4105,33 +4105,64 @@ kbd {
 }
 .document-collection.list .card-pick { display: none; }
 
-/* 文档库分组标题 */
+/* 文档库分组标题。标签限宽，按钮占满整行。 */
 .group-heading[role='heading'] { grid-column: 1 / -1; min-width: 0; user-select: none; }
 .group-toggle {
-  display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; padding: 0 8px 0 4px;
+  position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: 32px; padding: 0 10px 0 4px;
   border: 0; border-radius: var(--r-control); background: none; box-shadow: none;
-  color: var(--secondary); font: 600 13px/1 var(--font-ui); letter-spacing: .02em; text-shadow: var(--glass-label-shadow);
+  color: var(--ink); font: 600 13.5px/1 var(--font-ui); letter-spacing: .02em; text-shadow: var(--glass-label-shadow);
   transition: background-color var(--dur-1) var(--ease-soft), color var(--dur-1) var(--ease-soft);
 }
+.group-tab { display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; max-width: 64%; }
 .group-caret { flex: none; color: var(--muted); transform: rotate(90deg); transition: transform var(--dur-2) var(--ease-out); }
 .collapsed .group-caret { transform: none; }
 .group-mark { flex: none; color: var(--muted); }
-.group-name { min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-count {
-  flex: none; font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums;
+  flex: none; margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums;
   animation: zg-fade-in var(--dur-2) var(--ease-out) both;
 }
-.group-rule { flex: 1; height: 1px; margin-left: 10px; background: linear-gradient(90deg, var(--line), transparent); }
-.group-toggle:hover:not(:disabled) { background: var(--fill-4); color: var(--ink); }
+.group-rule { flex: 1; min-width: 24px; height: 1px; background: var(--line); }
+.group-toggle:hover:not(:disabled) { background: var(--fill-4); }
 .group-toggle:hover .group-caret { color: var(--ink); }
 .group-toggle:active:not(:disabled) { background: var(--fill-3); }
 .group-toggle:active .group-caret { scale: .88; }
-.document-collection.grid > .group-heading { margin: 8px 0 -8px; }
+/* 收起：整条浅底，线收进去 */
+.collapsed > .group-toggle { background: var(--fill-4); }
+.collapsed > .group-toggle:hover:not(:disabled) { background: var(--fill-3); }
+.collapsed .group-rule { opacity: 0; }
+/* 临时组收起时是虚线框的一条：不在文档库里 */
+.system.collapsed > .group-toggle { background: none; border: 1px dashed var(--line-strong); }
+.system.collapsed > .group-toggle:hover:not(:disabled) { background: var(--fill-4); }
+.document-collection.grid { --group-gap: 14px; --heading-offset: -8px; }
+.document-collection.grid > .group-heading { margin: var(--group-gap) 0 var(--heading-offset); }
 .document-collection.grid > .group-heading:first-child { margin-top: 0; }
-.document-collection.list > .group-heading { padding: 0 4px; margin-top: 10px; }
+.document-collection.list > .group-heading { padding: 0 4px; margin-top: 14px; }
 .document-collection.list > .group-heading:first-child { margin-top: 2px; }
+.document-collection.list > .group-heading.collapsed + .group-heading { margin-top: 6px; }
 .list .group-toggle { height: 34px; text-shadow: none; }
 .list .group-toggle:focus-visible { outline-offset: -2px; }
+/* 组内竖线跨过行间距，首尾各缩进 6px。 */
+.document-collection.list > .document-card.grouped::after {
+  content: ''; position: absolute; left: 3px; inset-block: var(--group-line-inset, 0); width: 2px;
+  border-radius: 1px; background: color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none;
+}
+.document-collection.list > .group-heading + .document-card.grouped::after { top: 6px; }
+.document-collection.list > .document-card.grouped:not(:has(+ .grouped))::after { bottom: 6px; }
+.document-collection.list > :is(.document-card.grouped, .group-heading.collapsed) + .document-card:not(.grouped) { margin-top: 14px; }
+/* 组后另起一排。单张卡保留段间距，多张卡共用网格行距，避免只有首卡下移。 */
+.document-collection.grid > .document-card.grouped + .document-card:not(.grouped) {
+  grid-column-start: 1;
+  &:not(:has(+ .document-card)) { margin-top: var(--group-gap); }
+}
+/* 折叠标题本身已占满一排，段间距放在标题下方。 */
+.document-collection.grid > .group-heading.collapsed:has(+ .document-card:not(.grouped)) { margin-bottom: calc(var(--group-gap) + var(--heading-offset)); }
+
+@media (forced-colors: active) {
+  .group-rule { border-top: 1px solid CanvasText; }
+  .document-collection.list > .document-card.grouped::after { border-left: 2px solid CanvasText; box-sizing: border-box; }
+  :root:not([data-cx]) .collapsed:not(.system) > .group-toggle:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 
 .temp-shelf { margin-top: 28px; }
 .temp-shelf .group-rule { height: 0; background: none; border-top: 1px dashed var(--line-strong); }

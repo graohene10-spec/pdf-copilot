@@ -71,19 +71,74 @@
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star { right: 48px; }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star.is-starred { color: var(--cx-red); }
 :root[data-cx='constructivist'][data-cx][data-style][data-theme] .document-collection.list .document-card .card-star.is-starred svg { fill: currentColor; }
-/* 分组标题与临时文档 */
-:root[data-cx='constructivist'] {
-  & .group-name {
-    height: 22px; padding: 0 10px; background: var(--cx-block); color: var(--cx-block-ink);
-    font: 600 11.5px/22px var(--cx-display); letter-spacing: .08em; text-shadow: none;
+/* 分组：标签贴着通栏墨线，收起时在按钮外留出封条的位置。 */
+:root[data-cx='constructivist'][data-style][data-theme] {
+  & .group-heading[role='heading'] {
+    --rule-height: 2px;
+    --seal-height: 12px;
   }
-  & .group-rule { height: 2px; background: var(--cx-rule); }
-  & .group-toggle, & .temp-row, & .temp-act { border-radius: 0; }
-  & .group-heading:not(.system) .group-toggle:hover .group-name { background: var(--cx-red); }
-  & .group-caret { color: var(--ink); }
-  & .temp-list { border: 1.5px dashed var(--cx-rule); border-radius: 0; background: var(--surface); }
-  & .system .group-name { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--cx-rule); }
-  & .temp-shelf .group-rule { height: 0; background: none; border-top: 2px dashed var(--cx-rule); }
+  & .group-toggle { align-items: flex-end; gap: 0; padding: 0; border: 0; border-radius: 0; background: none; text-shadow: none; }
+  & .group-toggle:focus-visible { outline: none; }
+  & .group-tab {
+    max-width: min(64%, 760px); height: 24px; margin-bottom: var(--rule-height); padding: 0 12px 0 7px;
+    background: var(--cx-block); color: var(--cx-block-ink); font: 600 12px/24px var(--cx-display); letter-spacing: .08em;
+    transition: background-color var(--dur-1) var(--ease-soft), color var(--dur-1) var(--ease-soft);
+  }
+  & .group-caret, & .group-mark { color: inherit; }
+  & .group-count {
+    padding-left: 9px; color: color-mix(in srgb, currentColor 72%, transparent);
+    box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 40%, transparent); font: 600 11.5px/14px var(--cx-display); letter-spacing: .04em;
+  }
+  & .group-rule { position: absolute; inset: auto 0 0; height: var(--rule-height); background: var(--cx-rule); opacity: 1; }
+  & .group-toggle:hover .group-tab { background: var(--cx-red); }
+  & .group-toggle:focus-visible .group-tab { outline: 2px solid var(--cx-red); outline-offset: 2px; }
+  & .group-heading.collapsed { padding-bottom: var(--seal-height); }
+  & .collapsed > .group-toggle::after {
+    content: ''; position: absolute; inset: 100% 0 auto; height: var(--seal-height); box-sizing: border-box;
+    background: linear-gradient(var(--cx-rule), var(--cx-rule)) 0 0 / 4px 100% no-repeat,
+      repeating-linear-gradient(-55deg, var(--cx-hair-strong) 0 1.2px, transparent 1.2px 6px) var(--surface);
+    box-shadow: inset 0 -1px 0 var(--cx-hair-strong);
+  }
+
+  /* 卡片和列表都有竖墨线，列表里跨过行底的 1px 边框。 */
+  & .document-collection > .document-card.grouped::after {
+    content: ''; position: absolute; inset: 0 auto 0 0; z-index: 2; width: 4px;
+    border-radius: 0; background: var(--cx-rule); pointer-events: none;
+  }
+  & .document-collection.list {
+    & > .document-card.grouped::after { bottom: -1px; }
+    & > .group-heading { padding-inline: 0; margin-top: 8px; }
+    & > .group-heading:first-child { margin-top: 0; }
+    & > :is(.document-card.grouped, .group-heading.collapsed) + .document-card:not(.grouped) { margin-top: 24px; border-top: 2px solid var(--cx-rule); }
+  }
+
+  /* 临时组：空心标签、虚线 */
+  & .temp-shelf { margin-top: 40px; }
+  & .system .group-tab { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--cx-rule); }
+  & .system .group-toggle:hover .group-tab { background: var(--surface); color: var(--cx-red); box-shadow: inset 0 0 0 1.5px var(--cx-red); }
+  & .system .group-rule { height: 0; background: none; border-top: var(--rule-height) dashed var(--cx-rule); }
+  & .system.collapsed > .group-toggle::after {
+    background: repeating-linear-gradient(180deg, var(--cx-rule) 0 4px, transparent 4px 7px) 0 0 / 4px 100% no-repeat,
+      repeating-linear-gradient(-55deg, var(--cx-hair) 0 1.2px, transparent 1.2px 6px) var(--surface);
+    box-shadow: none; border-bottom: 1.5px dashed var(--cx-hair-strong);
+  }
+  & .temp-list {
+    margin: 0; padding: 4px 4px 4px 10px; border: 0; border-bottom: 2px dashed var(--cx-rule); border-radius: 0;
+    background: repeating-linear-gradient(180deg, var(--cx-rule) 0 6px, transparent 6px 10px) 0 0 / 4px 100% no-repeat, var(--surface);
+  }
+  & .temp-row, & .temp-act { border-radius: 0; }
+
+  @media (forced-colors: active) {
+    /* 仅标签需要反色，线条改用系统色边框。 */
+    & .group-heading:not(.system) .group-tab { forced-color-adjust: none; background: CanvasText; color: Canvas; }
+    & .group-count { color: inherit; }
+    & .system .group-tab { outline: 1px solid CanvasText; outline-offset: -1px; }
+    & .group-toggle:focus-visible .group-tab { outline-color: Highlight; }
+    & .group-rule { border-top-width: var(--rule-height); }
+    & .document-collection > .document-card.grouped::after { box-sizing: border-box; border-left: 4px solid CanvasText; }
+    & .collapsed > .group-toggle::after { border-left: 4px solid CanvasText; border-bottom: 1px solid CanvasText; }
+    & .system.collapsed > .group-toggle::after, & .temp-list { border-left: 4px dashed CanvasText; }
+  }
 }
 
 /* ---- 文档库 · 卡片视图 ----
