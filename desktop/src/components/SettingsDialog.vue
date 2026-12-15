@@ -568,7 +568,7 @@ function failureText(item: RenderFailure) {
             <label class="setting-row url-row">
               <span>自定义网址</span>
               <span class="url-field">
-                <input ref="urlField" v-model="draft.assistant.customUrl" type="url" spellcheck="false" aria-label="自定义网址"
+                <input ref="urlField" v-model="draft.assistant.customUrl" type="url" spellcheck="false" placeholder="https://" aria-label="自定义网址"
                   :disabled="saving" :aria-invalid="badUrl" :aria-describedby="badUrl ? 'url-error' : undefined"
                   @input="urlChecked = false" @blur="urlChecked = true" />
                 <small v-if="badUrl" id="url-error">网址无效</small>

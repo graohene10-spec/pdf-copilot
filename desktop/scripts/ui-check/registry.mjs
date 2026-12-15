@@ -35,6 +35,7 @@ export const CHECKS = [
   { name: 'library-states', file: 'library-states-check.mjs', what: '文档库几种状态（列表行尾星标 / 移除、卡片分组名）逐个风格量一遍、截一遍', kind: 'measure', optional: '只量测、截图，不判通过', args: c => [c.out, String(c.port)], result: 'measure' },
   { name: 'shots', file: 'library-reading-shots.mjs', what: '按主人的真实用法拍一套截图（大窗口、三十份文档、分组），出图给人看', kind: 'shots', optional: '只拍图给人看', minutes: 30, args: c => [`port=${c.port}`, `model=${c.model}`, `out=${c.out}`], result: 'shots' },
   { name: 'shots-182', file: 'shots-182.mjs', what: '0.10.182 分组、临时文档、导入提示、设置和阅读助手（2576×1378）', kind: 'shots', optional: '只拍图给人看', result: 'shots' },
+  { name: 'shots-183', file: 'shots-183.mjs', what: '阅读助手切换与网页助手：构成主义深浅色各状态、最窄宽度、键盘焦点，其余风格各一张（2576×1378）', kind: 'shots', optional: '只拍图给人看', result: 'shots' },
 ]
 
 // ---- 老检查（一处不过就停；边过边记在 progress.jsonl。已知应用问题打 [known-issue] 行、退出码 2） -----------------

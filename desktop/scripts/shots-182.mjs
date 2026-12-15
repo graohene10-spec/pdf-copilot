@@ -129,7 +129,7 @@ async function capture(page, theme) {
   await option('ChatGPT').click()
   const web = page.locator('.web-pane')
   await page.waitForFunction(() => window.webMock.visible)
-  await shot('11-web-pane', button(web, '返回内置助手'), button(web, '切换阅读助手').locator('.site-tile'), web.locator('.web-slot:empty'))
+  await shot('11-web-pane', button(web, '返回内置助手'), web.getByRole('toolbar', { name: '切换阅读助手' }).locator('[aria-pressed="true"]'), web.locator('.web-slot:empty'))
   await button(web, '关闭阅读助手').click()
   await web.waitFor({ state: 'detached' })
 
