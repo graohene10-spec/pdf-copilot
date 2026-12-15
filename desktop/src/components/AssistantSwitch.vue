@@ -114,7 +114,12 @@ function rove(event: KeyboardEvent) {
 .segment[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0 / .16),0 0 0 .5px var(--hairline);cursor:default}
 .return-builtin{margin-right:4px}
 .return-builtin::after{content:'';position:absolute;right:-3px;top:6px;bottom:6px;width:1px;background:var(--hairline)}
-@container ai-header (max-width: 300px){.segment{width:25px}.return-builtin{margin-right:3px}}
+@container ai-header (max-width: 300px){
+  .switch-button{width:30px;padding:0;justify-content:center}
+  .caret{display:none}
+  .segment{width:25px}
+  .return-builtin{margin-right:3px}
+}
 
 /* ---- 铅笔草稿 ---- */
 :root[data-style=sketch] .site-tile{border:1.4px solid var(--pencil);border-radius:3px}
@@ -151,7 +156,10 @@ function rove(event: KeyboardEvent) {
 :root[data-cx=constructivist] .segment[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--cx-rule),inset 0 -5.5px 0 var(--cx-red)}
 :root[data-cx=constructivist] .return-builtin{margin-right:0;box-shadow:none}
 :root[data-cx=constructivist] .return-builtin::after{right:-1px;top:0;bottom:0;width:1.5px;background:var(--cx-rule);z-index:1}
-@container ai-header (max-width: 300px){:root[data-cx=constructivist] .segment{width:27px}}
+@container ai-header (max-width: 300px){
+  :root[data-cx=constructivist] .switch-button{padding:0}
+  :root[data-cx=constructivist] .segment{width:27px}
+}
 @media(prefers-reduced-motion:reduce){.caret{transition:none}:root[data-cx=constructivist] .assistant-menu::before{animation:none}}
 @media(forced-colors:active){
   .segment[aria-pressed=true],.assistant-menu button[aria-checked=true]{border-bottom:3px solid Highlight}

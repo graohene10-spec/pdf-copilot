@@ -74,6 +74,9 @@ onBeforeUnmount(() => detach())
 /* 同手写标签，给伸出字框的笔画留出裁切余量。 */
 :root[data-style=sketch] .web-name,
 :root[data-style=sketch] .placard-name{min-width:0;overflow:clip;overflow-clip-margin:.45em}
+@container ai-header (max-width: 218px){
+  :root[data-style=sketch] .web-name{overflow:hidden}
+}
 :root[data-style=sketch] .placard-name{font-size:22px;padding-left:6px}
 :root[data-style=sketch] .placard-track{background:color-mix(in srgb,var(--pencil) 35%,transparent)}
 :root[data-style=sketch] .placard-track i{background:var(--red-pencil,var(--accent))}

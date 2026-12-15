@@ -70,7 +70,7 @@ async function capture(page, theme) {
   const suffix = light ? '' : '-dark'
   const button = (root, name) => root.getByRole('button', { name, exact: true })
   const settle = async () => {
-    await page.mouse.move(1288, 4)
+    await page.mouse.move(page.viewportSize().width / 2, 4)
     await sleep(850)
     await page.evaluate(() => document.fonts.ready.then(() => true))
   }
@@ -166,7 +166,7 @@ async function capture(page, theme) {
   await mock('loading', '')
   await shot('27-web-switch-claude', { crop: 900, full: false })
 
-  // ---- 最窄（300px） ----
+  // ---- 拖至最窄（300px） ----
   await page.evaluate(() => localStorage.setItem('kaizhi.assistant.width', '300'))
   await button(web, '关闭阅读助手').click()
   await web.waitFor({ state: 'detached' })
@@ -237,6 +237,18 @@ async function capture(page, theme) {
     }
     await setAppearance(page, { style: 'constructivist' })
   }
+
+  // ---- 最小窗口 ----
+  await page.setViewportSize({ width: 1000, height: 680 })
+  await setAppearance(page, { style: 'sketch' })
+  await switcher.waitFor()
+  await shot('32-minimum-builtin', { crop: 100, full: false })
+  await switcher.click()
+  await page.locator('.assistant-menu').getByRole('menuitemradio', { name: 'DeepSeek' }).click()
+  await page.waitForFunction(() => window.webMock.visible)
+  await mock('ready', 'login.example.org')
+  await web.locator('.web-host').waitFor()
+  await shot('33-minimum-web-host', { crop: 100, full: false })
 }
 
 await server.listen()

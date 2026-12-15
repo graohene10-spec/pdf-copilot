@@ -5,6 +5,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { samplePdf } from '../../tests/fixtures/pdf.mjs'
 import { newSession, outDir, passed, setAppearance, showLibrary, viteOptions, vitePort } from './ui-check/lib.mjs'
+import { checkWebHeader } from './ui-check/web-header.mjs'
 
 const out = outDir('../.astra/out/web-assistant'), checks = passed(out)
 const port = vitePort(1692), origin = 'http://127.0.0.1:' + port
@@ -72,23 +73,35 @@ async function checkBounds() {
   assert(!(await calls()).some(call => call.show && call.moving))
   return measured.actual
 }
+async function headerLayout() {
+  const layout = await page.locator('.web-pane .ai-header').evaluate(header => {
+    const box = el => el.getBoundingClientRect().toJSON()
+    const button = el => {
+      const rect = box(el)
+      const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      return { ...rect, hit: !el.disabled && el.contains(target) }
+    }
+    const line = el => {
+      const style = getComputedStyle(el)
+      return { ...box(el), ellipsis: style.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis'
+        && style.overflow === 'hidden' && el.scrollWidth > el.clientWidth }
+    }
+    return {
+      header: box(header), name: line(header.querySelector('.web-name')), host: line(header.querySelector('.web-host')),
+      strip: box(header.querySelector('.strip')), segments: [...header.querySelectorAll('.segment')].map(button),
+      close: button(header.querySelector('.close-assistant')),
+    }
+  })
+  checkWebHeader(layout)
+  return layout
+}
 async function checkNarrowPane(longHost) {
   const slot = page.locator('.web-slot')
   const outline = () => slot.evaluate(el => getComputedStyle(el).outlineStyle)
   assert.equal(await outline(), 'solid')
   assert.equal(await page.locator('.web-pane').getAttribute('data-phase'), 'content')
   assert.equal((await page.locator('.ai-panel').boundingBox()).width, 300)
-  assert(await page.locator('.web-pane .ai-header').evaluate(header => {
-    const bounds = header.getBoundingClientRect()
-    const controls = header.querySelectorAll('.web-name,.web-host,button')
-    let right = bounds.left
-    for (const el of controls) {
-      const rect = el.getBoundingClientRect()
-      if (!rect.width || rect.left < right || rect.right > bounds.right || rect.bottom > bounds.bottom) return false
-      if (!el.matches('.web-name')) right = rect.right
-    }
-    return controls.length === 9
-  }))
+  await headerLayout()
   const setUrl = value => page.evaluate(async value => {
     const { useSettings } = await import('/src/settings/index.ts')
     const { assistant } = useSettings().preferences.value
@@ -264,6 +277,16 @@ try {
   assert.deepEqual(await checkBounds(), initial)
   await changeHost('claude.ai')
   checks.push('跨站显示主机名，长主机名单行截断，返回原站后隐藏，网页槽位置不变')
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 1000, height: 680 })
+  await changeHost(longHost)
+  const minimum = await headerLayout()
+  assert.equal(minimum.header.width, 256)
+  assert(minimum.name.ellipsis && minimum.host.ellipsis)
+  await page.setViewportSize(viewport)
+  await changeHost('claude.ai')
+  assert.deepEqual(await checkBounds(), initial)
+  checks.push('1000×680 下站名与主机名单行省略，六段与关闭均可点且不重叠、不越界')
   // 一排都在标题栏里：键盘在里面挪动不换站、不让网页让位。
   const beforeKeys = await calls()
   await button('关闭阅读助手').focus()
