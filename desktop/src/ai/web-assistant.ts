@@ -42,6 +42,22 @@ export function selectAssistant(mode: Mode, customUrl: string): Mode | 'settings
   return mode === 'custom' && !customAssistantUrl(customUrl) ? 'settings' : mode
 }
 
+const LAST_SITE_KEY = 'kaizhi.assistant.last-site'
+
+export function rememberWebSite(site: Site) {
+  try { localStorage.setItem(LAST_SITE_KEY, site) } catch { /* 只在这次有效 */ }
+}
+
+export function assistantToPreload({ defaultAssistant, customUrl }: { defaultAssistant: Mode; customUrl: string }): Site | null {
+  const available = (mode: unknown): mode is Site =>
+    isAssistantMode(mode) && mode !== 'builtin' && selectAssistant(mode, customUrl) !== 'settings'
+  if (available(defaultAssistant)) return defaultAssistant
+  try {
+    const last = localStorage.getItem(LAST_SITE_KEY)
+    return available(last) ? last : null
+  } catch { return null }
+}
+
 export function assistantOnOpen(saved: { defaultAssistant: Mode; customUrl: string }, previous?: { defaultAssistant: Mode; mode: Mode }): Mode {
   if (previous?.defaultAssistant === saved.defaultAssistant && selectAssistant(previous.mode, saved.customUrl) !== 'settings') return previous.mode
   return saved.defaultAssistant

@@ -203,6 +203,85 @@ test('改址关闭失败也已撤销旧代次，重试只打开目标站', async
   assert.deepEqual(calls.slice(3), [['destroy', 1], ['open', 'deepseek'], ['move', 2, rect], ['visible', 2, true]])
 })
 
+test('后台预加载只建一页，正文到达也不显示或挂起，选中同站后有矩形即显示', async () => {
+  const { calls, session, api, state } = fixture()
+  api.open = async site => { calls.push(['open', site]); return 1 }
+  await session.preload('claude', '')
+  assert.equal(session.busy.value, true)
+  state('content', 1, 'login.example.org')
+  await session.layout(null)
+  assert.equal(session.phase.value, 'content')
+  assert.equal(session.busy.value, false)
+  assert.equal(session.hostLabel.value, 'login.example.org')
+  await session.preload('claude', '')
+  await session.select('claude', '')
+  assert.deepEqual(calls, [['open', 'claude']])
+  await session.layout(rect)
+  assert.deepEqual(calls, [['open', 'claude'], ['move', 1, rect], ['visible', 1, true]])
+})
+
+test('预加载后选别站会隐藏原页，切回仍复用缓存', async () => {
+  const { calls, session } = fixture()
+  await session.preload('gemini', '')
+  await session.select('chatgpt', '')
+  assert.deepEqual(calls, [['open', 'gemini'], ['visible', 1, false], ['open', 'chatgpt']])
+  calls.length = 0
+  await session.select('gemini', '')
+  await session.layout(rect)
+  assert.deepEqual(calls, [['visible', 2, false], ['move', 1, rect], ['visible', 1, true]])
+})
+
+test('已有选择、留有缓存或已清除登录时，迟到的启动预加载不做任何调用', async () => {
+  const { calls, session } = fixture()
+  await session.select('deepseek', '')
+  calls.length = 0
+  await session.preload('claude', '')
+  assert.deepEqual(calls, [])
+  await session.select(null, '')
+  calls.length = 0
+  await session.preload('claude', '')
+  assert.deepEqual(calls, [])
+  const fresh = fixture()
+  await fresh.session.clear()
+  await fresh.session.preload('claude', '')
+  assert.deepEqual(fresh.calls, [['clear']])
+})
+
+test('用户选站建页失败后收起助手，空闲预加载也不会再建页', async () => {
+  const { calls, session, api } = fixture()
+  api.open = async site => { calls.push(['open', site]); throw Error('open') }
+  await session.select('claude', '')
+  await session.select(null, '')
+  await session.preload('gemini', '')
+  assert.deepEqual(calls, [['open', 'claude']])
+})
+
+test('预加载建页失败只在首次选中时重开一次，再失败不循环', async () => {
+  const { calls, session, api } = fixture()
+  api.open = async site => { calls.push(['open', site]); throw Error('open') }
+  await session.preload('chatgpt', '')
+  await session.layout(null)
+  assert.deepEqual(calls, [['open', 'chatgpt']])
+  await session.select('chatgpt', '')
+  assert.equal(session.navigation.value, 1)
+  await session.layout(rect)
+  await session.select('chatgpt', '')
+  assert.equal(session.phase.value, 'failed')
+  assert.deepEqual(calls, [['open', 'chatgpt'], ['open', 'chatgpt']])
+})
+
+test('预加载页收到失败事件后首次选中即替换，之后的失败交给用户重试', async () => {
+  const { calls, session, state } = fixture()
+  await session.preload('claude', '')
+  state('failed')
+  await session.select('claude', '')
+  assert.equal(session.phase.value, 'ready')
+  state('failed')
+  await session.select('claude', '')
+  assert.equal(session.phase.value, 'failed')
+  assert.deepEqual(calls, [['open', 'claude'], ['destroy', 1], ['open', 'claude']])
+})
+
 test('菜单和空闲预热合并，不访问站点，清除后可再次预热', async () => {
   const { calls, session, api } = fixture()
   const started = Promise.withResolvers(), release = Promise.withResolvers()

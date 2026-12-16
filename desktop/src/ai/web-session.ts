@@ -22,6 +22,9 @@ export function createWebSession(api: Bridge, background: () => Background) {
   const clearing = ref(false)
   const navigation = ref(0)
   let target: Site | null = null
+  // 首次选站或清除登录后，哪怕建页失败又收起了栏，也不再接受启动预加载。
+  let canPreload = true
+  let preloaded: Site | null = null
   let url = ''
   let rect: Box | null = null
   const pages = new Map<Site, Page>()
@@ -55,6 +58,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
 
   // 原生 close 先撤销代次再关闭窗口。即使关闭报错，也不能再操作这个 id。
   function retire(current: Page) {
+    if (current.site === preloaded) preloaded = null
     pages.delete(current.site)
     return api.destroy(current.id)
   }
@@ -137,7 +141,16 @@ export function createWebSession(api: Bridge, background: () => Background) {
     return queue
   }
 
+  function preload(site: Site, customUrl: string) {
+    if (!canPreload) return
+    canPreload = false
+    preloaded = target = site
+    url = customUrl
+    busy.value = true
+    return layout(null)
+  }
   function select(site: Site | null, customUrl: string) {
+    if (site) canPreload = false
     if (target !== site || (site === 'custom' && url !== customUrl)) {
       failed = false
       hostLabel.value = ''
@@ -146,6 +159,11 @@ export function createWebSession(api: Bridge, background: () => Background) {
     }
     target = site
     url = customUrl
+    // 只在首次真正选用时重试。导航事件可能刚到，phase 还没同步。
+    if (site && site === preloaded) {
+      preloaded = null
+      if (failed || pages.get(site)?.phase === 'failed') return retry()
+    }
     return schedule()
   }
   function layout(box: Box | null) {
@@ -178,6 +196,8 @@ export function createWebSession(api: Bridge, background: () => Background) {
     }
   }
   async function clear() {
+    canPreload = false
+    preloaded = null
     clearing.value = true
     busy.value = false
     ++revision
@@ -202,5 +222,5 @@ export function createWebSession(api: Bridge, background: () => Background) {
     await schedule()
     unlisten?.()
   }
-  return { phase, busy, hostLabel, uncovered, clearing, navigation, warm, select, layout, retry, paste, clear, dispose }
+  return { phase, busy, hostLabel, uncovered, clearing, navigation, warm, preload, select, layout, retry, paste, clear, dispose }
 }
