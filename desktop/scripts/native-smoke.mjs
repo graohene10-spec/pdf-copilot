@@ -13,6 +13,7 @@ import { startTimingSites, checkWebTiming } from './native-smoke/web-timing.mjs'
 import { checkPaste } from './native-smoke/paste.mjs'
 import { checkCaptureWeb } from './native-smoke/capture-web.mjs'
 import { checkBrowserPdf } from './native-smoke/browser-pdf.mjs'
+import { checkOcr } from './native-smoke/ocr.mjs'
 import { plan, needsSamples, checkLaunch, checkCommands, importSamples, checkOpen, checkRestart, checkDenied, checkTemporary, openSamplePdf } from './native-smoke/checks.mjs'
 
 const desktop = resolve(import.meta.dirname, '..')
@@ -72,6 +73,7 @@ async function run(args) {
     },
     denied: () => checkDenied(app.page),
     'browser-pdf': () => checkBrowserPdf(app),
+    ocr: () => checkOcr(app.page, samples),
     temporary: () => checkTemporary(app.page, samples),
     async 'web-features'() {
       await prepareReader()

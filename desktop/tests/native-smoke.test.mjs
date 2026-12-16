@@ -32,6 +32,7 @@ test('单项运行只准备必要的前置步骤，空库检查先于导入', ()
   assert.deepEqual(plan(['web-layout']).steps, ['launch', 'import', 'web-layout'])
   assert.deepEqual(plan(['temporary', 'browser-pdf']).steps, ['launch', 'browser-pdf', 'temporary'])
   assert.deepEqual(plan(['web-assistant']).steps, ['launch', 'web-assistant'])
+  assert.deepEqual(plan(['ocr']).steps, ['launch', 'ocr'])
   assert.deepEqual(plan(['restart', 'out=目录 A', 'restart']), {
     out: '目录 A', selected: ['restart'], steps: ['launch', 'import', 'restart'],
   })

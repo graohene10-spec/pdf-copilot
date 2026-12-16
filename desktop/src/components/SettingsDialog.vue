@@ -6,7 +6,8 @@ import AssistantMark from './AssistantMark.vue'
 import ManifoldDoodle from './ManifoldDoodle.vue'
 import { SCENES } from '../sketch/manifolds'
 import { CX_LOOPS } from '../background/loops'
-import { renderGuard, type RenderFailure } from '../sdk'
+import { isDesktop, renderGuard, type RenderFailure } from '../sdk'
+import { ocrLanguages } from '../reader/ocr/engine'
 import { browserPdf } from '../sdk/browserPdf'
 import { createBrowserPdfSettings, EXTENSION_PAGES } from '../settings/browserPdf'
 import { greetingFor } from '../ai/greeting'
@@ -28,6 +29,7 @@ let baseline = JSON.stringify(draft.value)
 const tab = ref<Tab>(props.initialTab)
 const aiVisited = ref(props.initialTab === 'ai')
 const ready = ref(false)
+const hasOcr = ref<boolean | undefined>(isDesktop ? undefined : false)
 const saving = ref(false)
 const importingImage = ref(false)
 // 助手形象：内置几种，或用户自己的图片；GIF、APNG、WebP 动图原样保留。
@@ -94,6 +96,7 @@ const tabs: { id: Tab; label: string; icon: string }[] = [
   { id: 'updates', label: '更新', icon: 'import' },
 ]
 onMounted(async () => {
+  if (isDesktop) void ocrLanguages().then(info => { hasOcr.value = info.languages.length > 0 })
   await nextTick(); dialog.value?.focus()
   try {
     await Promise.all([shared.load(), bridge.load()])
@@ -527,6 +530,7 @@ function failureText(item: RenderFailure) {
             <label class="setting-row"><span>缩放步长</span><span class="number-control"><input v-model.number="draft.pdf.zoomStep" type="number" min="5" max="50" step="1" aria-label="PDF 缩放步长" /><span>%</span></span></label>
             <label class="setting-check"><input v-model="draft.pdf.fitOnPanelOverflow" type="checkbox" aria-label="侧栏打开后页面超宽时适应宽度" /><span>侧栏打开后，仅在页面超宽时适应宽度</span></label>
             <label class="setting-check"><input v-model="draft.pdf.openAssistantOnCapture" type="checkbox" aria-label="PDF 框选后自动打开阅读助手" /><span>PDF 框选后自动打开阅读助手</span></label>
+            <label class="setting-check"><input v-model="draft.pdf.ocr" type="checkbox" :disabled="saving || !hasOcr" aria-label="扫描版文字识别" /><span>扫描版文字识别<small v-if="hasOcr === false">　系统未安装识别语言</small></span></label>
             <div class="setting-row bridge-row">
               <label for="pdf-bridge">浏览器 PDF 跳转</label>
               <span class="row-controls">

@@ -17,6 +17,9 @@ import { createPdfPort, usePdfPeek } from '../reader/pdf-port'
 import { usePdfPresent } from '../reader/pdf-present'
 import { usePdfSearch } from '../reader/pdf-search'
 import { readPageText } from '../reader/page-text.mjs'
+import { visibleOcr } from '../reader/ocr/visible'
+import { isDesktop } from '../sdk'
+import { isTemporary } from '../library/temporary'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
 import { floatLeavingPanel, restoreLeavingPanel } from '../ui/panel-transition'
@@ -42,6 +45,7 @@ import { attachLeaves } from '../reader/print-leaves'
 const props = withDefaults(defineProps<{
   data: Uint8Array
   documentId?: string
+  ocr?: boolean
   externalPending?: boolean
   initialPage?: number
   sidebarFitEnabled?: boolean
@@ -56,7 +60,7 @@ const props = withDefaults(defineProps<{
   coverAlone?: boolean
   /** 这份文档开了「右键拖动截图」：按住右键拖出一块区域交给阅读助手（给没有文字层的扫描版用）。 */
   rightCapture?: boolean
-}>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
+}>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, ocr: true, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
 const emit = defineEmits<{
   ready: [value: { pdf: any; page: number }]
   progress: [value: { page: number; pageCount: number; progress: number }]
@@ -131,6 +135,9 @@ const currentOutline = computed(() => {
   return found
 })
 let viewer: any
+let recognition: ReturnType<typeof visibleOcr> | undefined
+watch(() => props.ocr, value => recognition?.enable(value))
+onBeforeUnmount(() => recognition?.enable(false))
 const railSource = createRailSource(() => viewer)
 let pdf: any
 let task: any
@@ -763,6 +770,7 @@ function selectedText(event: MouseEvent | KeyboardEvent) {
   if (text) emit('selection', { text, page: selectedPage })
 }
 async function load() {
+  recognition?.enable(false)
   search.reset()
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
@@ -788,6 +796,11 @@ async function load() {
     if (epoch !== current) return
     pdf = document; total.value = pdf.numPages
     references.restore(current)
+    if (isDesktop) {
+      const id = props.documentId ?? ''
+      recognition = visibleOcr(viewer, id, references.identityReady, () => isTemporary(id))
+      recognition.enable(props.ocr)
+    }
     await viewer.setDocument(pdf)
     if (epoch !== current) return
     fitMode = props.initialView ? props.initialView.scale === null : props.initialZoom === 'fit'; fitting.value = fitMode
@@ -851,6 +864,7 @@ onMounted(async () => {
     onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; search.pruneHighlights(); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
     async onPageReady(view: any) {
       if (!active) return
+      recognition?.schedule()
       search.highlightSearch(view)
       references.onPageReady(view)
       if ((panelResizeHeld || outlineResizeHeld) && view.number === viewer.currentPage) preparePanelLayout()
@@ -1098,6 +1112,7 @@ async function resume() {
   if (outlinePanel.value && !centerPending) outlinePanel.value.scrollTop = outlineScroll
   centerOutline()
   viewer.resume()
+  recognition?.schedule()
   present.listenForScrollEnd()
   observer?.observe(viewportHost.value!)
   if (loading.value) return

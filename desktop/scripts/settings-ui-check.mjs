@@ -125,6 +125,9 @@ try {
   await settings().getByLabel('默认文档视图', { exact: true }).selectOption('list');
   await shot('settings-ui-appearance.png');
   await settings().getByRole('button', { name: '阅读', exact: true }).click();
+  const ocr = settings().getByRole('checkbox', { name: '扫描版文字识别' });
+  assert(await ocr.isDisabled());
+  assert(await settings().getByText('系统未安装识别语言', { exact: true }).isVisible());
   await settings().getByLabel('PDF 初始缩放模式', { exact: true }).selectOption('custom');
   await settings().getByLabel('PDF 初始缩放比例', { exact: true }).fill('125');
   await settings().getByLabel('PDF 缩放步长', { exact: true }).fill('10');
@@ -141,6 +144,7 @@ try {
   assert.equal(initial.importMode, 'library');
   assert.equal(initial.pdf.initialZoom, 125);
   assert.equal(initial.pdf.zoomStep, 10);
+  assert.equal(initial.pdf.ocr, true);
   report.push('Theme, default list view and PDF numeric preferences save through the real browser adapter.');
 
   // Exercise continuous values, endpoint fallback and keyboard adjustment.
