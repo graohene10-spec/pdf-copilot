@@ -36,17 +36,20 @@ test('PDF host manifest admits only the fixed extension', () => {
 });
 
 let scratch, fixture;
+function compile(output, ...sources) {
+  const compiler = join(process.env.WINDIR, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe');
+  const build = spawnSync(compiler, [
+    '/nologo', '/codepage:65001', '/reference:System.Web.Extensions.dll', '/out:' + output, ...sources,
+  ], options);
+  assert.equal(build.status, 0, String(build.stdout) + String(build.stderr));
+}
+
 before(() => {
   if (windows.skip) return;
   scratch = mkdtempSync(join(tmpdir(), 'kaizhi-pdf-test-'));
   fixture = join(scratch, 'fixture.exe');
-  const compiler = join(process.env.WINDIR, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe');
-  const build = spawnSync(compiler, [
-    '/nologo', '/codepage:65001', '/reference:System.Web.Extensions.dll', '/main:BrowserHostFixture',
-    '/out:' + fixture, join(native, 'Frames.cs'), join(native, 'browser', 'Program.cs'),
-    join(native, 'browser', 'Receiver.cs'), join(root, 'tests', 'fixtures', 'BrowserHostFixture.cs'),
-  ], options);
-  assert.equal(build.status, 0, String(build.stdout) + String(build.stderr));
+  compile(fixture, '/main:BrowserHostFixture', join(native, 'Frames.cs'), join(native, 'browser', 'Program.cs'),
+    join(native, 'browser', 'Receiver.cs'), join(root, 'tests', 'fixtures', 'BrowserHostFixture.cs'));
 });
 after(() => {
   if (!scratch) return;
@@ -54,7 +57,7 @@ after(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-function setup() {
+function setupHost() {
   const dir = mkdtempSync(join(scratch, 'reader '));
   const base = join(dir, 'native-host');
   const exe = join(base, 'KaizhiPdfHost.exe');
@@ -62,8 +65,13 @@ function setup() {
   const id = randomUUID();
   mkdirSync(base);
   copyFileSync(fixture, exe);
-  copyFileSync(fixture, join(dir, 'OpenIntelligence.exe'));
   return { dir, exe, id, inbox, folder: join(inbox, id) };
+}
+
+function setup() {
+  const app = setupHost();
+  copyFileSync(fixture, join(app.dir, 'OpenIntelligence.exe'));
+  return app;
 }
 
 function frame(id, type, fields) {
@@ -179,8 +187,8 @@ test('PDF host releases a partial file on cancel or EOF', windows, () => {
   }
 });
 
-async function transfer(mode, name, expected) {
-  const { dir, exe, folder, id } = setup();
+async function transfer(mode, name, expected, app = setup()) {
+  const { dir, exe, folder, id } = app;
   const blocks = [Buffer.from('%'), Buffer.from('PD'), Buffer.alloc(192 * 1024, 0xfe), Buffer.from([0, 255])];
   blocks[2].write('F-1.7');
   const pdf = Buffer.concat(blocks);
@@ -218,6 +226,24 @@ async function transfer(mode, name, expected) {
     await closed;
   }
 }
+
+test('PDF host pings and launches phydog.exe in the installed layout', windows, async () => {
+  const app = setupHost();
+  // BrowserHostFixture only acts as a reader when named OpenIntelligence.exe.
+  const source = join(scratch, 'InstalledReader.cs');
+  writeFileSync(source, `
+    using System.IO;
+    using System.Web.Script.Serialization;
+    class InstalledReader {
+      static void Main(string[] args) {
+        File.WriteAllText("launch.tmp", new JavaScriptSerializer().Serialize(args));
+        File.Move("launch.tmp", "launch.json");
+      }
+    }`);
+  compile(join(app.dir, 'phydog.exe'), source);
+  assert.deepEqual(send(app, ping(app.id)), { status: 0, messages: [{ type: 'pong' }] });
+  await transfer('success', 'installed.pdf', 'installed.pdf', app);
+});
 
 for (const [mode, name, expected] of [
   ['success', '..\\a/b:文\u0000?稿*.PDf .', 'b文稿.pdf'],

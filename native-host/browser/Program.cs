@@ -24,7 +24,9 @@ namespace PdfCopilot.Browser {
             var frames = new NativeFrames(Console.OpenStandardInput(), Console.OpenStandardOutput());
             string id = null;
             try {
-                string reader = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "OpenIntelligence.exe"));
+                string directory = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string reader = Path.Combine(directory, "OpenIntelligence.exe");
+                if (!File.Exists(reader)) reader = Path.Combine(directory, "phydog.exe");
                 var clock = Stopwatch.StartNew();
                 var ping = Read(frames, clock);
                 if (ping == null) return 0;
@@ -37,7 +39,7 @@ namespace PdfCopilot.Browser {
                     frames.Write(Reply(id, "pong"));
                     if (!Receive(receiver, frames, clock, id)) return 0;
                     Process.Start(new ProcessStartInfo(reader, "--browser-pdf " + id) {
-                        UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(reader)
+                        UseShellExecute = false, WorkingDirectory = directory
                     }).Dispose();
                     opened = WaitForResult(receiver, frames, Math.Min(resultTimeout, Remaining(clock)));
                 }
