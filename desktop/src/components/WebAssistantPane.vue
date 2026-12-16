@@ -8,7 +8,7 @@ import AppIcon from './AppIcon.vue'
 import AssistantSwitch from './AssistantSwitch.vue'
 import SiteMark from './SiteMark.vue'
 
-const props = defineProps<{ mode: Site; customUrl: string; draggable: boolean; phase: WebState['phase']; hostLabel: string; uncovered: boolean }>()
+const props = defineProps<{ mode: Site; customUrl: string; draggable: boolean; phase: WebState['phase']; busy: boolean; hostLabel: string; uncovered: boolean }>()
 const emit = defineEmits<{
   select: [mode: Mode]; grab: [event: PointerEvent]; close: []; retry: []; layout: [rect: Box | null]
 }>()
@@ -22,9 +22,9 @@ onBeforeUnmount(() => detach())
 </script>
 
 <template>
-  <aside class="ai-pane web-pane" :data-phase="phase" :data-site="mode" aria-label="AI 阅读助手">
-    <!-- 顶栏和网页是一件东西：一个框，上边那一条是顶栏，下面嵌着网页。网页槽本身是不带边框的矩形（原生网页按它的盒子定位），
-         看得见的框都画在槽的外面。 -->
+  <aside class="ai-pane web-pane" :data-phase="phase" :data-site="mode" :data-busy="busy || undefined" aria-label="AI 阅读助手">
+    <!-- 这一栏就是内置助手那一栏：同一个面、同一条顶栏，网页是放在上面的一页，四周露出一圈底。
+         网页槽本身是不带边框的矩形（原生网页按它的盒子定位）；加载的进度条画在顶栏下沿，原生网页盖不到。 -->
     <div class="web-frame">
       <header class="ai-header web-header" :class="{ draggable }" @pointerdown="emit('grab', $event)">
         <AssistantSwitch inline :mode="mode" :custom-host="customHost" @select="emit('select', $event)" />
@@ -33,6 +33,7 @@ onBeforeUnmount(() => detach())
           <span v-if="hostLabel" class="web-host">{{ hostLabel }}</span>
         </span>
         <button type="button" class="header-button close-assistant" aria-label="关闭阅读助手" data-tip="关闭阅读助手" data-tip-above @pointerdown.stop @click="emit('close')"><AppIcon name="close" :size="15" /></button>
+        <span class="web-progress" aria-hidden="true"><i /></span>
       </header>
       <div class="web-mount">
         <div ref="slot" class="web-slot">

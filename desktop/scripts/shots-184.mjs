@@ -171,7 +171,7 @@ async function capture(page, theme) {
     await setWidth(await defaultWidth())
 
     if (SCENES.includes('builtin')) {
-      await shot(`${tag}-10-builtin`, { crop: 380 })
+      await shot(`${tag}-10-builtin`, { crop: 380, full: true })
       await switcher.click()
       await page.locator('.assistant-menu').getByRole('menuitemradio', { name: 'ChatGPT' }).waitFor()
       await shot(`${tag}-11-builtin-menu`, { crop: 420 })
@@ -185,7 +185,7 @@ async function capture(page, theme) {
       await toWeb('ChatGPT')
       await mock('loading', '')
       await page.waitForFunction(() => !window.webMock.visible)
-      await shot(`${tag}-20-loading-800`)
+      await shot(`${tag}-20-loading-800`, { full: true })
       await shown('chatgpt.com')
       await shot(`${tag}-21-shown-800`, { full: true })
       await shot(`${tag}-21-shown-800-top`, { crop: 300 })
