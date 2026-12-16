@@ -488,7 +488,6 @@ watch(fullscreen, value => { if (!value && chromeCollapsed.value) expandChrome()
 // 放映：PDF 阅读器进入一屏一页时，这里全屏、收起顶栏和侧栏；退出时还原成进去之前的样子。
 // 放映中退出全屏（F11、系统），放映也跟着结束。
 const presenting = ref(false)
-watch(presenting, (active, _, cleanup) => { if (active) cleanup(hold()) }, { flush: 'sync' })
 let presentRestore: { fullscreen: boolean; chrome: boolean; sidebar: boolean } | undefined
 function onPresent(value: boolean) {
   if (value === presenting.value) return
