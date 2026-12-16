@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRenderer } from 'vue'
-import { bindWebviewLayout, physicalBox } from '../src/ui/webview-layout.ts'
+import { bindWebviewLayout, physicalBox, webSlot } from '../src/ui/webview-layout.ts'
 import { hold, intersects, watchHolds } from '../src/ui/webview-occlusion.ts'
 import { rectangleSelector } from '../src/reader/selection.mjs'
 import { usePanelMotion } from '../src/reader/panel-motion.ts'
@@ -95,6 +95,7 @@ function layout(t) {
 test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取消与卸载按帧合并', t => {
   const state = layout(t)
   const { Box, grip, win, viewport, observers, changes, mutate, next } = state
+  assert.deepEqual(webSlot.value, { left: 51, right: 750, viewWidth: 800 })
   assert.deepEqual(changes, [{ x: 75, y: 62, width: 1035, height: 763 }])
 
   const peek = new Box(rect(50, 70, 100, 120)), menu = new Box(rect(100, 80, 120, 100))
@@ -140,6 +141,7 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   assert.deepEqual(changes.at(-1), { x: 82, y: 82, width: 1298, height: 1018 })
   win.dispatchEvent(new Event('scroll'))
   state.dispose()
+  assert.equal(webSlot.value, null)
   assert.equal(changes.at(-1), null)
   assert.equal(observers.size, 0)
   win.dispatchEvent(new Event('resize'))

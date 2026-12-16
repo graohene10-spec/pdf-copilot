@@ -1,3 +1,6 @@
+import { besideSlot, type WebSlot } from './web-slot.ts'
+import { webSlot } from './webview-layout.ts'
+
 /**
  * One floating glass tooltip for every element with `data-tip`. It appears
  * after the pointer (or keyboard focus) rests on a control, showing its name
@@ -18,6 +21,17 @@ const GAP = 8
 const MARGIN = 8
 // 助手栏里的控件：提示收在栏里，不伸到旁边的阅读区上（离栏边和离窗口边一样留 MARGIN）。
 const BOUND = '.ai-pane'
+
+type Span = Pick<DOMRectReadOnly, 'left' | 'width'>
+
+export function tooltipPlace(anchor: Span, width: number, viewWidth: number, pane: Span | undefined, slot: WebSlot | null) {
+  const center = anchor.left + anchor.width / 2
+  const bound = pane ?? (slot ? besideSlot(slot, center, width + MARGIN * 2) : { left: 0, width: viewWidth })
+  const size = Math.min(width, Math.max(0, Math.floor(bound.width - MARGIN * 2)))
+  const min = Math.max(0, bound.left) + MARGIN
+  const max = Math.min(viewWidth, bound.left + bound.width) - size - MARGIN
+  return { left: Math.round(Math.max(min, Math.min(max, center - size / 2))), maxWidth: size < width ? size : undefined }
+}
 
 export function installTooltips(root: HTMLElement): () => void {
   const doc = root.ownerDocument
@@ -50,20 +64,20 @@ export function installTooltips(root: HTMLElement): () => void {
     const above = 'tipAbove' in element.dataset
     label.classList.toggle('single-line', above)
     tip.style.maxWidth = ''
-    if (bound && tip.offsetWidth > bound.width - MARGIN * 2) tip.style.maxWidth = `${Math.max(0, Math.floor(bound.width - MARGIN * 2))}px`
-    // Untransformed size: the entrance scale must not skew the centring.
-    const box = { width: tip.offsetWidth, height: tip.offsetHeight }
+    // 换提示时，上一次靠右的位置会压窄新文字的测量宽度。
+    if (!bound && webSlot.value) tip.style.left = ''
+    // 按布局宽度居中，不计进场缩放。窄栏里先折行，再量高度。
+    const { left, maxWidth } = tooltipPlace(anchor, tip.offsetWidth, win.innerWidth, bound, webSlot.value)
+    if (maxWidth !== undefined) tip.style.maxWidth = `${maxWidth}px`
+    const height = tip.offsetHeight
     let top = anchor.bottom + GAP
     let placement = 'below'
-    if (above || top + box.height > win.innerHeight - MARGIN) {
+    if (above || top + height > win.innerHeight - MARGIN) {
       const header = above && element.closest('.web-header')
-      top = (header ? header.getBoundingClientRect().top : anchor.top) - GAP - box.height
+      top = (header ? header.getBoundingClientRect().top : anchor.top) - GAP - height
       placement = 'above'
     }
-    let min = MARGIN, max = win.innerWidth - box.width - MARGIN
-    if (bound) { min = Math.max(min, bound.left + MARGIN); max = Math.min(max, bound.right - box.width - MARGIN) }
-    const left = Math.max(min, Math.min(max, anchor.left + anchor.width / 2 - box.width / 2))
-    tip.style.left = `${Math.round(left)}px`
+    tip.style.left = `${left}px`
     tip.style.top = `${Math.round(Math.max(MARGIN, top))}px`
     tip.dataset.placement = placement
   }

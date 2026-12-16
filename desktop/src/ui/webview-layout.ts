@@ -1,6 +1,11 @@
+import { shallowRef } from 'vue'
+import type { WebSlot } from './web-slot.ts'
 import { clipAncestors, inside, observeLayers, visible, watchHolds, type Edges } from './webview-occlusion.ts'
 
 export type Box = { x: number; y: number; width: number; height: number }
+
+// 浮层按槽本身避让。原生页暂时隐藏或为分隔条收窄时，槽仍在原处。
+export const webSlot = shallowRef<WebSlot | null>(null)
 
 // 在 CSS 坐标中完成裁剪。分别取整四条边，让相邻区域共用同一个物理像素边界。
 export function physicalBox(rect: Edges, scale: number, left = 0, top = 0): Box | null {
@@ -18,6 +23,7 @@ function slotBounds(host: HTMLElement, view: Edges) {
   rect.right = Math.min(rect.right, view.right)
   rect.top = Math.max(rect.top, view.top)
   rect.bottom = Math.min(rect.bottom, view.bottom)
+  const slot = { left: rect.left, right: rect.right, viewWidth: window.innerWidth }
 
   // 热区跨过面板边缘，换位后把手也会换边。
   const grip = host.closest('.ai-panel')?.querySelector<HTMLElement>(':scope > .panel-resizer')
@@ -26,7 +32,7 @@ function slotBounds(host: HTMLElement, view: Edges) {
     if (grip.dataset.edge === 'right') rect.right = Math.min(rect.right, edge.left)
     else rect.left = Math.max(rect.left, edge.right)
   }
-  return rect
+  return { rect, slot }
 }
 
 // sync(null) 立即让位。恢复统一等到 Vue 提交后的下一帧，只交付最新的物理边界。
@@ -47,13 +53,17 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
   function measure() {
     frame = 0
     if (!visible(host)) {
+      webSlot.value = null
       layers.placeCorners(null)
       return publish(null)
     }
     const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0
     const view = { left, top, right: left + (viewport?.width ?? window.innerWidth), bottom: top + (viewport?.height ?? window.innerHeight) }
-    const rect = slotBounds(host, view)
+    const { rect, slot } = slotBounds(host, view)
     const box = physicalBox(rect, window.devicePixelRatio * (viewport?.scale ?? 1), left, top)
+    const lastSlot = webSlot.value
+    if (!box) webSlot.value = null
+    else if (lastSlot?.left !== slot.left || lastSlot.right !== slot.right || lastSlot.viewWidth !== slot.viewWidth) webSlot.value = slot
     // 调宽时原生页暂时隐藏，角落卡片仍跟随槽位。摆好卡片再判断遮挡。
     layers.placeCorners(box ? rect : null)
     if (held || host.closest('.view-enter-active, .view-leave-active')) return publish(null)
@@ -96,6 +106,7 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
     cancelAnimationFrame(frame)
     unwatch()
     resize.disconnect()
+    webSlot.value = null
     layers.dispose()
     publish(null)
   }

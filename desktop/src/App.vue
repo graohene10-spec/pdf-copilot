@@ -57,9 +57,13 @@ import { loadTour } from './tour/lessons'
 import { explainCards, closeCard, closeLooseCards, explainTarget, runExplain, rerunExplain, shownNotes, type Explain } from './ai/explain'
 import { looksMathy, selectionImage } from './reader/selection-image'
 import { currentHint, dismissHint, hintLearned, offerHint, offerSpaced } from './ui/hints'
+import { webSlot } from './ui/webview-layout'
+import { bottomHintPlace } from './ui/web-slot'
 // 说的是某一处的提醒（见 Hint.above）：出现那一刻量一下那一处，放在它正上方。
 const hintPlace = computed(() => {
-  const rect = currentHint.value?.above?.()?.getBoundingClientRect()
+  const above = currentHint.value?.above
+  if (!above) return bottomHintPlace(webSlot.value)
+  const rect = above()?.getBoundingClientRect()
   return rect?.width ? { left: `${Math.round(rect.left + rect.width / 2)}px`, bottom: `${Math.round(window.innerHeight - rect.top + 12)}px` } : undefined
 })
 import ExplainCard from './components/ExplainCard.vue'
