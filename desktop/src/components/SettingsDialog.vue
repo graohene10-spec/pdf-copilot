@@ -52,10 +52,21 @@ let imageRequest = 0
 const status = ref('')
 const bridge = createBrowserPdfSettings(browserPdf)
 const pageStatus = computed(() => status.value || (tab.value === 'reading' && bridge.original === null ? '登记失败' : ''))
+// 点了「安装扩展」（打开扩展所在的文件夹）以后，这一行下面列出接下来的四步。
+const bridgeGuide = ref(false)
+const EXTENSION_PAGES = { Chrome: 'chrome://extensions', Edge: 'edge://extensions' } as const
+const copiedPage = ref('')
 async function openExtension() {
   status.value = ''
+  bridgeGuide.value = true
   const error = await bridge.showFolder()
   if (error && tab.value === 'reading') status.value = error
+}
+// 设计稿：这两个按钮应当直接在那个浏览器里打开它的扩展页（chrome:// 地址只有浏览器自己打得开，要原生一侧去启动浏览器）。
+// 接上之前先把地址复制到剪贴板，并在这一步后面显示地址。
+async function openExtensionsPage(name: keyof typeof EXTENSION_PAGES) {
+  copiedPage.value = name
+  await navigator.clipboard.writeText(EXTENSION_PAGES[name]).catch(() => {})
 }
 const recording = ref<ShortcutAction | null>(null)
 const captureError = ref('')
@@ -534,6 +545,12 @@ function failureText(item: RenderFailure) {
                 <input id="pdf-bridge" v-model="bridge.enabled" type="checkbox" :disabled="saving || bridge.original === null" @change="status = ''" />
               </span>
             </div>
+            <ol v-if="bridgeGuide" class="bridge-steps" aria-label="安装步骤">
+              <li><span>打开扩展页</span><button v-for="(address, name) in EXTENSION_PAGES" :key="name" type="button" class="row-button" @click="openExtensionsPage(name)">{{ name }}</button><code v-if="copiedPage" role="status">已复制 {{ EXTENSION_PAGES[copiedPage as keyof typeof EXTENSION_PAGES] }}</code></li>
+              <li><span>开启开发者模式</span></li>
+              <li><span>加载已解压的扩展，选择已打开的文件夹</span></li>
+              <li><span>打开上方开关</span></li>
+            </ol>
             </div>
             <HelpTip>开启 AI 页的「框选快捷提问」时，先显示选区旁的提问气泡。</HelpTip>
             <h3 class="section-heading">Markdown</h3>
@@ -842,6 +859,14 @@ button{color:var(--control-ink)}
 .background-heading>span{flex:1}
 .background-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--secondary);font-size:12px}
 .bridge-row label{cursor:pointer}
+.bridge-row:has(+ .bridge-steps){border-bottom-color:transparent}
+/* 安装步骤：紧跟在那一行下面的四步，编号排成一列，用一道竖线串起来。 */
+.bridge-steps{list-style:none;counter-reset:step;display:grid;gap:0;margin:-4px 0 0;padding:0 0 12px}
+.bridge-steps li{counter-increment:step;position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-height:30px;padding-left:30px;font-size:12.5px;line-height:1.5;color:var(--secondary)}
+.bridge-steps li::before{content:counter(step);position:absolute;left:0;top:5px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;box-sizing:border-box;border:1px solid var(--line-strong);background:var(--surface);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--control-ink)}
+.bridge-steps li:not(:last-child)::after{content:'';position:absolute;left:9.5px;top:25px;bottom:-5px;width:1px;background:var(--line-strong);opacity:.6}
+.bridge-steps .row-button{height:24px;padding:0 9px;font-size:11.5px}
+.bridge-steps code{font-family:var(--font-mono,ui-monospace,Consolas,monospace);font-size:11.5px;color:var(--muted)}
 .row-controls{display:flex;align-items:center;gap:12px}
 .row-button{height:30px;padding:0 12px}
 .background-heading button{min-height:34px;padding:6px 15px}
