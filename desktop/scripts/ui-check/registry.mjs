@@ -12,7 +12,7 @@
 //   minutes 超时（分钟），默认 20
 export const CHECKS = [
   { name: 'web-assistant', file: 'web-assistant-ui-check.mjs', what: '网页助手：预热、早显示、分段键盘切换、窄栏与高对比度、减少动效、底色、三站复用与淘汰、跨站主机名、设置、清理、书签气泡与悬停预览避让、布局让位、选区粘贴与内置对话隔离' },
-  { name: 'web-assistant-overlays', file: 'web-assistant-ui-check.mjs', what: '书签气泡与悬停预览避开网页槽', optional: '完整网页助手检查已包含', args: () => ['--overlays'] },
+  { name: 'web-assistant-overlays', file: 'web-assistant-ui-check.mjs', what: '顶栏气泡居中，书签气泡与悬停预览避开网页槽', optional: '完整网页助手检查已包含', args: () => ['--overlays'] },
   { name: 'browser-pdf-settings', file: 'browser-pdf-settings-ui-check.mjs', what: '浏览器 PDF 设置：登记草稿、取消与恢复、打开目录、五种风格安装步骤、键盘复制扩展页地址、失败提示、扩展弹窗深浅色和键盘' },
   { name: 'browser-pdf', file: 'browser-pdf-ui-check.mjs', what: '浏览器 PDF：启动收件、就绪回执、临时提示、转正重试、助手连续回答、坏件和重开清理' },
   { name: 'markdown-safety', file: 'markdown-safety-ui-check.mjs', what: 'Markdown 源码切换、助手和草稿图片、Mermaid SVG、草稿外链' },

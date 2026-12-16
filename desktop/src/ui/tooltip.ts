@@ -23,14 +23,30 @@ const MARGIN = 8
 const BOUND = '.ai-pane'
 
 type Span = Pick<DOMRectReadOnly, 'left' | 'width'>
+type Anchor = Span & Pick<DOMRectReadOnly, 'top' | 'bottom'>
 
-export function tooltipPlace(anchor: Span, width: number, viewWidth: number, pane: Span | undefined, slot: WebSlot | null) {
-  const center = anchor.left + anchor.width / 2
-  const bound = pane ?? (slot ? besideSlot(slot, center, width + MARGIN * 2) : { left: 0, width: viewWidth })
+function horizontal(center: number, width: number, viewWidth: number, bound: Span) {
   const size = Math.min(width, Math.max(0, Math.floor(bound.width - MARGIN * 2)))
   const min = Math.max(0, bound.left) + MARGIN
   const max = Math.min(viewWidth, bound.left + bound.width) - size - MARGIN
   return { left: Math.round(Math.max(min, Math.min(max, center - size / 2))), maxWidth: size < width ? size : undefined }
+}
+
+function vertical(anchor: Anchor, height: number, viewHeight: number, aboveTop?: number) {
+  const below = anchor.bottom + GAP
+  const above = aboveTop !== undefined || below + height > viewHeight - MARGIN
+  const top = above ? (aboveTop ?? anchor.top) - GAP - height : below
+  return { top: Math.round(Math.max(MARGIN, top)), placement: above ? 'above' : 'below' }
+}
+
+export function tooltipPlace(anchor: Anchor, size: { width: number; height: number }, view: Pick<Window, 'innerWidth' | 'innerHeight'>,
+  pane: Span | undefined, slot: WebSlot | null, aboveTop?: number) {
+  const center = anchor.left + anchor.width / 2
+  const x = horizontal(center, size.width, view.innerWidth, pane ?? { left: 0, width: view.innerWidth })
+  const y = vertical(anchor, size.height, view.innerHeight, aboveTop)
+  const rect = { left: x.left, right: x.left + (x.maxWidth ?? size.width), top: y.top, bottom: y.top + size.height }
+  const side = !pane && besideSlot(slot, rect, center, size.width + MARGIN * 2)
+  return { ...(side ? horizontal(center, size.width, view.innerWidth, side) : x), ...y }
 }
 
 export function installTooltips(root: HTMLElement): () => void {
@@ -67,19 +83,16 @@ export function installTooltips(root: HTMLElement): () => void {
     // 换提示时，上一次靠右的位置会压窄新文字的测量宽度。
     if (!bound && webSlot.value) tip.style.left = ''
     // 按布局宽度居中，不计进场缩放。窄栏里先折行，再量高度。
-    const { left, maxWidth } = tooltipPlace(anchor, tip.offsetWidth, win.innerWidth, bound, webSlot.value)
-    if (maxWidth !== undefined) tip.style.maxWidth = `${maxWidth}px`
-    const height = tip.offsetHeight
-    let top = anchor.bottom + GAP
-    let placement = 'below'
-    if (above || top + height > win.innerHeight - MARGIN) {
-      const header = above && element.closest('.web-header')
-      top = (header ? header.getBoundingClientRect().top : anchor.top) - GAP - height
-      placement = 'above'
+    const aboveTop = above ? element.closest('.web-header')?.getBoundingClientRect().top ?? anchor.top : undefined
+    const size = { width: tip.offsetWidth, height: tip.offsetHeight }
+    const pos = tooltipPlace(anchor, size, win, bound, webSlot.value, aboveTop)
+    if (pos.maxWidth !== undefined) {
+      tip.style.maxWidth = `${pos.maxWidth}px`
+      Object.assign(pos, vertical(anchor, tip.offsetHeight, win.innerHeight, aboveTop))
     }
-    tip.style.left = `${left}px`
-    tip.style.top = `${Math.round(Math.max(MARGIN, top))}px`
-    tip.dataset.placement = placement
+    tip.style.left = `${pos.left}px`
+    tip.style.top = `${pos.top}px`
+    tip.dataset.placement = pos.placement
   }
   function show(element: HTMLElement) {
     timer = undefined

@@ -59,10 +59,11 @@ import { looksMathy, selectionImage } from './reader/selection-image'
 import { currentHint, dismissHint, hintLearned, offerHint, offerSpaced } from './ui/hints'
 import { webSlot } from './ui/webview-layout'
 import { bottomHintPlace } from './ui/web-slot'
+const hintButton = ref<HTMLButtonElement>()
 // 说的是某一处的提醒（见 Hint.above）：出现那一刻量一下那一处，放在它正上方。
 const hintPlace = computed(() => {
   const above = currentHint.value?.above
-  if (!above) return bottomHintPlace(webSlot.value)
+  if (!above) return webSlot.value && hintButton.value ? bottomHintPlace(webSlot.value, hintButton.value) : undefined
   const rect = above()?.getBoundingClientRect()
   return rect?.width ? { left: `${Math.round(rect.left + rect.width / 2)}px`, bottom: `${Math.round(window.innerHeight - rect.top + 12)}px` } : undefined
 })
@@ -2817,7 +2818,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
         <button class="notice-close" aria-label="关闭提示" @click="dismissNotice(notice.id)"><AppIcon name="close" :size="12" /></button>
       </div>
     </TransitionGroup>
-    <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" type="button" class="gesture-hint" :style="hintPlace" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
+    <Transition name="hint"><button v-if="currentHint" :key="currentHint.id" ref="hintButton" type="button" class="gesture-hint" :style="hintPlace" aria-live="polite" @click="dismissHint"><svg v-if="currentHint.id === 'explain' || currentHint.id === 'visual-explain'" class="hint-mouse" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6" /><line x1="7" y1="4.5" x2="7" y2="8.5" /></svg><kbd v-for="key in currentHint.keys" :key="key">{{ key }}</kbd><span>{{ currentHint.text }}</span></button></Transition>
     <Transition name="toast" mode="out-in">
       <ImportNotice v-if="visibleNotice" :key="visibleNotice.key" :batch="visibleNotice" @switch="switchBatch" @expire="importNotice = undefined" />
     </Transition>

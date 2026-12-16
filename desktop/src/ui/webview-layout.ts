@@ -23,7 +23,7 @@ function slotBounds(host: HTMLElement, view: Edges) {
   rect.right = Math.min(rect.right, view.right)
   rect.top = Math.max(rect.top, view.top)
   rect.bottom = Math.min(rect.bottom, view.bottom)
-  const slot = { left: rect.left, right: rect.right, viewWidth: window.innerWidth }
+  const slot = { ...rect, viewWidth: window.innerWidth }
 
   // 热区跨过面板边缘，换位后把手也会换边。
   const grip = host.closest('.ai-panel')?.querySelector<HTMLElement>(':scope > .panel-resizer')
@@ -63,7 +63,8 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
     const box = physicalBox(rect, window.devicePixelRatio * (viewport?.scale ?? 1), left, top)
     const lastSlot = webSlot.value
     if (!box) webSlot.value = null
-    else if (lastSlot?.left !== slot.left || lastSlot.right !== slot.right || lastSlot.viewWidth !== slot.viewWidth) webSlot.value = slot
+    else if (lastSlot?.left !== slot.left || lastSlot.right !== slot.right || lastSlot.top !== slot.top
+      || lastSlot.bottom !== slot.bottom || lastSlot.viewWidth !== slot.viewWidth) webSlot.value = slot
     // 调宽时原生页暂时隐藏，角落卡片仍跟随槽位。摆好卡片再判断遮挡。
     layers.placeCorners(box ? rect : null)
     if (held || host.closest('.view-enter-active, .view-leave-active')) return publish(null)

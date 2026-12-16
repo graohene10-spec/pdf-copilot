@@ -75,6 +75,8 @@ async function checkBounds() {
 }
 async function checkReaderOverlays() {
   const positions = await page.addStyleTag({ content: `
+    /* 设置气泡带快捷键，留足右边距，排除窗口边缘本身的限位。 */
+    .topbar-actions { margin-right: 48px }
     .bookmark-layer > .bookmark { top: 50% !important }
     #page-surface .pdf-link { left: 85% !important; width: 10% !important; top: 24% !important }
   ` })
@@ -88,6 +90,18 @@ async function checkReaderOverlays() {
     })
     assert(bounds.beside && bounds.right <= bounds.edge && bounds.visible, JSON.stringify(bounds))
   }
+  const settingsButton = page.locator('.topbar-actions > button:last-child')
+  await settingsButton.hover()
+  const tip = page.locator('.glass-tooltip.visible[data-placement=below]', { hasText: await settingsButton.getAttribute('data-tip') })
+  await tip.waitFor()
+  const centers = await tip.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    const bubble = el.getBoundingClientRect(), slot = document.querySelector('.web-slot').getBoundingClientRect()
+    const button = document.querySelector('.topbar-actions > button:last-child').getBoundingClientRect()
+    const x = button.left + button.width / 2
+    return { button: x, tip: bubble.left + bubble.width / 2, above: x > slot.left && x < slot.right && bubble.bottom <= slot.top }
+  })
+  assert(centers.above && Math.abs(centers.tip - centers.button) <= 2, JSON.stringify(centers))
   await page.keyboard.press('Alt+KeyB')
   const mark = page.locator('.bookmark-layer > .bookmark .bookmark-hit')
   await mark.hover()
@@ -99,7 +113,7 @@ async function checkReaderOverlays() {
   await page.mouse.move(0, 0)
   await peek.waitFor({ state: 'detached' })
   await positions.evaluate(el => el.remove())
-  checks.push('书签气泡与书内链接悬停预览均在网页槽左侧，网页保持显示')
+  checks.push('顶栏设置气泡居中，书签气泡与书内链接悬停预览在网页槽左侧，网页保持显示')
 }
 async function headerLayout() {
   // 铅笔草稿的按钮悬停会旋转，首尾两格旋转后的外接矩形会伸出工具条。

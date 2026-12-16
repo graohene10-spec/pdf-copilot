@@ -10,14 +10,18 @@ type Viewport = Pick<Window, 'innerWidth' | 'innerHeight'>
 export function peekBounds(at: Pick<DOMRectReadOnly, 'left' | 'top' | 'bottom'>, viewport: Viewport, slot: WebSlot | null = webSlot.value): PeekBounds {
   // head：标题栏 30 加上下两条边线。
   const head = 32, height = 240, minWidth = 280, margin = 8
-  const required = minWidth + 2 * margin
-  const side = slot && besideSlot(slot, at.left, required)
-  const area = side && side.width >= required ? side : { left: 0, width: viewport.innerWidth }
-  const width = Math.min(420, area.width - 2 * margin)
-  const left = Math.max(area.left + margin, Math.min(at.left, area.left + area.width - width - margin))
   const below = at.bottom + 6, above = at.top - 6 - height - head
   const top = below + height + head <= viewport.innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, viewport.innerHeight - height - head - 8)) : above
-  return { left, top, width, height }
+  function fit(area: { left: number; width: number }) {
+    const width = Math.min(420, area.width - 2 * margin)
+    const left = Math.max(area.left + margin, Math.min(at.left, area.left + area.width - width - margin))
+    return { left, top, width, height }
+  }
+  const original = fit({ left: 0, width: viewport.innerWidth })
+  const rect = { left: original.left, right: original.left + original.width, top, bottom: top + head + height }
+  const required = minWidth + 2 * margin
+  const side = besideSlot(slot, rect, at.left, required)
+  return side && side.width >= required ? fit(side) : original
 }
 
 /** 停在屏幕上的小窗拖动或窗口缩小时，总留一截标题栏在窗口里。 */

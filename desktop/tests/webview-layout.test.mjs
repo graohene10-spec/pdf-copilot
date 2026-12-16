@@ -95,7 +95,7 @@ function layout(t) {
 test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取消与卸载按帧合并', t => {
   const state = layout(t)
   const { Box, grip, win, viewport, observers, changes, mutate, next } = state
-  assert.deepEqual(webSlot.value, { left: 51, right: 750, viewWidth: 800 })
+  assert.deepEqual(webSlot.value, { left: 51, right: 750, top: 61, bottom: 570, viewWidth: 800 })
   assert.deepEqual(changes, [{ x: 75, y: 62, width: 1035, height: 763 }])
 
   const peek = new Box(rect(50, 70, 100, 120)), menu = new Box(rect(100, 80, 120, 100))
@@ -198,6 +198,7 @@ test('角落卡片按原位避让，菜单不改位置，拖动时跟随，空�
   resize(400, 750, 427)
   assert.equal(mini.getBoundingClientRect().right, 782)
   resize(400)
+  assert.equal(webSlot.value.bottom, 570)
   assert.equal(mini.getBoundingClientRect().right, 388)
   dispose()
   assert.equal(mini.getBoundingClientRect().right, 782)
