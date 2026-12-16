@@ -2,6 +2,7 @@
 import { inject, nextTick, ref, watch } from 'vue'
 import { ASSISTANT_MODES, ASSISTANT_NAMES, assistantName, type Mode } from '../ai/web-assistant'
 import AppIcon from './AppIcon.vue'
+import SiteMark from './SiteMark.vue'
 
 const props = defineProps<{ mode: Mode; inline?: boolean; customHost?: string }>()
 const emit = defineEmits<{ select: [mode: Mode] }>()
@@ -49,15 +50,13 @@ function rove(event: KeyboardEvent) {
       :aria-label="item === 'builtin' ? tip(item) : ASSISTANT_NAMES[item]" :aria-pressed="item === 'builtin' ? undefined : item === mode"
       :data-tip="tip(item)" data-tip-above :tabindex="item === mode ? 0 : -1"
       @pointerenter="warm" @focus="warm" @click="emit('select', item)">
-      <AppIcon v-if="item === 'builtin'" name="sparkle" :size="15" />
-      <AppIcon v-else-if="item === 'custom'" name="web" :size="14" />
-      <template v-else>{{ ASSISTANT_NAMES[item].slice(0, 2) }}</template>
+      <SiteMark :mode="item" :size="18" />
     </button>
   </div>
   <div v-else ref="root" class="assistant-switch" @pointerdown.stop>
     <button ref="button" type="button" class="switch-button" aria-label="切换阅读助手" data-tip="切换阅读助手"
       aria-haspopup="menu" :aria-expanded="open" @pointerenter="warm" @click="open = !open">
-      <span class="site-tile" aria-hidden="true"><AppIcon name="sparkle" :size="14" /></span>
+      <SiteMark mode="builtin" :size="17" />
       <i class="caret" aria-hidden="true" />
     </button>
     <Transition name="history-pop">
@@ -65,11 +64,7 @@ function rove(event: KeyboardEvent) {
         <template v-for="item in ASSISTANT_MODES" :key="item">
           <hr v-if="item === 'claude'" />
           <button type="button" role="menuitemradio" :aria-checked="item === mode" tabindex="-1" @click="close(); emit('select', item)">
-            <span class="site-tile" aria-hidden="true">
-              <AppIcon v-if="item === 'builtin'" name="sparkle" :size="14" />
-              <AppIcon v-else-if="item === 'custom'" name="web" :size="12" />
-              <template v-else>{{ ASSISTANT_NAMES[item].slice(0, 2) }}</template>
-            </span>
+            <span class="menu-mark" aria-hidden="true"><SiteMark :mode="item" :size="17" /></span>
             {{ ASSISTANT_NAMES[item] }}
             <AppIcon v-if="item === mode" class="checked" name="check" :size="14" />
           </button>
@@ -80,89 +75,4 @@ function rove(event: KeyboardEvent) {
 </template>
 
 <style scoped src="./assistant-shell.css"></style>
-<style scoped>
-.assistant-switch{position:relative;flex:none}
-.assistant-switch:has(.assistant-menu){z-index:var(--z-popover)}
-
-/* ---- 字母方块：站名前两个字母（自定义用地球，内置用星芒），不用任何站点的标志 ---- */
-.site-tile{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:6px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);background:color-mix(in srgb,currentColor 7%,transparent);font:700 9.5px/1 var(--font-ui);letter-spacing:-.02em;color:inherit}
-
-/* ---- 收起的一格：当前助手的方块 + 右下一个下拉角。和旁边的幽灵图标分开：它有框、有角 ---- */
-.switch-button{position:relative;display:flex;align-items:center;gap:5px;flex:none;height:32px;padding:0 7px 0 5px;border:1px solid var(--hairline);border-radius:var(--r-control);background:var(--frost);box-shadow:none;color:var(--ink)}
-.switch-button:hover:not(:disabled){background:var(--frost-hover)}
-.switch-button[aria-expanded=true]{background:var(--frost-hover);border-color:color-mix(in srgb,var(--ink) 28%,transparent)}
-.switch-button .site-tile{width:22px;height:22px;border:0;background:none}
-.caret{width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:4px solid currentColor;opacity:.7;transition:transform var(--dur-2) var(--ease-out)}
-.switch-button[aria-expanded=true] .caret{transform:rotate(180deg)}
-
-/* ---- 菜单 ---- */
-.assistant-menu{position:absolute;left:0;top:calc(100% + 6px);width:184px;padding:5px;z-index:var(--z-popover);border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line-soft);box-shadow:0 18px 44px -18px rgb(0 0 0 / .36),0 2px 6px rgb(0 0 0 / .08);transform-origin:16px 0;cursor:default}
-.assistant-menu button{display:grid;grid-template-columns:20px 1fr auto;justify-items:start;align-items:center;text-align:left;width:100%;height:34px;gap:10px;padding:0 10px 0 8px;border:0;border-radius:var(--r-sm);font-size:12.5px;color:var(--surface-ink);background:none;box-shadow:none}
-.assistant-menu button[aria-checked=true]{font-weight:600}
-.assistant-menu .checked{margin-left:auto;color:var(--accent)}
-.assistant-menu hr{height:1px;margin:5px 8px;border:0;background:linear-gradient(90deg,transparent,var(--line-soft) 18%,var(--line-soft) 82%,transparent)}
-.assistant-menu button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--surface-ink) 8%,transparent);outline-offset:-2px}
-.assistant-menu button:active{background:color-mix(in srgb,var(--surface-ink) 12%,transparent)}
-.assistant-menu button:disabled{opacity:.45;cursor:default}
-
-/* ---- 摊开的一排（网页助手）：分段控件，当前的那段是选中块 ---- */
-.strip{display:flex;align-items:center;gap:1px;height:32px;padding:2px;border:1px solid var(--hairline);border-radius:var(--r-control);background:var(--frost)}
-.segment{position:relative;display:grid;place-items:center;flex:none;width:28px;height:26px;padding:0;border:0;border-radius:calc(var(--r-control) - 3px);background:none;box-shadow:none;font:700 10.5px/1 var(--font-ui);letter-spacing:-.01em;color:var(--secondary)}
-.segment:hover:not([aria-pressed=true]){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
-.segment:focus-visible{outline-offset:-2px}
-.segment:active:not([aria-pressed=true]){background:color-mix(in srgb,var(--ink) 13%,transparent)}
-.segment[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0 / .16),0 0 0 .5px var(--hairline);cursor:default}
-.return-builtin{margin-right:4px}
-.return-builtin::after{content:'';position:absolute;right:-3px;top:6px;bottom:6px;width:1px;background:var(--hairline)}
-@container ai-header (max-width: 300px){
-  .switch-button{width:30px;padding:0;justify-content:center}
-  .caret{display:none}
-  .segment{width:25px}
-  .return-builtin{margin-right:3px}
-}
-
-/* ---- 铅笔草稿 ---- */
-:root[data-style=sketch] .site-tile{border:1.4px solid var(--pencil);border-radius:3px}
-:root[data-style=sketch] .switch-button .site-tile{border:0}
-:root[data-style=sketch] .assistant-menu{border-width:1.5px;border-color:var(--glass-outline);background-color:var(--paper)}
-:root[data-style=sketch] .segment{font-family:var(--font-hand-input);font-size:13px;font-weight:400;border-radius:40% 46% 42% 48%}
-:root[data-style=sketch] .segment:hover:not([aria-pressed=true]){background:rgb(255 226 120 / .6)}
-:root[data-style=sketch] .segment[aria-pressed=true]{background:rgb(255 226 120 / .75);box-shadow:none;color:var(--ink)}
-:root[data-style=sketch][data-theme=dark] .segment[aria-pressed=true]{background:rgb(255 214 90 / .32)}
-:root[data-style=sketch] .return-builtin::after{background:var(--pencil);opacity:.5}
-
-/* ---- 暖色极简：细线框，选中是一块浅底 ---- */
-:root[data-style=warm]:not([data-cx]) .segment[aria-pressed=true]{background:var(--warm-selected);box-shadow:none}
-
-/* ---- 构成主义：方角；分段控件同文档库的视图切换（发丝框，选中段是墨线框 + 底边一道朱红） ---- */
-:root[data-cx=constructivist] .site-tile{border-radius:0;border:1.5px solid var(--cx-rule);background:none;font-family:var(--cx-display);font-size:10px}
-:root[data-cx=constructivist] .switch-button{height:32px;padding:0 8px 0 4px;border-radius:0;border:1px solid var(--cx-hair-strong);background:var(--surface)}
-:root[data-cx=constructivist] .switch-button:hover:not(:disabled){background:var(--control-hover)}
-:root[data-cx=constructivist] .switch-button[aria-expanded=true]{border-color:var(--cx-rule);box-shadow:inset 0 0 0 .5px var(--cx-rule)}
-:root[data-cx=constructivist] .switch-button .site-tile{border:0}
-:root[data-cx=constructivist] .caret{border-left-width:4px;border-right-width:4px;border-top-width:5px;opacity:1}
-:root[data-cx=constructivist] .assistant-menu{border-radius:0;border:1.5px solid var(--cx-rule);box-shadow:0 18px 36px -22px rgb(22 20 18 / .45)}
-:root[data-cx=constructivist] .assistant-menu::before{content:'';position:absolute;left:-1.5px;top:-1.5px;width:9px;height:9px;background:var(--cx-red);pointer-events:none;z-index:2;transform-origin:0 0;animation:cx-pop 160ms var(--cx-ease) both}
-:root[data-cx=constructivist] .assistant-menu button{border-radius:0;font-family:var(--cx-display);font-size:13px;letter-spacing:.02em}
-:root[data-cx=constructivist] .assistant-menu .site-tile{border-color:var(--cx-hair-strong)}
-:root[data-cx=constructivist] .assistant-menu hr{background:var(--cx-hair)}
-:root[data-cx=constructivist] .assistant-menu [aria-checked=true]{background:var(--cx-hatch-ink) right top / 9px 100% no-repeat,var(--cx-block);color:var(--cx-block-ink);box-shadow:inset 4px 0 0 var(--cx-red)}
-:root[data-cx=constructivist] .assistant-menu [aria-checked=true] .site-tile{border-color:currentColor}
-:root[data-cx=constructivist] .assistant-menu [aria-checked=true] .checked{display:none}
-:root[data-cx=constructivist] .strip{height:32px;gap:0;padding:0;border-radius:0;border:1px solid var(--cx-hair-strong);background:var(--surface)}
-:root[data-cx=constructivist] .segment{width:30px;height:30px;border-radius:0;font-family:var(--cx-display);font-size:11px;font-weight:700;letter-spacing:.03em}
-:root[data-cx=constructivist] .segment + .segment:not([aria-pressed=true]){box-shadow:inset 1px 0 0 var(--cx-hair)}
-:root[data-cx=constructivist] .segment:hover:not([aria-pressed=true]){background:var(--control-hover)}
-:root[data-cx=constructivist] .segment[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--cx-rule),inset 0 -5.5px 0 var(--cx-red)}
-:root[data-cx=constructivist] .return-builtin{margin-right:0;box-shadow:none}
-:root[data-cx=constructivist] .return-builtin::after{right:-1px;top:0;bottom:0;width:1.5px;background:var(--cx-rule);z-index:1}
-@container ai-header (max-width: 300px){
-  :root[data-cx=constructivist] .switch-button{padding:0}
-  :root[data-cx=constructivist] .segment{width:27px}
-}
-@media(prefers-reduced-motion:reduce){.caret{transition:none}:root[data-cx=constructivist] .assistant-menu::before{animation:none}}
-@media(forced-colors:active){
-  .segment[aria-pressed=true],.assistant-menu button[aria-checked=true]{border-bottom:3px solid Highlight}
-  .assistant-switch button:is(:hover,:focus-visible){outline:2px solid ButtonText;outline-offset:-2px}
-}
-</style>
+<style scoped src="./assistant-switch.css"></style>

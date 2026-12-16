@@ -1,0 +1,145 @@
+/* 切换阅读助手：内置助手的顶栏里是收起的一格（点开是菜单），网页助手的顶栏里是摊开的一排。
+   先是各风格共用的结构（也就是液态玻璃的样子），再一种风格一节。图标本身从不改色：选中靠它周围的东西。 */
+.assistant-switch{position:relative;flex:none}
+.assistant-switch:has(.assistant-menu){z-index:var(--z-popover)}
+
+/* ---- 收起的一格：当前助手的图标 + 一个下拉角。每种风格里它都和摊开那排的「当前那格」是同一个样子 ---- */
+.switch-button{position:relative;display:flex;align-items:center;gap:5px;flex:none;height:32px;padding:0 8px 0 8px;border:0;border-radius:var(--r-control);background:var(--frost-hover);box-shadow:inset 0 1px 0 var(--glass-rim-soft),0 1px 3px rgb(0 0 0 / .2),0 0 0 .5px var(--hairline);color:var(--ink)}
+.switch-button:hover:not(:disabled){background:var(--frost-hover);box-shadow:inset 0 1px 0 var(--glass-rim-soft),0 2px 6px rgb(0 0 0 / .24),0 0 0 .5px var(--hairline)}
+.switch-button[aria-expanded=true]{box-shadow:inset 0 1px 2px rgb(0 0 0 / .14),0 0 0 .5px color-mix(in srgb,var(--ink) 28%,transparent)}
+.caret{width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:4px solid currentColor;opacity:.7;transition:transform var(--dur-2) var(--ease-out)}
+.switch-button[aria-expanded=true] .caret{transform:rotate(180deg)}
+
+/* ---- 菜单：每行一个图标 + 名字 ---- */
+.assistant-menu{position:absolute;left:0;top:calc(100% + 6px);width:192px;padding:5px;z-index:var(--z-popover);border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line-soft);box-shadow:0 18px 44px -18px rgb(0 0 0 / .36),0 2px 6px rgb(0 0 0 / .08);transform-origin:16px 0;cursor:default}
+.assistant-menu button{display:grid;grid-template-columns:22px 1fr auto;justify-items:start;align-items:center;text-align:left;width:100%;height:36px;gap:10px;padding:0 10px 0 8px;border:0;border-radius:var(--r-sm);font-size:13px;color:var(--surface-ink);background:none;box-shadow:none}
+.menu-mark{position:relative;display:grid;place-items:center;width:22px;height:22px}
+.assistant-menu button[aria-checked=true]{font-weight:600}
+.assistant-menu .checked{margin-left:auto;color:var(--accent)}
+.assistant-menu hr{height:1px;margin:5px 8px;border:0;background:linear-gradient(90deg,transparent,var(--line-soft) 18%,var(--line-soft) 82%,transparent)}
+.assistant-menu button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--surface-ink) 8%,transparent);outline-offset:-2px}
+.assistant-menu button:active{background:color-mix(in srgb,var(--surface-ink) 12%,transparent)}
+.assistant-menu button:disabled{opacity:.45;cursor:default}
+
+/* ---- 摊开的一排：六个图标各占一格，位置固定；玻璃上是一道凹槽，当前那格是浮起来的一粒 ---- */
+.strip{--cell:34px;display:flex;align-items:center;gap:2px;height:36px;padding:2px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:inset 0 1px 2px rgb(0 0 0 / .07),inset 0 0 0 .5px var(--hairline)}
+.segment{position:relative;display:grid;place-items:center;flex:none;width:var(--cell);height:32px;padding:0;border:0;border-radius:10px;background:none;box-shadow:none;color:var(--secondary);transition:background var(--dur-1) var(--ease-out)}
+.segment:hover:not([aria-pressed=true]){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+.segment:focus-visible{outline-offset:-2px}
+.segment:active:not([aria-pressed=true]){background:color-mix(in srgb,var(--ink) 13%,transparent)}
+.segment[aria-pressed=true]{background:var(--frost-hover);color:var(--ink);box-shadow:inset 0 1px 0 var(--glass-rim-soft),0 1px 3px rgb(0 0 0 / .2),0 0 0 .5px var(--hairline);cursor:default}
+.return-builtin{margin-right:9px}
+.return-builtin::after{content:'';position:absolute;right:-6px;top:8px;bottom:8px;width:1px;background:var(--hairline)}
+@container ai-header (max-width: 300px){
+  .switch-button,:root[data-style=sketch] .switch-button{width:30px;padding:0;justify-content:center}
+  :root[data-style=sketch] .switch-button::before{left:-2px;top:0}
+  .caret{display:none}
+  .strip{--cell:30px;gap:1px}
+  .return-builtin{margin-right:8px}
+  .return-builtin::after{right:-5px}
+}
+@container ai-header (max-width: 262px){
+  .strip{--cell:28px}
+  .return-builtin{margin-right:7px}
+  .return-builtin::after{right:-4px}
+}
+
+/* 深色玻璃上浮起的一粒不能是半亮的灰：蓝色、橙色的标志落在上面会看不见。改成一粒深色的珠子、一圈亮边，标志仍在深底上。 */
+/* （选择器不能以单独的 :is() 结尾：scoped 会把组件标记加到前一段上。） */
+:root[data-style=glass][data-theme=dark] .ai-pane:not([data-glass-ink=dark]) .segment[aria-pressed=true],
+:root[data-style=glass][data-theme=dark] .ai-pane:not([data-glass-ink=dark]) .switch-button,
+:root[data-style=glass] .ai-pane[data-glass-ink=light] .segment[aria-pressed=true],
+:root[data-style=glass] .ai-pane[data-glass-ink=light] .switch-button{background:rgb(6 9 16 / .5);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .3),inset 0 1.5px 0 rgb(255 255 255 / .16),0 1px 4px rgb(0 0 0 / .45)}
+:root[data-style=glass][data-theme=dark] .ai-pane:not([data-glass-ink=dark]) .switch-button:is(:hover,[aria-expanded=true]):not(:disabled),
+:root[data-style=glass] .ai-pane[data-glass-ink=light] .switch-button:is(:hover,[aria-expanded=true]):not(:disabled){background:rgb(6 9 16 / .34);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .44),0 1px 4px rgb(0 0 0 / .45)}
+
+@media(prefers-reduced-motion:reduce){.caret,.segment{transition:none}}
+@media(forced-colors:active){
+  .segment[aria-pressed=true],.assistant-menu button[aria-checked=true]{border-bottom:3px solid Highlight}
+  .assistant-switch button:is(:hover,:focus-visible){outline:2px solid ButtonText;outline-offset:-2px}
+}
+
+/* ============ 暖色极简 ============
+   没有底槽：图标安静地排着，指上去是一片淡米色，当前那个垫着一小片白纸（和下面那张网页同一片纸影）。 */
+:root[data-style=warm]:not([data-cx]) .strip{gap:4px;padding:0;height:34px;border-radius:0;background:none;box-shadow:none}
+:root[data-style=warm]:not([data-cx]) .segment{border-radius:9px}
+:root[data-style=warm]:not([data-cx]) .segment:hover:not([aria-pressed=true]){background:var(--warm-selected)}
+:root[data-style=warm]:not([data-cx]) .segment[aria-pressed=true]{background:#fff;box-shadow:0 0 0 .5px var(--warm-rule),0 1px 2px rgb(61 46 30 / .08),0 6px 12px -6px rgb(61 46 30 / .28)}
+:root[data-style=warm][data-theme=dark]:not([data-cx]) .segment[aria-pressed=true]{background:var(--surface-3,#3a3a37);box-shadow:0 0 0 .5px var(--warm-rule),0 6px 12px -6px rgb(0 0 0 / .7)}
+:root[data-style=warm]:not([data-cx]) .return-builtin{margin-right:11px}
+:root[data-style=warm]:not([data-cx]) .return-builtin::after{right:-8px;width:.5px;background:var(--line-strong,var(--warm-rule))}
+:root[data-style=warm]:not([data-cx]) .switch-button{border-radius:9px;background:#fff;box-shadow:0 0 0 .5px var(--warm-rule),0 1px 2px rgb(61 46 30 / .08),0 6px 12px -6px rgb(61 46 30 / .28)}
+:root[data-style=warm]:not([data-cx]) .switch-button:hover:not(:disabled){background:#fff;box-shadow:0 0 0 .5px var(--warm-rule),0 1px 2px rgb(61 46 30 / .1),0 8px 14px -6px rgb(61 46 30 / .36)}
+:root[data-style=warm]:not([data-cx]) .switch-button[aria-expanded=true]{background:var(--warm-selected);box-shadow:0 0 0 .5px var(--warm-rule)}
+:root[data-style=warm][data-theme=dark]:not([data-cx]) .switch-button{background:var(--surface-3,#3a3a37);box-shadow:0 0 0 .5px var(--warm-rule),0 6px 12px -6px rgb(0 0 0 / .7)}
+:root[data-style=warm]:not([data-cx]) .assistant-menu{border:.5px solid var(--warm-rule);border-radius:12px;box-shadow:0 1px 2px rgb(61 46 30 / .06),0 16px 36px -14px rgb(61 46 30 / .3)}
+:root[data-style=warm]:not([data-cx]) .assistant-menu button:is(:hover,:focus-visible){background:var(--warm-selected)}
+@container ai-header (max-width: 300px){
+  :root[data-style=warm]:not([data-cx]) .strip{gap:2px}
+  :root[data-style=warm]:not([data-cx]) .return-builtin{margin-right:9px}
+  :root[data-style=warm]:not([data-cx]) .return-builtin::after{right:-6px}
+}
+@container ai-header (max-width: 262px){
+  :root[data-style=warm]:not([data-cx]) .strip{gap:1px}
+}
+
+/* ============ 构成主义 ============
+   字盘：方格连成一条，格与格之间一道细线，内置助手那格后面一道墨线。当前那格是一块实心墨黑、标志反白，
+   脚下压着一截朱红（盖在报头的墨线上）。整套标志用墨色：这种风格只有墨黑和朱红两种颜色。 */
+:root[data-cx=constructivist][data-style][data-theme] .strip{--cell:46px;gap:0;height:48px;padding:0;border-radius:0;background:none;box-shadow:none}
+:root[data-cx=constructivist][data-style][data-theme] .segment{height:48px;border-radius:0;border-right:1px solid var(--cx-hair);color:var(--ink)}
+:root[data-cx=constructivist][data-style][data-theme] .segment:hover:not([aria-pressed=true]){background:var(--control-hover)}
+:root[data-cx=constructivist][data-style][data-theme] .segment[aria-pressed=true]{background:var(--cx-block);color:var(--cx-block-ink);border-right-color:var(--cx-block);box-shadow:0 3px 0 var(--cx-red)}
+:root[data-cx=constructivist][data-style][data-theme] .segment:focus-visible{outline:2px solid var(--cx-red);outline-offset:-3px}
+:root[data-cx=constructivist][data-style][data-theme] .return-builtin{margin-right:0;border-right:1px solid var(--cx-rule)}
+:root[data-cx=constructivist][data-style][data-theme] .return-builtin::after{content:none}
+:root[data-cx=constructivist][data-style][data-theme] .switch-button{height:30px;border-radius:0;background:var(--cx-block);box-shadow:none;color:var(--cx-block-ink)}
+:root[data-cx=constructivist][data-style][data-theme] .switch-button:hover:not(:disabled){background:var(--control-selected-hover,var(--cx-block));box-shadow:none}
+:root[data-cx=constructivist][data-style][data-theme] .switch-button[aria-expanded=true]{box-shadow:0 3px 0 var(--cx-red)}
+:root[data-cx=constructivist][data-style][data-theme] .assistant-menu{padding:0;border:1.5px solid var(--cx-rule);border-radius:0;box-shadow:0 18px 36px -22px rgb(22 20 18 / .45)}
+:root[data-cx=constructivist][data-style][data-theme] .assistant-menu::before{content:'';position:absolute;left:-1.5px;top:-1.5px;width:9px;height:9px;background:var(--cx-red);pointer-events:none;z-index:2}
+:root[data-cx=constructivist][data-style][data-theme] .assistant-menu button{height:38px;padding:0 12px 0 14px;border-radius:0;font-family:var(--cx-display);letter-spacing:.03em}
+:root[data-cx=constructivist][data-style][data-theme] .assistant-menu button[aria-checked=true]{background:var(--cx-block);color:var(--cx-block-ink);box-shadow:inset 4px 0 0 var(--cx-red)}
+:root[data-cx=constructivist][data-style][data-theme] .assistant-menu button[aria-checked=true] .checked{color:var(--cx-block-ink)}
+:root[data-cx=constructivist][data-style][data-theme] .assistant-menu hr{margin:0;background:var(--cx-rule)}
+@container ai-header (max-width: 520px){
+  :root[data-cx=constructivist][data-style][data-theme] .strip{--cell:40px}
+}
+@container ai-header (max-width: 400px){
+  :root[data-cx=constructivist][data-style][data-theme] .strip{height:40px}
+  :root[data-cx=constructivist][data-style][data-theme] .segment{height:40px}
+  :root[data-cx=constructivist][data-style][data-theme] .segment[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--cx-red)}
+}
+@container ai-header (max-width: 300px){
+  :root[data-cx=constructivist][data-style][data-theme] .strip{--cell:36px}
+}
+
+/* ============ 铅笔草稿 ============
+   官方图标是一枚枚白色圆贴纸（深色的纸上也是白贴纸，图标照原色）；应用自己的两个图标是铅笔画的，不带贴纸。
+   指上去是一抹黄色荧光笔，当前那个用红铅笔圈起来。 */
+:root[data-style=sketch] .assistant-switch{--sticker:#fff;--sticker-shade:rgb(60 50 30 / .3);--site-mark-black:#000}
+:root[data-style=sketch][data-theme=dark] .assistant-switch{--sticker:#f4efe2;--sticker-shade:rgb(0 0 0 / .5)}
+:root[data-style=sketch] .strip{--cell:36px;gap:2px;padding:0;height:38px;border-radius:0;background:none;box-shadow:none}
+:root[data-style=sketch] .segment{height:36px;isolation:isolate;border-radius:44% 50% 46% 52% / 52% 46% 50% 44%;color:var(--pencil)}
+:root[data-style=sketch] .segment:has(.site-mark[data-site])::after,
+:root[data-style=sketch] .menu-mark:has(.site-mark[data-site])::after{content:'';position:absolute;z-index:-1;left:50%;top:50%;width:28px;height:28px;margin:-14px;border-radius:50%;background:var(--sticker);box-shadow:.5px 1px 0 var(--sticker-shade),1px 2px 4px -1px var(--sticker-shade)}
+:root[data-style=sketch] .segment:hover:not([aria-pressed=true]){background:rgb(255 226 120 / .75)}
+:root[data-style=sketch][data-theme=dark] .segment:hover:not([aria-pressed=true]){background:rgb(255 226 120 / .3)}
+:root[data-style=sketch] .segment[aria-pressed=true]{background:none;box-shadow:none}
+:root[data-style=sketch] .segment[aria-pressed=true]::before{content:'';position:absolute;inset:-1px;pointer-events:none;border:2.2px solid var(--red-pencil);border-radius:50% 46% 52% 48% / 46% 52% 48% 54%;rotate:-8deg;filter:url(#sk-pencil)}
+:root[data-style=sketch] .return-builtin{margin-right:13px}
+:root[data-style=sketch] .return-builtin::after{right:-8px;top:10px;bottom:10px;width:1.5px;background:var(--pencil);opacity:.55;rotate:5deg}
+/* 收起的一格：铅笔画的星芒，同样用红铅笔圈着，圈外一个下拉角。 */
+:root[data-style=sketch] .switch-button{height:34px;gap:12px;padding:0 5px 0 8.5px;border-radius:0;background:none;box-shadow:none}
+:root[data-style=sketch] .switch-button::before{content:'';position:absolute;left:0;top:0;width:34px;height:34px;box-sizing:border-box;pointer-events:none;border:2.2px solid var(--red-pencil);border-radius:50% 46% 52% 48% / 46% 52% 48% 54%;rotate:-8deg;filter:url(#sk-pencil)}
+:root[data-style=sketch] .switch-button:is(:hover,[aria-expanded=true]):not(:disabled){background:radial-gradient(circle 17px at 17px 50%,rgb(255 226 120 / .75) 98%,transparent);box-shadow:none}
+:root[data-style=sketch][data-theme=dark] .switch-button:is(:hover,[aria-expanded=true]):not(:disabled){background:radial-gradient(circle 17px at 17px 50%,rgb(255 226 120 / .3) 98%,transparent)}
+:root[data-style=sketch] .segment:focus-visible,:root[data-style=sketch] .switch-button:focus-visible{outline:1.6px dashed var(--pencil);outline-offset:3px}
+:root[data-style=sketch] .assistant-menu{border-width:1.5px;border-color:var(--glass-outline);background-color:var(--paper)}
+:root[data-style=sketch] .assistant-menu button{height:40px;grid-template-columns:28px 1fr auto}
+:root[data-style=sketch] .menu-mark{isolation:isolate;width:28px;height:28px}
+@container web-frame (max-width: 262px){
+  :root[data-style=sketch] .strip{--cell:33px;gap:1px}
+  :root[data-style=sketch] .return-builtin{margin-right:9px}
+  :root[data-style=sketch] .return-builtin::after{right:-6px}
+}
