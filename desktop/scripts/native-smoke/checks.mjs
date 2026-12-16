@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { writePdf } from '../ui-check/lib.mjs'
 import { invoke } from './runtime.mjs'
 
-const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'web-assistant', 'capture-web', 'paste', 'web-timing']
-export const needsSamples = name => ['open', 'restart', 'web-features', 'web-timing', 'web-layout', 'capture-web', 'paste'].includes(name)
+const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'web-assistant', 'capture-web', 'paste', 'web-timing', 'web-corner']
+export const needsSamples = name => ['open', 'restart', 'web-features', 'web-timing', 'web-layout', 'capture-web', 'paste', 'web-corner'].includes(name)
 
 export function plan(args) {
   const requested = new Set()
@@ -19,7 +19,7 @@ export function plan(args) {
       requested.add(arg)
     }
   }
-  const selected = names.filter(name => requested.size ? requested.has(name) : name !== 'web-assistant')
+  const selected = names.filter(name => requested.size ? requested.has(name) : !['web-assistant', 'web-corner'].includes(name))
   const steps = names.filter(name => selected.includes(name) || name === 'launch' ||
     (name === 'import' && selected.some(needsSamples)))
   return { out, selected, steps }

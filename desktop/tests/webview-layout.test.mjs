@@ -42,7 +42,7 @@ function globals(t, values) {
   }
 }
 
-test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取消与卸载按帧合并', t => {
+function layout(t) {
   let frame, mutate, scaleQuery
   const observers = new Set()
   class Observer {
@@ -67,7 +67,7 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   panel.querySelector = () => grip
   const host = new Box(rect(30, 60, 810, 720), panel)
   const viewport = Object.assign(new EventTarget(), { offsetLeft: 10, offsetTop: 20, width: 740, height: 550, scale: 1 })
-  const win = Object.assign(new EventTarget(), { visualViewport: viewport, devicePixelRatio: 1.5,
+  const win = Object.assign(new EventTarget(), { visualViewport: viewport, devicePixelRatio: 1.5, innerWidth: 800, innerHeight: 600,
     matchMedia: () => scaleQuery = new EventTarget() })
   const changes = []
   let dispose
@@ -86,6 +86,15 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   assert.equal(observers.size, 0)
   dispose = bindWebviewLayout(host, box => changes.push(box))
   next()
+  return { Box, host, grip, win, viewport, observers, changes, mutate, next,
+    get frame() { return frame }, get scaleQuery() { return scaleQuery },
+    dispose() { dispose(); dispose = undefined },
+  }
+}
+
+test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取消与卸载按帧合并', t => {
+  const state = layout(t)
+  const { Box, grip, win, viewport, observers, changes, mutate, next } = state
   assert.deepEqual(changes, [{ x: 75, y: 62, width: 1035, height: 763 }])
 
   const peek = new Box(rect(50, 70, 100, 120)), menu = new Box(rect(100, 80, 120, 100))
@@ -119,9 +128,9 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   again()
   grip.dataset.edge = 'right'; grip.bounds = rect(700, 40, 720, 680)
   win.devicePixelRatio = 2
-  const oldQuery = scaleQuery
+  const oldQuery = state.scaleQuery
   oldQuery.dispatchEvent(new Event('change'))
-  assert.notEqual(scaleQuery, oldQuery)
+  assert.notEqual(state.scaleQuery, oldQuery)
   viewport.dispatchEvent(new Event('resize'))
   next()
   // 把手换边，刚好贴在原边界的预览重新挡住了槽。
@@ -130,13 +139,66 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   mutate([{ attributeName: 'hidden', target: peek, addedNodes: [] }]); next()
   assert.deepEqual(changes.at(-1), { x: 82, y: 82, width: 1298, height: 1018 })
   win.dispatchEvent(new Event('scroll'))
-  dispose()
-  dispose = undefined
+  state.dispose()
   assert.equal(changes.at(-1), null)
   assert.equal(observers.size, 0)
   win.dispatchEvent(new Event('resize'))
   hold()()
-  assert.equal(frame, undefined)
+  assert.equal(state.frame, undefined)
+})
+
+test('角落卡片按原位避让，菜单不改位置，拖动时跟随，空间不足只隐藏小教程', t => {
+  const { Box, host, win, changes, mutate, next, dispose } = layout(t)
+  function card(selector, width, height, inset) {
+    const el = new Box()
+    el.selector = selector
+    el.matches = query => query.split(',').some(s => s === selector || (s === '.tour.mini' && selector === '.tour'))
+    el.style = { width: width + 'px', height: height + 'px', bottom: inset + 'px',
+      getPropertyValue(key) { return this[key] || '' }, setProperty(key, value) { this[key] = value } }
+    el.toggleAttribute = (key, value) => { if (key === 'data-web-hidden') el.hidden = value }
+    el.getBoundingClientRect = () => {
+      const right = win.innerWidth - parseFloat(el.style['--web-right'] || inset)
+      return rect(right - width, 600 - inset - height, right, 600 - inset)
+    }
+    return el
+  }
+  const mini = card('.tour', 248, 155, 18), update = card('.update-card', 360, 220, 20)
+  const positions = () => [mini.getBoundingClientRect().right, mini.hidden, update.getBoundingClientRect().right]
+  function resize(left, right = 750, bottom = 570) {
+    host.bounds = rect(left - 1, 60, right + 1, bottom + 1)
+    win.dispatchEvent(new Event('resize')); next()
+  }
+  resize(380)
+  mutate([{ addedNodes: [mini, update] }]); next()
+  assert.deepEqual(positions(), [368, false, 368])
+  assert.ok(changes.at(-1))
+  const menu = new Box(rect(400, 80, 500, 160))
+  menu.selector = '.context-menu'
+  mutate([{ addedNodes: [menu] }]); next()
+  assert.equal(changes.at(-1), null)
+  assert.deepEqual(positions(), [368, false, 368])
+  menu.isConnected = false
+  mutate([{ addedNodes: [] }]); next()
+  assert.ok(changes.at(-1))
+
+  const release = hold()
+  resize(268)
+  assert.deepEqual(positions(), [256, false, 780])
+  release(); next()
+  assert.equal(changes.at(-1), null) // 更新卡留在原位，网页让位。
+  update.isConnected = false
+  mutate([{ addedNodes: [] }]); next()
+  resize(267)
+  assert.equal(mini.hidden, true)
+  assert.ok(changes.at(-1))
+  resize(60, 350)
+  assert.deepEqual(positions(), [782, false, 780])
+  resize(400, 750, 427)
+  assert.equal(mini.getBoundingClientRect().right, 782)
+  resize(400)
+  assert.equal(mini.getBoundingClientRect().right, 388)
+  dispose()
+  assert.equal(mini.getBoundingClientRect().right, 782)
 })
 
 test('右划与工具框选只捕获指针，不隐藏网页，取消、越界、清除及销毁都不交付', t => {

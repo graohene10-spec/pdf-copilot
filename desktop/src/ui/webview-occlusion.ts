@@ -81,6 +81,20 @@ export function visible(element: Element) {
   return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
 }
 
+function placeCorner(card: HTMLElement, slot: Edges | null) {
+  // 两张卡原来的右、下边距相等。用布局尺寸还原原位，避开已移动的位置和进场缩放。
+  const style = getComputedStyle(card)
+  const inset = parseFloat(style.bottom)
+  const right = window.innerWidth - inset, bottom = window.innerHeight - inset
+  const width = parseFloat(style.width)
+  const original = { left: right - width, top: bottom - parseFloat(style.height), right, bottom }
+  const overlaps = slot && intersects(slot, original)
+  const fits = overlaps && slot.left - 12 - width >= 8
+  const offset = fits ? `${window.innerWidth - slot.left + 12}px` : ''
+  if (card.style.getPropertyValue('--web-right') !== offset) card.style.setProperty('--web-right', offset)
+  card.toggleAttribute('data-web-hidden', !!overlaps && !fits && card.matches('.tour.mini'))
+}
+
 // 只在网页槽挂载期间跟踪浮层。滚动和拖动每帧只量已登记的根节点，不遍历书页。
 export function observeLayers(root: HTMLElement, schedule: () => void) {
   // 浮窗和栏内分隔条已有指针捕获，失去捕获（包括取消和节点移除）时一并结束。
@@ -128,6 +142,11 @@ export function observeLayers(root: HTMLElement, schedule: () => void) {
   })
   mutations.observe(root, { subtree: true, childList: true, attributeFilter: ['hidden', 'style', 'class', 'open'] })
 
+  function placeCorners(slot: Edges | null) {
+    for (const element of tracked) {
+      if (element.matches('.tour.mini,.update-card')) placeCorner(element as HTMLElement, slot)
+    }
+  }
   function occludes(rect: Edges) {
     let covered = false
     for (const element of tracked) {
@@ -143,11 +162,12 @@ export function observeLayers(root: HTMLElement, schedule: () => void) {
     return covered
   }
   function dispose() {
+    placeCorners(null)
     events.abort()
     for (const release of gestures.values()) release()
     mutations.disconnect()
     resize.disconnect()
     tracked.clear()
   }
-  return { occludes, dispose }
+  return { placeCorners, occludes, dispose }
 }

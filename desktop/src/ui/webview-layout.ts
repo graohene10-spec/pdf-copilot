@@ -42,17 +42,23 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
     sync(box)
   }
   function schedule() {
-    if (!held && !signal.aborted) frame ||= requestAnimationFrame(measure)
+    if (!signal.aborted) frame ||= requestAnimationFrame(measure)
   }
   function measure() {
     frame = 0
-    if (held || !visible(host) || host.closest('.view-enter-active, .view-leave-active')) return publish(null)
-    const entering = host.closest('.reader-panes')?.querySelector(':scope > .reader-pane.entering')
-    if (entering?.getAnimations().some(animation => animation.playState === 'running')) return publish(null)
+    if (!visible(host)) {
+      layers.placeCorners(null)
+      return publish(null)
+    }
     const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0
     const view = { left, top, right: left + (viewport?.width ?? window.innerWidth), bottom: top + (viewport?.height ?? window.innerHeight) }
     const rect = slotBounds(host, view)
     const box = physicalBox(rect, window.devicePixelRatio * (viewport?.scale ?? 1), left, top)
+    // 调宽时原生页暂时隐藏，角落卡片仍跟随槽位。摆好卡片再判断遮挡。
+    layers.placeCorners(box ? rect : null)
+    if (held || host.closest('.view-enter-active, .view-leave-active')) return publish(null)
+    const entering = host.closest('.reader-panes')?.querySelector(':scope > .reader-pane.entering')
+    if (entering?.getAnimations().some(animation => animation.playState === 'running')) return publish(null)
     publish(box && !layers.occludes(rect) ? box : null)
   }
 
@@ -62,7 +68,7 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
   const unwatch = watchHolds(value => {
     held = value
     if (held) publish(null)
-    else schedule()
+    schedule()
   })
   window.addEventListener('resize', schedule, { signal })
   window.addEventListener('scroll', schedule, { capture: true, signal })

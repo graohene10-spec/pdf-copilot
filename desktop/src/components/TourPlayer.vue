@@ -183,7 +183,8 @@ onBeforeUnmount(() => { alive = false; ++session; document.removeEventListener('
 
 <style scoped>
 /* ---- 小窗：右下角一个提醒，只有画面、一个标签和关闭 ---- */
-.tour.mini{position:fixed;right:18px;bottom:18px;z-index:70;width:248px;animation:tour-in .5s var(--ease-spring) both}
+.tour.mini{position:fixed;right:var(--web-right,18px);bottom:18px;z-index:70;width:248px;animation:tour-in .5s var(--ease-spring) both}
+.tour.mini[data-web-hidden]{visibility:hidden}
 @keyframes tour-in{from{opacity:0;translate:0 22px;scale:.92}}
 .tour.mini .tour-dialog{border-radius:12px;background:var(--canvas);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 22%,transparent),0 22px 50px -20px rgb(0 0 0 / .5),0 8px 18px -12px rgb(0 0 0 / .3);outline:0;transition:translate .2s var(--ease-out),box-shadow .2s var(--ease-out)}
 .tour.mini .tour-dialog:hover{translate:0 -2px;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 34%,transparent),0 28px 56px -20px rgb(0 0 0 / .55),0 10px 20px -12px rgb(0 0 0 / .3)}
