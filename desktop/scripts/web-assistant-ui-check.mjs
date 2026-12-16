@@ -74,12 +74,17 @@ async function checkBounds() {
   return measured.actual
 }
 async function headerLayout() {
-  const layout = await page.locator('.web-pane .ai-header').evaluate(header => {
+  // 铅笔草稿的按钮悬停会旋转，首尾两格旋转后的外接矩形会伸出工具条。
+  // 移开指针，等按钮回正再量布局。悬停和点击命中另查。
+  await page.mouse.move(0, 0)
+  const layout = await page.locator('.web-pane .ai-header').evaluate(async header => {
+    const rotations = header.getAnimations({ subtree: true }).filter(a => a.transitionProperty === 'rotate')
+    await Promise.all(rotations.map(a => a.finished))
     const box = el => el.getBoundingClientRect().toJSON()
     const button = el => {
       const rect = box(el)
       const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-      return { ...rect, hit: !el.disabled && el.contains(target) }
+      return { ...rect, hit: !el.disabled && el.contains(target), label: el.getAttribute('aria-label') }
     }
     const line = el => {
       const style = getComputedStyle(el)
@@ -87,7 +92,8 @@ async function headerLayout() {
         && style.overflow === 'hidden' && el.scrollWidth > el.clientWidth }
     }
     return {
-      header: box(header), name: line(header.querySelector('.web-name')), host: line(header.querySelector('.web-host')),
+      style: document.documentElement.dataset.cx || document.documentElement.dataset.style,
+      header: box(header), title: box(header.querySelector('.web-title')), name: line(header.querySelector('.web-name')), host: line(header.querySelector('.web-host')),
       strip: box(header.querySelector('.strip')), segments: [...header.querySelectorAll('.segment')].map(button),
       close: button(header.querySelector('.close-assistant')),
     }
@@ -95,10 +101,61 @@ async function headerLayout() {
   checkWebHeader(layout)
   return layout
 }
+async function checkMinimum(longHost) {
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 1000, height: 680 })
+  await page.evaluate(host => window.webMock.state('ready', 1, host), longHost)
+  for (const style of ['sketch', 'constructivist', 'warm', 'glass', 'crystal']) {
+    await setAppearance(page, { style })
+    await checkBounds()
+    assert.equal((await page.locator('.ai-panel').boundingBox()).width, 290)
+    const layout = await headerLayout()
+    assert.equal(layout.style, style === 'crystal' ? 'glass' : style)
+    assert.equal(await page.locator('html').getAttribute('data-material'), style === 'crystal' ? 'crystal' : 'classic')
+    assert.equal(layout.header.width, (await page.locator('.web-frame').boundingBox()).width)
+    assert(layout.host.ellipsis, style)
+    assert.equal(await strip().locator('.site-mark').count(), 6)
+    const target = segment('ChatGPT')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const background = () => target.evaluate(el => getComputedStyle(el).backgroundColor)
+    const idle = await background()
+    await target.hover()
+    assert.notEqual(await background(), idle, style + ' 悬停')
+    const durations = await target.evaluate(el => getComputedStyle(el).transitionDuration)
+    assert(durations.split(',').every(value => value.trim() === '0s'), style + ' 减少动效 ' + durations)
+    await page.mouse.move(0, 0)
+    await segment('Claude').focus()
+    await page.keyboard.press('ArrowRight')
+    assert(await target.evaluate(el => {
+      const css = getComputedStyle(el)
+      return el.matches(':focus-visible') && css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 1 && css.outlineColor !== 'rgba(0, 0, 0, 0)'
+    }), style + ' 焦点环')
+    assert.equal(await selected(), 'Claude')
+    await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' })
+    assert(await strip().evaluate(toolbar => {
+      const marks = toolbar.querySelectorAll('.site-mark[data-site] path')
+      const selected = toolbar.querySelector('[aria-pressed=true]')
+      const bottom = el => parseFloat(getComputedStyle(el).borderBottomWidth)
+      return marks.length === 4 && [...marks].every(path => {
+        const css = getComputedStyle(path)
+        return css.opacity === '1' && css.fill === getComputedStyle(toolbar).color
+      }) && getComputedStyle(toolbar.querySelector('.painted image')).display === 'none'
+        && bottom(selected) > bottom(toolbar.querySelector('[aria-pressed=false]'))
+    }), style + ' 系统前景色与选中标记')
+    await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' })
+  }
+  await page.setViewportSize(viewport)
+  await frames()
+  await headerLayout()
+  await setAppearance(page, { style: 'sketch' })
+  checks.push('1000×680 五种风格长主机名省略，六格与关闭均可点，悬停、焦点与高对比度标志')
+}
 async function checkNarrowPane(longHost) {
   const slot = page.locator('.web-slot')
   const outline = () => slot.evaluate(el => getComputedStyle(el).outlineStyle)
-  assert.equal(await outline(), 'solid')
+  assert.equal(await outline(), 'none')
+  const bounds = await slot.boundingBox()
+  assert.notEqual(await slot.evaluate(el => getComputedStyle(el).boxShadow), 'none')
   assert.equal(await page.locator('.web-pane').getAttribute('data-phase'), 'content')
   assert.equal((await page.locator('.ai-panel').boundingBox()).width, 300)
   await headerLayout()
@@ -121,7 +178,8 @@ async function checkNarrowPane(longHost) {
   await visible(false)
   const shuttle = slot.locator('.placard-track i')
   await shuttle.waitFor()
-  assert.equal(await outline(), 'dashed')
+  assert.equal(await outline(), 'solid')
+  assert.deepEqual(await slot.boundingBox(), bounds)
   assert(await shuttle.evaluate(el => getComputedStyle(el).animationName === 'none' && !el.getAnimations().length))
   assert(await segment('Claude').evaluate(el => parseFloat(getComputedStyle(el).borderBottomWidth) > 0))
   assert.equal(await slot.locator('.failed').count(), 0)
@@ -129,14 +187,16 @@ async function checkNarrowPane(longHost) {
   const loading = await tile.boundingBox()
   await page.evaluate(() => window.webMock.state('failed'))
   await slot.getByRole('status').waitFor()
-  assert.equal(await outline(), 'dashed')
+  assert.equal(await outline(), 'solid')
+  assert.deepEqual(await slot.boundingBox(), bounds)
   assert.equal(await shuttle.count(), 0)
   assert.deepEqual(await tile.boundingBox(), loading)
   await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' })
   await page.evaluate(() => { window.webMock.holdReady = false; window.webMock.state('ready') })
   await checkSite(1, 'Claude')
-  assert.equal(await outline(), 'solid')
-  checks.push('300 px 标题与分段，悬停提示，高对比度选中标记，减少动效，加载与失败不跳位，正文和就绪均为实线')
+  assert.equal(await outline(), 'none')
+  assert.deepEqual(await slot.boundingBox(), bounds)
+  checks.push('300 px 标题与分段，悬停提示，高对比度选中标记，减少动效，加载与失败不跳位，槽位不变，常规阴影与高对比度实线')
 }
 async function drag(selector, to) {
   const area = await page.locator(selector).boundingBox()
@@ -226,8 +286,9 @@ try {
   await page.keyboard.press('Enter')
   await menu().locator('[aria-checked=true]:focus').waitFor()
   const options = menu().getByRole('menuitemradio')
-  assert.deepEqual(await options.evaluateAll(items => items.map(i => i.textContent.replace(/\s/g, ''))), ['内置', 'ClClaude', 'ChChatGPT', 'GeGemini', 'DeDeepSeek', '自定义'])
+  assert.deepEqual(await options.evaluateAll(items => items.map(i => i.textContent.replace(/\s/g, ''))), ['内置', 'Claude', 'ChatGPT', 'Gemini', 'DeepSeek', '自定义'])
   await menu().evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true))
+  assert.equal(await menu().locator('.menu-mark .site-mark').count(), 6)
   const iconLefts = await options.evaluateAll(items => items.map(item => item.firstElementChild.getBoundingClientRect().left))
   assert(Math.max(...iconLefts) - Math.min(...iconLefts) <= 1, '阅读助手菜单图标左边缘不齐')
   for (const [key, index] of [['ArrowDown', 1], ['End', 5], ['Home', 0], ['ArrowUp', 5]]) {
@@ -255,7 +316,8 @@ try {
   await defaults.selectOption('custom')
   await page.locator('.settings-save').click()
   await page.locator('#url-error').waitFor()
-  await url.fill('https://chat.example.org/one')
+  const customHost = 'chat.'.repeat(12) + 'example.org'
+  await url.fill('https://' + customHost + '/one')
   await defaults.selectOption('claude')
   await closeSettings(true)
   assert.equal(await input.inputValue(), '保留这条草稿')
@@ -272,10 +334,10 @@ try {
   assert.equal(await page.evaluate(() => window.webMock.pages[1].phase), 'content')
   assert.equal(await page.locator('.web-pane').getAttribute('data-phase'), 'content')
   assert.equal(await page.locator('.web-slot .placard').count(), 0)
-  const paneColor = () => page.locator('.web-pane').evaluate(el => getComputedStyle(el).backgroundColor.match(/\d+/g).slice(0, 3).map(Number))
-  assert.deepEqual((await calls())[1].background, await paneColor())
+  const slotColor = () => page.locator('.web-slot').evaluate(el => getComputedStyle(el).backgroundColor.match(/\d+/g).slice(0, 3).map(Number))
+  assert.deepEqual((await calls())[1].background, await slotColor())
   await page.evaluate(() => { window.webMock.holdReady = false; window.webMock.state('ready') })
-  checks.push('正文到达即显示，整页尚未加载完成，原生底色取助手栏 RGB')
+  checks.push('正文到达即显示，整页尚未加载完成，原生底色取网页槽 RGB')
   const hostLabel = page.locator('.web-pane .ai-header .web-host')
   const changeHost = async host => {
     await page.evaluate(host => window.webMock.state('ready', undefined, host), host)
@@ -305,16 +367,9 @@ try {
   assert.deepEqual(await checkBounds(), initial)
   await changeHost('claude.ai')
   checks.push('跨站显示主机名，长主机名单行截断，返回原站后隐藏，网页槽位置不变')
-  const viewport = page.viewportSize()
-  await page.setViewportSize({ width: 1000, height: 680 })
-  await changeHost(longHost)
-  const minimum = await headerLayout()
-  assert.equal(minimum.header.width, 256)
-  assert(minimum.name.ellipsis && minimum.host.ellipsis)
-  await page.setViewportSize(viewport)
+  await checkMinimum(longHost)
   await changeHost('claude.ai')
   assert.deepEqual(await checkBounds(), initial)
-  checks.push('1000×680 下站名与主机名单行省略，六段与关闭均可点且不重叠、不越界')
   // 一排都在标题栏里：键盘在里面挪动不换站、不让网页让位。
   const beforeKeys = await calls()
   await button('关闭阅读助手').focus()
@@ -348,14 +403,17 @@ try {
     const root = document.documentElement.dataset
     return root.theme !== before && !root.themeTransition
   }, theme)
+  await setAppearance(page, { style: 'crystal' })
   await toggle()
   await checkBounds()
   const restored = (await calls()).findLast(call => call.show)
-  assert.deepEqual(restored.background, await paneColor())
+  assert.deepEqual(restored.background, await slotColor())
   assert.notDeepEqual(restored.background, (await calls())[1].background)
   assert.deepEqual((await commands()).filter(op => !['move', 'visible'].includes(op)), ['warm', 'open'])
   checks.push('保留草稿，释放附属栏，同站复用，切换主题后更新底色')
 
+  await setAppearance(page, { style: 'sketch' })
+  await checkBounds()
   await pdf.click({ button: 'right' })
   await page.getByRole('menuitem', { name: '为这份文档单独开阅读助手' }).click()
   await input.waitFor()
@@ -460,7 +518,7 @@ try {
 
   const wider = await drag('.panel-resizer', x => x - 86)
   assert(wider.width > initial.width + 60)
-  const left = await drag('.web-pane .spacer', () => 130)
+  const left = await drag('.web-pane .web-title', () => 130)
   assert(left.x < wider.x)
   await page.setViewportSize({ width: 1320, height: 820 })
   const unscaled = await checkBounds()
@@ -573,14 +631,23 @@ try {
 
   await segment('自定义').click()
   await checkSite(2, '自定义')
-  assert.equal(await page.locator('.web-name').textContent(), 'chat.example.org')
-  await changeHost('chat.example.org')
+  assert.equal(await page.locator('.web-name').textContent(), customHost)
+  await changeHost(customHost)
   assert.equal(await hostLabel.count(), 0)
   await changeHost('login.example.org')
   assert.equal(await hostLabel.textContent(), 'login.example.org')
+  const fullSize = page.viewportSize()
+  await page.setViewportSize({ width: 1000, height: 680 })
+  await changeHost(longHost)
+  const custom = await headerLayout()
+  assert(custom.name.ellipsis && custom.host.ellipsis)
+  await segment('自定义').hover()
+  await segment('自定义').click({ trial: true })
+  await page.setViewportSize(fullSize)
   await settings()
   await visible(false)
-  await url.fill('https://chat.example.org/two')
+  const changedUrl = 'https://' + customHost + '/two'
+  await url.fill(changedUrl)
   await closeSettings(true)
   await checkBounds()
   const changes = (await calls()).filter(call => /_(open|destroy)$/.test(call.command))
@@ -652,7 +719,7 @@ try {
   assert.equal((await commands()).filter(op => op === 'clear').length, 1)
   assert.deepEqual(await page.evaluate(() => window.webMock.pages), {})
   assert.equal(await defaults.inputValue(), 'claude')
-  assert.equal(await url.inputValue(), 'https://chat.example.org/two')
+  assert.equal(await url.inputValue(), changedUrl)
   await closeSettings(false)
   await input.waitFor()
   assert.equal(await page.locator('.web-pane').count(), 0)

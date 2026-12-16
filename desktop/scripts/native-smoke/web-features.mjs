@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { until } from '../ui-check/reader-actions.mjs'
 import { invoke, unusedPort } from './runtime.mjs'
 import { ipcDenied, withAssistantPage } from './web-assistant.mjs'
+import { slotGeometry } from './web-layout.mjs'
 
 export function downloadResponse(name, res, marker) {
   if (!['link', 'attachment'].includes(name)) return res.writeHead(404).end()
@@ -125,13 +126,14 @@ export function navigationOutcome(events, id, errorPage) {
 
 export async function checkWebFeatures({ page, downloads }, output) {
   const closedPort = await unusedPort()
-  return withAssistantPage(page, async ({ command, marker, waitFor, expectViews, events }) => {
+  return withAssistantPage(page, async ({ command, customUrl, marker, waitFor, expectViews, events }) => {
     await listen(page)
     await page.evaluate(text => navigator.clipboard.writeText(text), marker)
     const trace = { events, native: [], verified: [], action: 'open' }
     const save = () => writeFileSync(join(output, 'web-features.json'), JSON.stringify(trace, null, 2))
     save()
-    const id = await command('open', { site: 'custom' })
+    await page.evaluate(url => window.nativeSmoke.useCustomAssistant(url), customUrl)
+    let id
     async function snapshot() {
       trace.native = await page.evaluate(() => window.featureEvents)
       assert(!events.some(e => e.endsWith('-error')), events.join(', '))
@@ -148,10 +150,13 @@ export async function checkWebFeatures({ page, downloads }, output) {
       await command('paste', { id })
     }
     try {
+      await page.locator('.ai-toggle').click()
+      const ready = page.locator('.web-pane[data-site="custom"][data-phase="ready"] .web-frame .web-slot')
+      await ready.waitFor()
+      id = (await snapshot()).find(e => e.phase === 'ready').id
       await native('settings')
-      await command('move', { id, rect: { x: 40, y: 60, width: 640, height: 480 } })
-      await command('visible', { id, show: true })
       await waitFor('permissions')
+      trace.slot = (await slotGeometry(page)).slot
       for (const name of ['microphone', 'camera', 'notifications', 'clipboard-read']) {
         assert(events.includes(name + '-prompt'), events.join(', '))
       }
@@ -168,6 +173,9 @@ export async function checkWebFeatures({ page, downloads }, output) {
         await until(async () => downloaded(downloads, name, marker, await snapshot(), id), name + ' 下载')
         if (name === 'attachment') {
           await until(async () => navigationOutcome((await snapshot()).slice(start), id, false), '附件下载保留原页')
+          assert(await ready.isVisible())
+          assert.equal(await ready.locator('.placard').count(), 0)
+          assert.deepEqual((await slotGeometry(page)).slot, trace.slot)
         }
         trace.verified.push(name)
       }
@@ -191,6 +199,8 @@ export async function checkWebFeatures({ page, downloads }, output) {
       const beforeFailure = trace.native.length
       await trigger('offline')
       await until(async () => navigationOutcome((await snapshot()).slice(beforeFailure), id, true), '连接失败显示错误页')
+      await page.locator('.web-pane[data-phase="failed"] .web-slot .failed').waitFor()
+      assert.deepEqual((await slotGeometry(page)).slot, trace.slot)
       await assert.rejects(command('paste', { id }), /stale web assistant/)
       trace.verified.push('offline')
       const full = events.includes('fullscreen') ? '全屏进退' : '全屏未获准'
@@ -199,7 +209,10 @@ export async function checkWebFeatures({ page, downloads }, output) {
       return `链接、blob、附件落盘内容正确，附件保留原页，${dialogs}，四项权限状态与通知事件，两种新窗外送，${full}，刷新后 IPC 仍被拒，连接失败显示错误页`
     } finally {
       save()
-      await command('destroy', { id })
+      await page.locator('.web-pane .close-assistant').click()
+      await page.locator('.ai-panel').waitFor({ state: 'detached' })
+      await page.evaluate(() => window.nativeSmoke.restoreAssistant())
+      await page.waitForFunction(async () => (await window.__TAURI_INTERNALS__.invoke('plugin:webview|get_all_webviews')).length === 1)
     }
   }, marker => featurePage(marker, closedPort), [], downloadResponse)
 }

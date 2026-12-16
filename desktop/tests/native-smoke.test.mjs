@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 import { checkedExecutable, prepareChildEnvironment, clearSmokeDirectory, identifier, smokeDirectories } from '../scripts/native-smoke/runtime.mjs'
 import { checkDenied, checkTemporary, documentIds, plan, sampleLine, sampleText, writeSamples } from '../scripts/native-smoke/checks.mjs'
 import { checkBrowserPdf, publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
-import { checkChild, checkFrame } from '../scripts/native-smoke/web-layout.mjs'
+import { checkChild, checkFrame, decorations } from '../scripts/native-smoke/web-layout.mjs'
 import { canTrigger, downloaded, downloadResponse, featurePage, navigationOutcome, observed } from '../scripts/native-smoke/web-features.mjs'
 import { timingPage, visibleAfter } from '../scripts/native-smoke/web-timing.mjs'
 import { checkRelease, pastePage } from '../scripts/native-smoke/paste.mjs'
@@ -25,7 +25,7 @@ function workspace(t) {
 
 test('单项运行只准备必要的前置步骤，空库检查先于导入', () => {
   assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'capture-web', 'paste', 'web-timing'])
-  assert.deepEqual(plan(['web-features']).steps, ['launch', 'web-features'])
+  assert.deepEqual(plan(['web-features']).steps, ['launch', 'import', 'web-features'])
   assert.deepEqual(plan(['capture-web']).steps, ['launch', 'import', 'capture-web'])
   assert.deepEqual(plan(['web-timing']).steps, ['launch', 'import', 'web-timing'])
   assert.deepEqual(plan(['paste']).steps, ['launch', 'import', 'paste'])
@@ -447,14 +447,46 @@ test('Win32 以句柄区分主视图与助手，四边各允许一个物理像�
 
 test('一像素误差也不能越过外框，提示须位于控件与原生页上方', () => {
   const slot = [100, 60, 520, 800]
-  const tip = { name: 'Claude', placement: 'above', bottom: 14, anchor: 22 }
+  const tip = { name: 'Claude', placement: 'above', bottom: 14, anchor: 22, header: 16 }
   checkFrame([105, 60, 520, 800], slot, [tip])
   for (const [i, delta] of [-1, -1, 1, 1].entries()) {
     assert.throws(() => checkFrame(slot.with(i, slot[i] + delta), slot, [tip]), /外框/)
   }
-  for (const change of [{ placement: 'below' }, { bottom: 23 }, { anchor: 70, bottom: 61 }]) {
+  for (const change of [{ placement: 'below' }, { bottom: 17 }, { bottom: 23 }, { anchor: 70, header: 62, bottom: 61 }]) {
     assert.throws(() => checkFrame(slot, slot, [{ ...tip, ...change }]), /提示/)
   }
+})
+
+test('非整数缩放下回形针、胶带与外阴影分别测量，旋转后压入网页也报错', () => {
+  const box = { left: 30, top: 70, right: 400, bottom: 610 }
+  const slot = [38, 88, 500, 763]
+  const clip = { x: 28, y: 0, w: 23, h: 52, origin: '11.5px 13px', angle: -3 }
+  const tape = { x: 250, y: 10, w: 76, h: 21, origin: '38px 10.5px', angle: 2.5 }
+  const frame = { kind: 'sketch', scale: 1.25, box, clip, tape,
+    shadow: 'rgba(60, 50, 30, 0.22) 0.5px 1px 0px 0px, rgba(60, 50, 30, 0.22) 2px 3px 7px -3px' }
+  const parts = decorations(frame)
+  assert.equal(parts.length, 6)
+  checkFrame(slot, slot, [], parts)
+  const rotated = decorations({ ...frame, tape: { ...tape, y: 49 } })
+  assert.throws(() => checkFrame(slot, slot, [], rotated), /胶带/)
+})
+
+test('构成主义逐层定位裁切线和色标，报头和槽边墨线均在网页之外', () => {
+  const slot = [14, 64, 386, 536]
+  const frame = {
+    kind: 'constructivist', scale: 1, box: { left: 14, top: 64, right: 386, bottom: 536 },
+    header: { left: 0, right: 400, bottom: 50 }, rule: 3,
+    mount: { left: 0, top: 50, width: 400, height: 500 },
+    shadow: 'rgb(20, 20, 20) 0px 0px 0px 1px',
+    cuts: { sizes: Array(11).fill('7px 1px'), x: Array(11).fill('calc(100% - 2px)'), y: Array(11).fill('13px') },
+  }
+  const parts = decorations(frame)
+  assert.equal(parts.length, 16)
+  assert.deepEqual(parts[1].edges, [391, 63, 398, 64])
+  checkFrame(slot, slot, [], parts)
+  frame.cuts.x[4] = '12px'
+  frame.cuts.y[4] = '14px'
+  assert.throws(() => checkFrame(slot, slot, [], decorations(frame)), /裁切线/)
 })
 
 test('只接受目标目录下带隔离标识的 debug 程序，支持标识跨读取块', async t => {

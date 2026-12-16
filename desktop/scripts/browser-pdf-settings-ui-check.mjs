@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright'
-import { newSession, passed, ROOT, showLibrary, startVite, vitePort } from './ui-check/lib.mjs'
+import { newSession, passed, ROOT, setAppearance, showLibrary, startVite, vitePort } from './ui-check/lib.mjs'
 
 const checks = passed()
 const { server, origin } = await startVite(vitePort(1501))
@@ -15,6 +15,13 @@ try {
     const { browserPdfMock } = await import('/src/sdk/browser.ts')
     window.bridge = browserPdfMock
     window.writes = []
+    window.copies = []
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async writeText(text) {
+        if (window.failCopy) throw Error('denied')
+        window.copies.push(text)
+      },
+    } })
     const set = browserPdfMock.setEnabled
     browserPdfMock.setEnabled = async value => {
       window.writes.push(value)
@@ -29,18 +36,19 @@ try {
   const button = name => dialog.getByRole('button', { name, exact: true })
   const toggle = dialog.getByRole('checkbox', { name: '浏览器 PDF 跳转', exact: true })
   const install = button('安装扩展')
+  const guide = dialog.getByRole('list', { name: '安装步骤', exact: true })
   const writes = () => page.evaluate(() => window.writes)
   async function open(expected) {
     await page.getByRole('button', { name: '打开设置', exact: true }).click()
     await button('阅读').click()
     assert.equal(await toggle.isChecked(), expected)
+    assert.equal(await dialog.locator('.bridge-steps').count(), 0)
   }
   async function close(name) {
     await button(name).click()
     await dialog.waitFor({ state: 'detached' })
   }
   await open(false)
-  await install.click()
   assert.ok(await toggle.evaluate(input => {
     const row = input.closest('.bridge-row')
     const button = row.querySelector('button')
@@ -49,6 +57,12 @@ try {
       button.getBoundingClientRect().right < input.getBoundingClientRect().left &&
       Math.abs(previous.getBoundingClientRect().right - input.getBoundingClientRect().right) < 1
   }))
+  await install.click()
+  await guide.waitFor()
+  assert.deepEqual(await guide.locator('li > span').allTextContents(), [
+    '复制扩展页地址', '粘贴到地址栏，开启开发者模式', '加载已解压的扩展，选择已打开的文件夹', '打开上方开关',
+  ])
+  assert.equal(await guide.getByRole('listitem').count(), 4)
   assert.equal(await install.isDisabled(), true)
   assert.equal(await install.getAttribute('aria-busy'), 'true')
   await page.evaluate(() => window.finishFolder(false))
@@ -56,6 +70,18 @@ try {
   await install.click()
   await page.evaluate(() => window.finishFolder(true))
   await dialog.locator('.settings-error').waitFor({ state: 'detached' })
+  await toggle.focus()
+  for (const [name, key, address] of [['Chrome', 'Enter', 'chrome://extensions'], ['Edge', 'Space', 'edge://extensions']]) {
+    await page.keyboard.press('Tab')
+    assert(await button(name).evaluate(el => el === document.activeElement))
+    await page.keyboard.press(key)
+    await guide.getByRole('status').filter({ hasText: '已复制 ' + address }).waitFor()
+  }
+  await page.evaluate(() => { window.failCopy = true })
+  await button('Chrome').click()
+  await guide.getByText('复制失败', { exact: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.copies), ['chrome://extensions', 'edge://extensions'])
+  await page.evaluate(() => { window.failCopy = false })
   assert.equal(await toggle.isChecked(), false)
   await close('取消')
   checks.push('安装按钮与开关分离，打开期间禁用，失败后可以重试，不产生草稿。')
@@ -95,6 +121,25 @@ try {
   await close('取消')
   assert.deepEqual(await writes(), [true, false, false])
   checks.push('恢复默认等待保存，写入失败还原开关，重试后关闭登记。')
+
+  for (const style of ['sketch', 'constructivist', 'warm', 'glass', 'crystal']) {
+    await setAppearance(page, { style })
+    await open(false)
+    await install.click()
+    await page.evaluate(() => window.finishFolder(true))
+    await button('Chrome').click()
+    await guide.getByText('已复制 chrome://extensions', { exact: true }).waitFor()
+    await guide.scrollIntoViewIfNeeded()
+    assert(await guide.evaluate(list => {
+      const card = list.closest('.settings-group').getBoundingClientRect()
+      return [list, ...list.querySelectorAll('*')].every(node => {
+        const r = node.getBoundingClientRect()
+        return r.width > 0 && r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom
+      })
+    }), style + ' 安装步骤越界')
+    await close('取消')
+  }
+  checks.push('安装后显示具名四步列表，键盘复制两种地址，复制失败提示，五种风格不越出卡片。')
 
   const popup = origin + '/mock-popup/'
   for (const file of ['popup.html', 'popup.css', 'popup.js']) {

@@ -95,7 +95,11 @@ async function capture(page, theme) {
     await save(name + '-crop', clip)
   }
   const web = page.locator('.web-pane')
-  const mock = (phase, host) => page.evaluate(([phase, host]) => window.webMock.state(phase, undefined, host), [phase, host])
+  const mock = (phase, host) => web.evaluate((pane, [phase, host]) => {
+    const pages = window.webMock.pages
+    const id = Object.keys(pages).find(id => pages[id].site === pane.dataset.site)
+    window.webMock.state(phase, Number(id), host)
+  }, [phase, host])
   // 原生网页的替身：中性的浅色（深色）整页、几条灰条，盖在网页槽里面（槽的边框以内）。
   const standIn = on => page.evaluate(({ on, dark }) => {
     document.querySelector('.native-standin')?.remove()
@@ -142,11 +146,11 @@ async function capture(page, theme) {
   await mock('loading', '')
   await page.waitForFunction(() => !window.webMock.visible)
   await shot('22-web-loading', { crop: 900 })
-  await mock('ready', 'chatgpt.com')
+  await mock('content', 'chatgpt.com')
   await page.waitForFunction(() => window.webMock.visible)
   await standIn(true)
   await shot('23-web-shown', { crop: 560 })
-  await mock('ready', 'auth.openai.com')
+  await mock('content', 'auth.openai.com')
   await shot('24-web-host', { crop: 240, full: !light })
   await standIn(false)
   await mock('failed', 'auth.openai.com')
@@ -162,6 +166,7 @@ async function capture(page, theme) {
 
   // 一键换站：点 Claude（标题、方块、加载面跟着换）。
   await button(web, 'Claude').click()
+  await web.locator('[aria-pressed=true] .site-mark[data-site=claude]').waitFor()
   await page.waitForFunction(() => window.webMock.visible)
   await mock('loading', '')
   await shot('27-web-switch-claude', { crop: 900, full: false })
@@ -171,8 +176,8 @@ async function capture(page, theme) {
   await button(web, '关闭阅读助手').click()
   await web.waitFor({ state: 'detached' })
   await page.locator('.ai-toggle').click()
-  await web.waitFor()
-  await mock('ready', 'login.example.org')
+  await web.locator('.web-frame .web-mount .web-slot').waitFor()
+  await mock('content', 'login.example.org')
   await page.waitForFunction(() => window.webMock.visible)
   await standIn(true)
   await shot('28-narrow-web-host', { crop: 300, full: false })
@@ -228,7 +233,7 @@ async function capture(page, theme) {
       await page.waitForFunction(() => window.webMock.visible)
       await mock('loading', '')
       await shot(`41-${style}-web-loading`, { crop: 900 })
-      await mock('ready', 'gemini.google.com')
+      await mock('content', 'gemini.google.com')
       await page.waitForFunction(() => window.webMock.visible)
       await standIn(true)
       await shot(`42-${style}-web-shown`, { crop: 240, full: false })
@@ -246,7 +251,7 @@ async function capture(page, theme) {
   await switcher.click()
   await page.locator('.assistant-menu').getByRole('menuitemradio', { name: 'DeepSeek' }).click()
   await page.waitForFunction(() => window.webMock.visible)
-  await mock('ready', 'login.example.org')
+  await mock('content', 'login.example.org')
   await web.locator('.web-host').waitFor()
   await shot('33-minimum-web-host', { crop: 100, full: false })
 }

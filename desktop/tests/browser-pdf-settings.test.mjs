@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createBrowserPdfSettings } from '../src/settings/browserPdf.ts'
+import { createBrowserPdfSettings, EXTENSION_PAGES } from '../src/settings/browserPdf.ts'
 import { browserPdfMock } from '../src/sdk/browser.ts'
 
 test('登记草稿只在保存改动时写入，重开读取当前副本的登记', async () => {
@@ -65,7 +65,9 @@ test('打开扩展目录不改登记和草稿，完成或失败都解除忙碌�
   const bridge = createBrowserPdfSettings(api)
   await bridge.load()
   bridge.enabled = true
+  assert.equal(bridge.guide, false)
   const opening = bridge.showFolder()
+  assert.equal(bridge.guide, true)
   assert.equal(bridge.opening, true)
   folder.reject(new Error('missing'))
   assert.equal(await opening, '打开失败')
@@ -76,4 +78,19 @@ test('打开扩展目录不改登记和草稿，完成或失败都解除忙碌�
   assert.equal(bridge.enabled, true)
   assert.equal(bridge.original, false)
   assert.equal(bridge.dirty, true)
+})
+
+test('扩展页地址写完才提示成功，再次复制失败不保留旧提示', async () => {
+  const bridge = createBrowserPdfSettings(browserPdfMock)
+  const writes = []
+  for (const [name, url] of [['Chrome', 'chrome://extensions'], ['Edge', 'edge://extensions']]) {
+    const copy = bridge.copyPage(EXTENSION_PAGES[name], { async writeText(text) { writes.push(text) } })
+    assert.equal(bridge.copyStatus, '')
+    await copy
+    assert.equal(bridge.copyStatus, '已复制 ' + url)
+  }
+  await bridge.copyPage(EXTENSION_PAGES.Chrome, { async writeText() { throw Error('denied') } })
+  assert.equal(bridge.copyStatus, '复制失败')
+  assert.deepEqual(writes, ['chrome://extensions', 'edge://extensions'])
+  assert.equal(bridge.dirty, false)
 })

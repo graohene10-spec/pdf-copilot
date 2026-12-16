@@ -18,7 +18,7 @@ button:disabled{opacity:.4;cursor:default}
 .history-pop-enter-from,.history-pop-leave-to{opacity:0;transform:translateY(-6px) scale(.95)}
 .ai-header:has(.assistant-menu){z-index:var(--z-popover)}
 @container ai-header (max-width: 300px){
-  .ai-header > :is(.header-button,.assistant-switch,.task-summary,.learn-meter){margin-left:-2px}
+  .ai-header:where(:not(.web-header)) > :is(.header-button,.assistant-switch,.task-summary,.learn-meter){margin-left:-2px}
   .header-button{flex-basis:30px;width:30px}
 }
-@container ai-header (max-width: 240px){.ai-header > .manage-entry,.ai-header > .return-builtin{margin-left:-8px}}
+@container ai-header (max-width: 240px){.ai-header > .manage-entry{margin-left:-8px}}

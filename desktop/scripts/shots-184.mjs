@@ -1,5 +1,5 @@
 // npm run ui-check -- shots-184 out=../.astra/shots
-// 网页助手的顶栏和托板（0.10.184 的设计稿）：五种风格 × 深浅 × 加载中 / 已显示 / 失败，主人的宽度（约 800、1100）、默认宽度、
+// 网页助手的顶栏和细框（0.10.184 的设计稿）：五种风格 × 深浅 × 加载中 / 已显示 / 失败，主人的宽度（约 800、1100）、默认宽度、
 // 最小窗口（1000×680），内置助手顶栏里的开关和菜单，设置里的「浏览器 PDF 跳转」，图标的放大图。只拍图给人看。
 // 无头浏览器里没有原生网页：「已显示」那几张在网页槽的位置盖一块中性的替身页（灰条，不含任何站点的标志或名字）。
 // 只拍一部分（都可以写多个，逗号分隔）：
@@ -54,7 +54,7 @@ async function prepare(page, theme, style) {
   await page.getByRole('button', { name: '打开 ' + tempPdf, exact: true }).first().waitFor()
 }
 
-const taken = [], errors = [], blocked = []
+const taken = [], errors = [], blocked = [], measures = []
 async function capture(page, theme) {
   const light = theme === 'light'
   const suffix = light ? '' : '-dark'
@@ -77,8 +77,31 @@ async function capture(page, theme) {
     const x = Math.max(0, box.x - lead), y = Math.max(0, box.y - 10)
     return { x, y, width: Math.min(view.width - x, box.width + lead), height: Math.min(height || view.height, view.height - y) }
   }
+  // 量：顶栏高度、网页槽到这张纸（.ai-pane）和这一栏（.ai-panel）四边的距离、图标格和关闭的大小、站名和主机名是否看得见。
+  const measure = name => page.evaluate(name => {
+    const pane = document.querySelector('.web-pane')
+    if (!pane) return null
+    const box = el => el.getBoundingClientRect(), n = value => Math.round(value * 100) / 100
+    const p = box(pane), panel = box(pane.closest('.ai-panel')), header = box(pane.querySelector('.web-header')), slot = box(pane.querySelector('.web-slot'))
+    const cells = [...pane.querySelectorAll('.segment')].map(box), close = box(pane.querySelector('.close-assistant'))
+    const title = pane.querySelector('.web-title'), frame = title.getBoundingClientRect()
+    const seen = el => { if (!el) return null; const r = box(el); return r.width > 1 && r.top < frame.bottom - 2 && frame.width > 1 }
+    const label = pane.querySelector('.web-name'), host = pane.querySelector('.web-host')
+    return {
+      name, pane: n(p.width), panel: n(panel.width), header: n(header.height), top: n(slot.top - p.top),
+      left: n(slot.left - p.left), right: n(p.right - slot.right), bottom: n(p.bottom - slot.bottom),
+      panelLeft: n(slot.left - panel.left), panelRight: n(panel.right - slot.right), panelBottom: n(panel.bottom - slot.bottom),
+      share: n(slot.width * slot.height / (panel.width * panel.height)),
+      rows: new Set(cells.map(r => Math.round(r.top))).size, cells: cells.length,
+      cell: [n(Math.min(...cells.map(r => r.width))), n(Math.min(...cells.map(r => r.height)))], close: [n(close.width), n(close.height)],
+      inside: cells.every(r => r.left >= p.left - .5 && r.right <= close.left + .5) && close.right <= p.right + .5,
+      label: seen(label), clipped: label.scrollWidth > label.clientWidth + 1, host: seen(host),
+    }
+  }, name)
   async function shot(name, { crop = 0, full = false, top = false, pane = true } = {}) {
     await settle()
+    const measured = await measure(name + suffix)
+    if (measured) { measures.push(measured); console.log('量', JSON.stringify(measured)) }
     if (full) await save(name + '-full')
     if (!pane) return
     const clip = await paneClip(crop)
@@ -128,7 +151,7 @@ async function capture(page, theme) {
     await sleep(120)
   }
   const shown = async (host = '') => {
-    await mock('ready', host)
+    await mock('content', host)
     await page.waitForFunction(() => window.webMock.visible)
     await standIn(true)
   }
@@ -144,7 +167,7 @@ async function capture(page, theme) {
   for (const style of STYLES) {
     const tag = style === 'constructivist' ? 'cx' : style
     await setAppearance(page, { style })
-      await switcher.waitFor()
+    await switcher.waitFor()
     await setWidth(await defaultWidth())
 
     if (SCENES.includes('builtin')) {
@@ -182,10 +205,11 @@ async function capture(page, theme) {
     }
 
     if (SCENES.includes('widths')) {
-      for (const [width, site] of [[1100, 'Claude'], [575, 'Gemini'], [await defaultWidth(), 'DeepSeek'], [300, 'Claude']]) {
+      // 350：站名还在、主机名已经放不下（藏起来）的那一档。
+      for (const [width, site] of [[1100, 'Claude'], [575, 'Gemini'], [await defaultWidth(), 'DeepSeek'], [350, 'ChatGPT'], [300, 'Claude']]) {
         await setWidth(width)
         await toWeb(site)
-        await shown(width === 300 ? 'login.example.org' : '')
+        await shown(width === 300 ? 'login.example.org' : width === 350 ? 'auth.openai.com' : '')
         await shot(`${tag}-30-shown-${width}`, { crop: width > 1000 ? 0 : 620, full: width === 1100 })
         if (width === 300 || width === 1100) {
           await standIn(false)
@@ -287,7 +311,7 @@ async function icons(page, theme) {
   for (const style of STYLES) {
     const tag = style === 'constructivist' ? 'cx' : style
     await setAppearance(page, { style })
-      await switcher.click()
+    await switcher.click()
     const menu = page.locator('.assistant-menu')
     await menu.getByRole('menuitemradio', { name: 'ChatGPT' }).waitFor()
     await sleep(400)
@@ -338,7 +362,7 @@ try {
     }
   }
 } finally {
-  writeFileSync(join(out, 'shots.json'), JSON.stringify({ taken, errors, blocked }, null, 2))
+  writeFileSync(join(out, 'shots.json'), JSON.stringify({ taken, errors, blocked, measures }, null, 2))
   await browser?.close()
   await server.close()
 }

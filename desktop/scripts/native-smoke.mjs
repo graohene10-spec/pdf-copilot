@@ -71,7 +71,10 @@ async function run(args) {
     denied: () => checkDenied(app.page),
     'browser-pdf': () => checkBrowserPdf(app),
     temporary: () => checkTemporary(app.page, samples),
-    'web-features': () => checkWebFeatures(app, output),
+    async 'web-features'() {
+      await prepareReader()
+      return checkWebFeatures(app, output)
+    },
     async 'web-timing'() {
       if (separateTiming) {
         timing = await startTimingSites()
