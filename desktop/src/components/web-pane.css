@@ -1,22 +1,22 @@
-/* 网页助手这一栏：顶栏和网页的托板当一件东西来画。先是各风格共用的结构，再一种风格一节。
-   原生网页是一块盖在 .web-slot 上的矩形窗口：槽不画边框、不加圆角，看得见的东西都在槽外面
-  （.web-frame / .web-mount 上，或者槽的 box-shadow——阴影不改变槽的矩形）。 */
+/* 网页助手这一栏：一道细框、一行顶栏、铺满的网页。先是各风格共用的结构，再一种风格一节。
+   原生网页是一块盖在 .web-slot 上的矩形窗口：槽不画边框、不加圆角，看得见的线都在槽外面
+  （.web-pane / .web-frame / .web-mount 上，或者槽的 box-shadow——阴影不改变槽的矩形）。
+   槽到这一栏左、右、下三边只留画那道线的地方（不超过 4px）；顶栏任何宽度都只有一行、不超过 40px。 */
 
 /* ============ 结构 ============
    窄栏的规则一律查 web-frame 这层容器：顶栏自己就是 ai-header 容器，容器查询改不了容器本身（两层一样宽）。 */
 .web-frame{container:web-frame / inline-size;position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
 /* 主题给内置助手顶栏写的框、边距、底线、角标，这里一概不要：每种风格在下面自己画。 */
-.web-pane .web-header,:root[data-style] .web-pane .web-header{flex-wrap:wrap;align-content:center;height:auto;min-height:52px;margin:0;padding:0 8px 0 10px;gap:0 12px;border:0;border-radius:0;background:none;box-shadow:none}
+.web-pane .web-header,:root[data-style] .web-pane .web-header{flex-wrap:nowrap;height:40px;min-height:0;margin:0;padding:0 4px;gap:0 10px;border:0;border-radius:0;background:none;box-shadow:none}
 :root[data-style] .web-pane .web-header::before,:root[data-style] .web-pane .web-header::after{content:none}
-.web-title{flex:1;display:flex;flex-direction:column;justify-content:center;gap:1px;min-width:0;user-select:none;cursor:inherit}
-.web-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px;font-weight:650;letter-spacing:.1px;line-height:1.25;color:var(--ink)}
-.web-host{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.25;color:var(--muted)}
+/* 站名和主机名排成一行。这一行只有一行高，折下去的看不见：主机名连 64px 都分不到时折到第二行（也就是藏起来）；
+   再窄，站名自己省略；更窄（各风格自己的断点）站名也不显示，地方全留给六个图标和关闭。 */
+.web-title{flex:1;display:flex;flex-flow:row wrap;align-items:baseline;align-content:flex-start;gap:0 8px;height:28px;min-width:0;overflow:hidden;user-select:none;cursor:inherit}
+.web-name{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:650;letter-spacing:.1px;line-height:28px;color:var(--ink)}
+.web-host{flex:1 1 64px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.3;color:var(--muted)}
 .close-assistant{margin-left:auto}
-/* 窄栏：图标一排和关闭占第一行，站名（和主机名）落到第二行，成一行小字。 */
-@container web-frame (max-width: 372px){
-  .web-title{order:3;box-sizing:border-box;flex:none;width:100%;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:7px;padding:0 4px 8px}
-  .web-name{min-width:0;font-size:12.5px}
-  .web-host{flex:1;min-width:28px}
+@container web-frame (max-width: 300px){
+  .web-title{display:none}
 }
 .web-mount{position:relative;flex:1;min-height:0;display:flex}
 /* 槽：图标和站名落在上方约三分之一处（不是正中），失败时下面多出的文字和按钮不把它们顶走。 */
@@ -43,64 +43,42 @@
 }
 
 /* ============ 液态玻璃 / 新液态玻璃 ============
-   整栏是一块玻璃板：图标排在板子上沿的一道凹槽里，当前那格是浮起来的一粒；
-   网页是嵌进玻璃里的一块屏——四周留一圈玻璃边，屏沿一道暗线，外面一圈亮边。 */
-:root[data-style=glass] .web-pane .web-header{min-height:54px;padding:0 9px 0 10px}
-:root[data-style=glass] .web-mount{padding:0 10px 10px}
-:root[data-style=glass] .web-slot{background:var(--surface);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 18%,transparent),0 0 0 5px color-mix(in srgb,var(--glass-light) 40%,transparent),0 0 0 5.5px var(--hairline),0 14px 26px -14px rgb(0 0 0 / .4)}
-:root[data-style=glass][data-theme=dark] .web-slot{box-shadow:0 0 0 1px rgb(0 0 0 / .5),0 0 0 5px color-mix(in srgb,var(--glass-light) 22%,transparent),0 0 0 5.5px var(--hairline),0 14px 26px -14px rgb(0 0 0 / .6)}
+   整栏是一块玻璃板，上沿一行图标（排在一道凹槽里，当前那格是浮起来的一粒）；网页铺到离板边 4px（板自己的边 1px + 3px），
+   四周只描一道细线。板的圆角收到 10px：圆角再大，直角的网页就要顶出板的下面两个角。 */
+:root[data-style=glass] .web-pane{border-radius:10px}
+:root[data-style=glass] .web-mount{padding:0 3px 3px}
+:root[data-style=glass] .web-slot{background:var(--surface);box-shadow:0 0 0 1px color-mix(in srgb,var(--surface-ink) 24%,transparent)}
+:root[data-style=glass][data-theme=dark] .web-slot{box-shadow:0 0 0 1px rgb(255 255 255 / .2)}
 :root[data-style=glass] .placard-tile{background:var(--frost);border:1px solid var(--hairline);box-shadow:inset 0 1px 0 var(--glass-rim-soft),0 12px 24px -14px rgb(0 0 0 / .35)}
-/* 屏是实底：里面的字和按钮用主题自己的墨色，不跟着玻璃按底图改过的墨色走（同别处的实底内容）。 */
+/* 网页那一块是实底：里面的字和按钮用主题自己的墨色，不跟着玻璃按底图改过的墨色走（同别处的实底内容）。 */
 :root[data-style=glass] .web-slot{--ink:var(--surface-ink);--control-ink:var(--surface-ink);--secondary:var(--surface-secondary);--muted:var(--surface-muted);--glass-label-shadow:none;color:var(--surface-ink);text-shadow:none}
 :root[data-style=glass] .ai-pane[data-glass-ink] .web-slot{--frost:color-mix(in srgb,var(--surface-ink) 5%,transparent);--frost-hover:color-mix(in srgb,var(--surface-ink) 10%,transparent);--hairline:color-mix(in srgb,var(--surface-ink) 14%,transparent)}
-/* 深色的屏上，磨砂方片换成一块更深的底、一圈亮边：蓝色、橙色的标志在半亮的灰上看不清。 */
+/* 深色的底上，磨砂方片换成一块更深的底、一圈亮边：蓝色、橙色的标志在半亮的灰上看不清。 */
 :root[data-style=glass][data-theme=dark] .placard-tile{background:rgb(0 0 0 / .34);border-color:rgb(255 255 255 / .2);box-shadow:inset 0 1px 0 rgb(255 255 255 / .12),0 12px 24px -14px rgb(0 0 0 / .6)}
-@container web-frame (max-width: 300px){
-  :root[data-style=glass] .web-pane .web-header{padding:0 5px 0 6px}
-  :root[data-style=glass] .web-mount{padding:0 7px 7px}
-}
 
 /* ============ 暖色极简 ============
-   这一栏和左边的阅读区是同一张桌面：米色的底，上沿一排安静的图标（当前那个垫着一小片白纸），
-   网页是放在桌面上的一张白纸，和 PDF 的书页同一片纸影。 */
+   这一栏和左边的阅读区是同一种米色的底：上沿一行安静的图标（当前那个垫着一小片白纸），
+   网页是一张白纸，铺到离栏边 3px，四周一道细线，没有投影。 */
 :root[data-style=warm]:not([data-cx]) .web-frame{background:var(--reader)}
-:root[data-style=warm]:not([data-cx]) .web-pane .web-header{min-height:54px;padding:0 10px 0 14px}
-:root[data-style=warm]:not([data-cx]) .web-name{font-size:15px;font-weight:600}
-:root[data-style=warm]:not([data-cx]) .web-mount{padding:0 14px 14px}
-:root[data-style=warm]:not([data-cx]) .web-slot{background:var(--surface);box-shadow:0 0 0 .5px var(--warm-rule),0 1px 2px rgb(61 46 30 / .06),0 12px 32px -12px rgb(61 46 30 / .2)}
-:root[data-style=warm][data-theme=dark]:not([data-cx]) .web-slot{box-shadow:0 0 0 1px rgb(222 220 209 / .14),0 12px 32px -12px rgb(0 0 0 / .8)}
+:root[data-style=warm]:not([data-cx]) .web-pane .web-header{padding:0 4px 0 5px}
+:root[data-style=warm]:not([data-cx]) .web-name{font-size:14px;font-weight:600}
+:root[data-style=warm]:not([data-cx]) .web-mount{padding:0 3px 3px}
+:root[data-style=warm]:not([data-cx]) .web-slot{background:var(--surface);box-shadow:0 0 0 1px color-mix(in srgb,var(--surface-ink) 17%,transparent)}
+:root[data-style=warm][data-theme=dark]:not([data-cx]) .web-slot{box-shadow:0 0 0 1px rgb(222 220 209 / .16)}
 :root[data-style=warm]:not([data-cx]) .placard-tile{border-radius:22px;background:#fff;box-shadow:0 0 0 .5px var(--warm-rule),0 1px 2px rgb(61 46 30 / .06),0 14px 30px -14px rgb(61 46 30 / .3)}
 :root[data-style=warm][data-theme=dark]:not([data-cx]) .placard-tile{background:var(--surface-2);box-shadow:0 0 0 .5px var(--warm-rule),0 14px 30px -14px rgb(0 0 0 / .7)}
 :root[data-style=warm]:not([data-cx]) .placard-name{font-weight:600}
-@container web-frame (max-width: 372px){
-  :root[data-style=warm]:not([data-cx]) .web-name{font-size:13px}
-}
-@container web-frame (max-width: 300px){
-  :root[data-style=warm]:not([data-cx]) .web-pane .web-header{padding:0 6px 0 8px}
-  :root[data-style=warm]:not([data-cx]) .web-mount{padding:0 8px 8px}
-}
 
 /* ============ 构成主义 ============
-   印张上的一块版。上沿是报头：六个方格连成一条，当前那格是一块实心墨黑，脚下一截朱红；报头下一道三磅墨线。
-   下面是版台：网页和书页一样描一圈墨线，四角留裁切线，右下角一小条色标。 */
-:root[data-cx=constructivist][data-style][data-theme] .web-frame{--bed:14px;background:var(--reader)}
-:root[data-cx=constructivist][data-style][data-theme] .web-pane .web-header{min-height:48px;padding:0;gap:0 14px;background:var(--surface);border-bottom:3px solid var(--cx-rule)}
+   印张上的一栏。上沿是报头：六个方格连成一条，当前那格是一块实心墨黑、脚下一截朱红；报头下一道两磅墨线。
+   网页贴着这道线往下铺满，左边是这一栏自己的墨线，右边和下边各描一道墨线：四周就这一道线。 */
+:root[data-cx=constructivist][data-style][data-theme] .web-pane .web-header{height:40px;padding:0;gap:0 12px;background:var(--surface);border-bottom:2px solid var(--cx-rule)}
 :root[data-cx=constructivist][data-style][data-theme] .web-pane .web-header::after{content:none}
-:root[data-cx=constructivist][data-style][data-theme] .web-name{font-family:var(--cx-display);font-size:15px;font-weight:700;letter-spacing:.04em}
+:root[data-cx=constructivist][data-style][data-theme] .web-name{font-family:var(--cx-display);font-size:14.5px;font-weight:700;letter-spacing:.04em}
 :root[data-cx=constructivist][data-style][data-theme] .web-host{font-family:var(--cx-display);font-size:10.5px;letter-spacing:.05em}
-:root[data-cx=constructivist][data-style][data-theme] .web-pane .close-assistant{flex:none;width:46px;height:48px;border:0;border-left:1px solid var(--cx-hair);border-radius:0}
-:root[data-cx=constructivist][data-style][data-theme] .web-mount{padding:var(--bed)}
-:root[data-cx=constructivist][data-style][data-theme] .web-slot{background:var(--surface);box-shadow:0 0 0 1px var(--cx-hair-strong)}
-/* 裁切线：每个角两道短线，对着版的四条边，离版角 4px；右下一小条色标（墨、朱红、灰）。 */
-:root[data-cx=constructivist][data-style][data-theme] .web-mount::before{content:'';position:absolute;inset:0;pointer-events:none;--c:linear-gradient(var(--cx-hair-strong),var(--cx-hair-strong));--k:linear-gradient(var(--cx-rule),var(--cx-rule));--r:linear-gradient(var(--cx-red),var(--cx-red));--e:calc(var(--bed) - 1px);--l:calc(var(--bed) - 7px);--y:calc((var(--bed) - 4px) / 2);
-  background:
-    var(--c) left 2px top var(--e) / var(--l) 1px no-repeat,var(--c) left var(--e) top 2px / 1px var(--l) no-repeat,
-    var(--c) right 2px top var(--e) / var(--l) 1px no-repeat,var(--c) right var(--e) top 2px / 1px var(--l) no-repeat,
-    var(--c) left 2px bottom var(--e) / var(--l) 1px no-repeat,var(--c) left var(--e) bottom 2px / 1px var(--l) no-repeat,
-    var(--c) right 2px bottom var(--e) / var(--l) 1px no-repeat,var(--c) right var(--e) bottom 2px / 1px var(--l) no-repeat,
-    var(--k) right calc(var(--bed) + 36px) bottom var(--y) / 10px 4px no-repeat,
-    var(--r) right calc(var(--bed) + 24px) bottom var(--y) / 10px 4px no-repeat,
-    var(--c) right calc(var(--bed) + 12px) bottom var(--y) / 10px 4px no-repeat}
+:root[data-cx=constructivist][data-style][data-theme] .web-pane .close-assistant{flex:none;width:40px;height:38px;border:0;border-left:1px solid var(--cx-hair);border-radius:0}
+:root[data-cx=constructivist][data-style][data-theme] .web-mount{border:solid var(--cx-rule);border-width:0 1px 1px 0}
+:root[data-cx=constructivist][data-style][data-theme] .web-slot{background:var(--surface)}
 /* 加载面：一块墨黑的方版，标志反白；左上角压一块朱红。进度是一排方块，三格朱红一格一格地走。 */
 :root[data-cx=constructivist][data-style][data-theme] .placard-tile{width:88px;height:88px;border-radius:0;background:var(--cx-block);color:var(--cx-block-ink)}
 :root[data-cx=constructivist][data-style][data-theme] .placard-tile::before{content:'';position:absolute;left:-5px;top:-5px;width:14px;height:14px;background:var(--cx-red)}
@@ -109,56 +87,46 @@
 :root[data-cx=constructivist][data-style][data-theme] .placard-track i{width:22px;border-radius:0;background:repeating-linear-gradient(90deg,var(--cx-red) 0 6px,transparent 6px 8px);animation:cx-web-step 1.5s steps(8) infinite alternate}
 @keyframes cx-web-step{to{transform:translateX(64px)}}
 :root[data-cx=constructivist][data-style][data-theme] .failed p{font-family:var(--cx-display);font-weight:700;letter-spacing:.08em;color:var(--cx-red)}
-@container web-frame (max-width: 520px){
-  :root[data-cx=constructivist][data-style][data-theme] .web-pane .close-assistant{width:40px}
-}
-@container web-frame (max-width: 400px){
-  :root[data-cx=constructivist][data-style][data-theme] .web-title{order:3;box-sizing:border-box;flex:none;width:100%;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:8px;padding:5px 12px 6px;border-top:1px solid var(--cx-hair)}
-  :root[data-cx=constructivist][data-style][data-theme] .web-name{min-width:0;font-size:12.5px}
-  :root[data-cx=constructivist][data-style][data-theme] .web-host{flex:1;min-width:28px}
-  :root[data-cx=constructivist][data-style][data-theme] .web-pane .close-assistant{height:40px}
-}
-@container web-frame (max-width: 300px){
-  :root[data-cx=constructivist][data-style][data-theme] .web-mount{--bed:10px}
+@container web-frame (max-width: 344px){
+  :root[data-cx=constructivist][data-style][data-theme] .web-title{display:none}
   :root[data-cx=constructivist][data-style][data-theme] .web-pane .close-assistant{width:36px;flex-basis:36px}
 }
 
 /* ============ 铅笔草稿 ============
-   一块牛皮纸衬板，用回形针别在本子的这一页上，右上角压一条胶带：网页像一张贴上去的打印件，
-   衬板上沿留出一条，贴着一排圆贴纸（官方图标），旁边手写站名。 */
-:root[data-style=sketch] .web-pane{--mount:#e6d9b8;--mount-shade:rgb(60 50 30 / .22);--sticker:#fff}
-:root[data-style=sketch][data-theme=dark] .web-pane{--mount:#51483a;--mount-shade:rgb(0 0 0 / .45);--sticker:#f4efe2}
-:root[data-style=sketch] .web-frame{margin:15px clamp(9px,3.6%,16px) clamp(10px,3.6%,16px) clamp(9px,3.4%,14px);border-radius:2px;background:var(--mount);box-shadow:1.5px 2px 0 rgb(60 50 30 / .14),5px 9px 18px -7px rgb(60 50 30 / .42)}
-:root[data-style=sketch][data-theme=dark] .web-frame{box-shadow:1.5px 2px 0 rgb(0 0 0 / .3),5px 9px 18px -7px rgb(0 0 0 / .6)}
-/* 左边空出回形针的位置。 */
-:root[data-style=sketch] .web-pane .web-header{min-height:54px;padding:0 8px 0 40px}
-:root[data-style=sketch] .web-name{font-family:var(--font);font-size:21px;font-weight:400;line-height:1.1;overflow:clip;overflow-clip-margin:.45em;padding-left:2px}
-:root[data-style=sketch] .web-host{font-family:var(--font-hand-input);font-size:12.5px;padding-left:2px;color:color-mix(in srgb,var(--pencil) 72%,transparent)}
-:root[data-style=sketch] .web-mount{padding:0 10px 10px}
-/* 贴上去的那张纸：槽外一圈薄薄的纸影。 */
-:root[data-style=sketch] .web-slot{background:var(--paper);box-shadow:.5px 1px 0 var(--mount-shade),2px 3px 7px -3px var(--mount-shade)}
-/* 右上角压一条胶带，搭在衬板的上沿；栏窄了胶带跟着短，最窄时不贴。 */
-:root[data-style=sketch] .web-pane .web-header::before{content:'';position:absolute;inset:auto;border:0;border-radius:0;filter:none;top:-10px;right:clamp(46px,12cqw,66px);width:min(clamp(52px,16cqw,76px),max(0px,(100cqw - 262px) * 99));height:21px;background:var(--tape);box-shadow:0 1px 2px rgb(60 50 30 / .16);rotate:2.5deg;pointer-events:none;z-index:9}
-/* 窄栏：站名写在回形针旁边，贴纸排到下一行。 */
-@container web-frame (max-width: 470px){
-  :root[data-style=sketch] .web-pane .web-header{padding:2px 6px 6px 8px;gap:0 6px}
-  :root[data-style=sketch] .web-title{order:-1;box-sizing:border-box;flex:0 0 calc(100% - 44px);min-height:40px;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:0 8px;padding:11px min(58px,max(0px,(100cqw - 262px) * 99)) 0 32px}
-  :root[data-style=sketch] .web-name{min-width:0;font-size:19px}
-  :root[data-style=sketch] .web-host{flex:1;min-width:28px}
-  :root[data-style=sketch] .web-pane .close-assistant{order:0;margin-left:0}
-  :root[data-style=sketch] .web-pane .assistant-switch{order:1}
+   这一栏本身就是本子上的一张纸。沿着纸边用铅笔画一个框，把顶栏和网页框在一起，顶栏下面再画一道线：就这一个框。
+   图标直接画在纸上，当前那个用黄色荧光笔涂一下，旁边手写站名。纸上不画横线、页边线，也不别回形针（会压到网页上）。
+   框是四条边各画各的（每条只是一窄条过铅笔滤镜）：整圈一起过滤镜的话，拖这一栏的宽度时每一帧都要重算一整面。
+   铅笔线会抖 1.5px 左右：线画在纸边往里 1px 处，网页槽离纸边 4px、离顶栏下那道线 2px，原生网页盖不到线上。 */
+:root[data-style=sketch][data-theme] .web-pane{border-width:0;background-image:none}
+:root[data-style=sketch] .web-pane::after{content:none}
+:root[data-style=sketch] .web-pane::before,
+:root[data-style=sketch] .web-frame::before,
+:root[data-style=sketch] .web-frame::after,
+:root[data-style=sketch] .web-mount::before,
+:root[data-style=sketch] .web-mount::after{content:'';position:absolute;z-index:9;pointer-events:none;border:0 solid var(--pencil);opacity:.9;filter:url(#sk-pencil)}
+:root[data-style=sketch] .web-frame::before{left:0;right:0;top:1px;height:18px;border-top-width:1.6px}
+:root[data-style=sketch] .web-mount::after{left:0;right:0;bottom:1px;height:18px;border-bottom-width:1.6px}
+:root[data-style=sketch] .web-pane::before{top:0;bottom:0;left:1px;width:18px;border-left-width:1.6px}
+:root[data-style=sketch] .web-frame::after{top:0;bottom:0;right:1px;width:18px;border-right-width:1.6px}
+:root[data-style=sketch] .web-mount::before{left:2px;right:2px;top:-1.5px;height:18px;border-top-width:1.5px}
+:root[data-style=sketch] .web-pane .web-header{height:38px;padding:0 5px 0 7px;gap:0 9px}
+:root[data-style=sketch] .web-title{height:30px;gap:0 3px;padding-left:3px}
+/* 手写体的笔画会伸出字框（T 的一横、末尾的一撇）：右边留出一截，不然被裁掉。 */
+:root[data-style=sketch] .web-name{font-family:var(--font);font-size:21px;font-weight:400;letter-spacing:0;line-height:30px;padding-right:.32em}
+:root[data-style=sketch] .web-host{font-family:var(--font-hand-input);font-size:12.5px;color:color-mix(in srgb,var(--pencil) 72%,transparent)}
+:root[data-style=sketch] .web-mount{padding:2px 4px 4px}
+:root[data-style=sketch] .web-slot{background:var(--paper)}
+@container web-frame (max-width: 318px){
+  :root[data-style=sketch] .web-title{display:none}
 }
-@container web-frame (max-width: 262px){
-  :root[data-style=sketch] .web-mount{padding:0 6px 6px}
+@container web-frame (max-width: 300px){
+  :root[data-style=sketch] .web-pane .web-header{padding:0 4px 0 5px}
 }
 
-:root[data-style=sketch] .web-pane[data-site=custom] .web-name{overflow:hidden}
-
-/* 加载面：一张大圆贴纸，下面手写站名；一道红铅笔线一遍遍画过去。 */
-:root[data-style=sketch] .placard-tile{--site-mark-black:#000;width:92px;height:92px;border-radius:50%;background:var(--sticker);box-shadow:1px 1.5px 0 rgb(60 50 30 / .14),3px 6px 12px -5px rgb(60 50 30 / .34);rotate:-5deg}
-:root[data-style=sketch][data-theme=dark] .placard-tile{box-shadow:1px 1.5px 0 rgb(0 0 0 / .3),3px 6px 12px -5px rgb(0 0 0 / .6)}
-:root[data-style=sketch] .placard-tile:has(.plain){background:none;box-shadow:none;rotate:none}
-:root[data-style=sketch] .placard-name{margin-top:16px;font-family:var(--font);font-size:26px;font-weight:400;overflow:clip;overflow-clip-margin:.45em;padding:0 6px}
+/* 加载面：标志直接在纸上，下面手写站名；一道红铅笔线一遍遍画过去。 */
+:root[data-style=sketch] .placard-tile{width:72px;height:72px;border-radius:0}
+:root[data-style=sketch] .placard-name{margin-top:8px;font-family:var(--font);font-size:26px;font-weight:400;overflow:clip;overflow-clip-margin:.45em;padding:0 6px}
+:root[data-style=sketch] .web-pane[data-site=custom] .placard-name{overflow:hidden}
 :root[data-style=sketch] .placard{--sk-squiggle:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 9' preserveAspectRatio='none'%3E%3Cpath d='M2 5.5c6-4 9-4 14-.6s8 3.600 13 .2 9-3.800 14-.4 8 3.400 13 .2 9-3.600 14-.6 8 3 12 1.200 6-2.600 8-2.800' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E")}
 :root[data-style=sketch] .placard-track{--track-width:92px;height:9px;top:calc(100% + 12px);background:none}
 :root[data-style=sketch] .placard-track i{inset:0;width:auto;border-radius:0;background:var(--red-pencil,var(--accent));-webkit-mask:var(--sk-squiggle) center / 100% 100% no-repeat;mask:var(--sk-squiggle) center / 100% 100% no-repeat;animation:sk-underline 1.9s cubic-bezier(.5,0,.3,1) infinite}
