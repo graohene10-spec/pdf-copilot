@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { checkedExecutable, startApp } from './native-smoke/runtime.mjs'
 import { checkWebAssistant } from './native-smoke/web-assistant.mjs'
+import { checkWebFeatures } from './native-smoke/web-features.mjs'
 import { checkWebLayout } from './native-smoke/web-layout.mjs'
 import { startTimingSites, checkWebTiming } from './native-smoke/web-timing.mjs'
 import { checkPaste } from './native-smoke/paste.mjs'
@@ -29,7 +30,7 @@ async function run(args) {
   const root = resolve(tmpdir())
   const samples = mkdtempSync(join(root, 'kaizhi-smoke-'))
   let app, ids, canvas, timing
-  const separateTiming = selected.some(name => ['web-layout', 'web-assistant', 'paste'].includes(name))
+  const separateTiming = selected.some(name => ['web-features', 'web-layout', 'web-assistant', 'paste'].includes(name))
   async function prepareReader() {
     if (canvas) return canvas
     canvas = await openSamplePdf(app.page, ids[0])
@@ -58,6 +59,7 @@ async function run(args) {
     denied: () => checkDenied(app.page),
     'browser-pdf': () => checkBrowserPdf(app),
     temporary: () => checkTemporary(app.page, samples),
+    'web-features': () => checkWebFeatures(app, output),
     async 'web-timing'() {
       if (separateTiming) {
         await app.stop()

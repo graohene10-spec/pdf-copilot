@@ -38,6 +38,9 @@ test('顶栏接住建页期间的跳转，复用时恢复主机名，换站、�
   assert.equal(session.hostLabel.value, '')
   state('loading', 2, 'accounts.google.com')
   await session.layout(rect)
+  assert.equal(session.hostLabel.value, '')
+  state('content', 2, 'accounts.google.com')
+  await session.layout(rect)
   assert.equal(session.hostLabel.value, 'accounts.google.com')
   state('ready', 2, 'example.org')
   await session.layout(rect)
@@ -46,6 +49,31 @@ test('顶栏接住建页期间的跳转，复用时恢复主机名，换站、�
   assert.equal(session.hostLabel.value, 'example.org')
   await session.clear()
   assert.equal(session.hostLabel.value, '')
+})
+
+test('附件导航保留原页和主机名，撤销旧粘贴，错误页仍让位', async () => {
+  const { calls, session, state } = fixture()
+  await session.layout(rect)
+  await session.select('claude', '')
+  calls.length = 0
+  const nav = session.navigation.value
+  const stale = session.paste('claude', () => nav === session.navigation.value)
+  state('loading', 1, 'files.example.org')
+  await session.layout(rect)
+  assert.equal(session.phase.value, 'ready')
+  assert.equal(session.hostLabel.value, 'example.org')
+  state('ready')
+  await session.layout(rect)
+  await stale
+  assert.equal(session.navigation.value, nav + 1)
+  assert.deepEqual(calls, [])
+  await session.paste('claude', () => true)
+  state('loading', 1, 'offline.example.org')
+  await session.layout(rect)
+  state('failed', 1, 'offline.example.org')
+  await session.layout(rect)
+  assert.equal(session.phase.value, 'failed')
+  assert.deepEqual(calls, [['paste', 1], ['visible', 1, false]])
 })
 
 test('等待定位与显示完成才粘贴，载荷不进原生命令，过期动作不再派发', async () => {

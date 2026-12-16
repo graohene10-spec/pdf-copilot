@@ -67,7 +67,7 @@ function fixture(marker) {
   </script>`
 }
 
-export async function withAssistantPage(page, run, render = fixture, retained = []) {
+export async function withAssistantPage(page, run, render = fixture, retained = [], resource) {
   assert.equal(await invoke(page, 'plugin:app|identifier'), identifier)
   const marker = randomUUID()
   const events = []
@@ -81,6 +81,8 @@ export async function withAssistantPage(page, run, render = fixture, retained = 
         'Cache-Control': 'no-store',
         'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
       }).end(render(marker))
+    } else if (resource && req.method === 'GET' && req.url.startsWith('/' + marker + '/')) {
+      resource(req.url.slice(marker.length + 2), res, marker)
     } else res.writeHead(404).end()
   })
   const key = 'app.preferences.v1'

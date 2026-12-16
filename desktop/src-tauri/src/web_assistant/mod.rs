@@ -1,5 +1,7 @@
 mod paste;
 mod policy;
+#[cfg(debug_assertions)]
+mod smoke;
 mod windows;
 
 use crate::{db::Result, library_operation, AppState};
@@ -53,6 +55,12 @@ enum PopupSource {
     Login,
 }
 
+struct Load {
+    nav: u64,
+    state: WebState,
+    ready_host: Option<String>,
+}
+
 struct Page {
     id: u32,
     key: Site,
@@ -62,7 +70,7 @@ struct Page {
     focused: AtomicBool,
     popup: AtomicBool,
     next_external: Arc<Mutex<Instant>>,
-    load: Mutex<(u64, WebState)>,
+    load: Mutex<Load>,
 }
 
 impl Page {
@@ -72,7 +80,7 @@ impl Page {
             id, key, site, active: AtomicBool::new(true), visible: AtomicBool::new(false),
             focused: AtomicBool::new(false), popup: AtomicBool::new(false),
             next_external,
-            load: Mutex::new((0, state)),
+            load: Mutex::new(Load { nav: 0, state, ready_host: None }),
         }
     }
 
@@ -99,19 +107,46 @@ impl Page {
         if !self.active.load(SeqCst) { return None; }
         let mut load = self.load.lock().unwrap();
         if let Some(url) = url {
-            load.0 = nav;
-            load.1.host = url.host_str().unwrap().into();
-        } else if load.0 != nav || load.1.phase == Phase::Failed
-            || (phase == Phase::Content && load.1.phase != Phase::Loading) {
+            load.nav = nav;
+            load.state.host = url.host_str().unwrap().into();
+        } else if load.nav != nav || load.state.phase == Phase::Failed
+            || (phase == Phase::Content && load.state.phase != Phase::Loading) {
             return None;
         }
-        load.1.phase = phase;
-        Some(load.1.clone())
+        if phase != Phase::Loading {
+            load.ready_host = (phase == Phase::Ready).then(|| load.state.host.clone());
+        }
+        load.state.phase = phase;
+        Some(load.state.clone())
+    }
+
+    // ContentLoading（包括错误页）会清掉 ready_host。附件的 DownloadStarting
+    // 可能晚于导航结束，直接按原文档是否还在决定，不回退粘贴用的导航编号。
+    fn resume_unchanged(&self, nav: u64) -> Option<WebState> {
+        let mut load = self.load.lock().unwrap();
+        if !self.active.load(SeqCst) || load.nav != nav || load.state.phase != Phase::Loading {
+            return None;
+        }
+        load.state.host = load.ready_host.clone()?;
+        load.state.phase = Phase::Ready;
+        Some(load.state.clone())
+    }
+
+    fn complete(&self, nav: u64, success: bool) -> Option<WebState> {
+        if success {
+            self.transition(nav, Phase::Ready, None)
+        } else {
+            self.resume_unchanged(nav).or_else(|| self.transition(nav, Phase::Failed, None))
+        }
     }
 
     fn update(&self, app: &AppHandle, nav: u64, phase: Phase, url: Option<&Url>) {
         let Some(state) = self.transition(nav, phase, url) else { return };
-        if phase == Phase::Failed {
+        self.publish(app, state);
+    }
+
+    fn publish(&self, app: &AppHandle, state: WebState) {
+        if state.phase == Phase::Failed {
             self.visible.store(false, SeqCst);
             if let Some(view) = app.get_webview(&label(self.id)) {
                 let _ = restore_focus(&view, self);
@@ -124,7 +159,7 @@ impl Page {
     fn paste_target(&self) -> Option<u64> {
         let load = self.load.lock().unwrap();
         (self.active.load(SeqCst) && self.visible.load(SeqCst)
-            && !self.popup.load(SeqCst) && load.1.phase == Phase::Ready).then_some(load.0)
+            && !self.popup.load(SeqCst) && load.state.phase == Phase::Ready).then_some(load.nav)
     }
 }
 
@@ -238,6 +273,7 @@ async fn create(caller: &Webview, id: u32) -> Result<(Webview, Owner)> {
     let builder = WebviewBuilder::new(label(id), WebviewUrl::External("about:blank".parse().unwrap()))
         .focused(false)
         .disable_drag_drop_handler()
+        .zoom_hotkeys_enabled(true)
         .data_directory(dir.clone())
         .additional_browser_args("")
         .on_navigation(policy::allow)
@@ -274,11 +310,9 @@ pub async fn web_assistant_open(caller: Webview, site: Site, background: [u8; 3]
             db.get_setting("app.preferences.v1")).await?
     } else { None };
     let url = policy::start(site, prefs.as_deref())?;
-    // 启动器扫描完整标识，普通调试程序不能嵌入该字面量。
     #[cfg(debug_assertions)]
     let url = match site {
-        Site::Claude | Site::ChatGpt
-            if caller.config().identifier.rsplit_once('.') == Some(("dev.kaizhi", "smoke")) => {
+        Site::Claude | Site::ChatGpt if smoke::enabled(caller.app_handle()) => {
             let key = if site == Site::Claude { "KAIZHI_SMOKE_PORT_A" } else { "KAIZHI_SMOKE_PORT_B" };
             let port = std::env::var(key).map_err(error)?.parse::<u16>().map_err(error)?;
             Url::parse(&format!("http://127.0.0.1:{port}/")).map_err(error)?
@@ -433,6 +467,44 @@ mod tests {
         session.retire(1).unwrap();
         assert!(session.can_show(2));
         assert!(session.can_open(Site::DeepSeek));
+    }
+
+    #[test]
+    fn cancelled_download_keeps_only_the_previous_ready_document() {
+        let page = page(1, Site::Claude, &Session::default());
+        page.visible.store(true, SeqCst);
+        page.transition(1, Phase::Loading, Some(&page.site));
+        assert!(page.resume_unchanged(1).is_none());
+        page.transition(1, Phase::Ready, None);
+        let file = Url::parse("https://files.example.org/export").unwrap();
+        page.transition(2, Phase::Loading, Some(&file));
+        assert_eq!(page.paste_target(), None);
+        assert!(page.complete(1, false).is_none());
+        assert_eq!(page.complete(2, false).unwrap().host, "claude.ai");
+        assert_eq!(page.paste_target(), Some(2));
+        page.transition(3, Phase::Loading, Some(&file));
+        page.transition(3, Phase::Content, None);
+        assert!(page.resume_unchanged(3).is_none());
+        assert!(page.complete(3, false).unwrap().phase == Phase::Failed);
+        assert!(page.resume_unchanged(3).is_none());
+        assert_eq!(page.paste_target(), None);
+    }
+
+    #[test]
+    fn first_failure_and_error_documents_cannot_resume_or_accept_paste() {
+        let page = page(1, Site::Claude, &Session::default());
+        page.visible.store(true, SeqCst);
+        page.transition(1, Phase::Loading, Some(&page.site));
+        assert!(page.complete(1, false).unwrap().phase == Phase::Failed);
+        page.transition(2, Phase::Loading, Some(&page.site));
+        page.complete(2, true);
+        assert_eq!(page.paste_target(), Some(2));
+        page.transition(3, Phase::Loading, Some(&page.site));
+        assert!(page.transition(3, Phase::Failed, None).unwrap().phase == Phase::Failed);
+        assert!(page.complete(3, false).is_none());
+        assert_eq!(page.paste_target(), None);
+        page.transition(4, Phase::Loading, Some(&page.site));
+        assert!(page.complete(4, false).unwrap().phase == Phase::Failed);
     }
 
     #[test]

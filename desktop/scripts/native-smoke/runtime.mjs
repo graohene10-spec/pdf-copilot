@@ -37,14 +37,14 @@ export async function clearSmokeDirectory(dir) {
   return rm(path, { recursive: true, force: true, maxRetries: 10 })
 }
 
-async function debugPort() {
+export async function unusedPort() {
   const server = createServer()
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const { port } = server.address()
   server.close()
   await once(server, 'close')
-  return [1719, 1720, 1723, 1949, 1981].includes(port) ? debugPort() : port
+  return [1719, 1720, 1723, 1949, 1981].includes(port) ? unusedPort() : port
 }
 
 export async function prepareChildEnvironment(env, port, fresh) {
@@ -54,12 +54,14 @@ export async function prepareChildEnvironment(env, port, fresh) {
   }
   const [, local] = dirs
   const temp = join(local, 'Temp')
-  mkdirSync(temp, { recursive: true })
+  const downloads = join(temp, 'downloads')
+  mkdirSync(downloads, { recursive: true })
   const proxy = 'http://127.0.0.1:1'
   // 由 Tauri 按隔离标识分配主资料和助手资料，进程级覆盖会合并两者。
   const { WEBVIEW2_USER_DATA_FOLDER, ...childEnv } = env
   return {
     ...childEnv, TEMP: temp, TMP: temp,
+    KAIZHI_SMOKE_DOWNLOAD_DIR: downloads,
     HTTP_PROXY: proxy, HTTPS_PROXY: proxy, ALL_PROXY: proxy, NO_PROXY: 'localhost,127.0.0.1',
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-background-networking --proxy-server=${proxy}`,
   }
@@ -77,7 +79,7 @@ async function waitFor(child, description, probe) {
 }
 
 export async function startApp(fresh, timingPorts) {
-  const port = await debugPort()
+  const port = await unusedPort()
   const exe = await checkedExecutable(process.env.CARGO_TARGET_DIR)
   const env = await prepareChildEnvironment(process.env, port, fresh)
   if (timingPorts) {
@@ -122,7 +124,7 @@ export async function startApp(fresh, timingPorts) {
     })
     page.setDefaultTimeout(15_000)
     assert.equal(await invoke(page, 'plugin:app|identifier'), identifier)
-    return { page, stop, pid: child.pid, forwardPdf }
+    return { page, stop, pid: child.pid, forwardPdf, downloads: env.KAIZHI_SMOKE_DOWNLOAD_DIR }
   } catch (error) {
     await stop()
     throw error
