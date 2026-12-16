@@ -130,7 +130,7 @@ const choice = ref<{ mode: Mode; defaultAssistant: Mode }>()
 const assistantMode = computed(() => following.value && choice.value ? choice.value.mode : assistantOnOpen(preferences.value.assistant, choice.value))
 const aiOpen = computed(() => !!active.value && routeAssistant(aiPanels.value, active.value.id, assistantMode.value).kind === 'reuse')
 const web = createWebSession(webApi, () => {
-  const { backgroundColor } = getComputedStyle(document.querySelector('.web-pane')!)
+  const { backgroundColor } = getComputedStyle(document.querySelector('.web-slot')!)
   const { rgb: [r, g, b] } = materialColor(backgroundColor)
   return [Math.round(r), Math.round(g), Math.round(b)]
 })

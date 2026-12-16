@@ -39,7 +39,7 @@ const own = computed(() => mark.value?.onDark ? `var(--site-mark-black, ${mark.v
 .site-mark.painted image{opacity:var(--site-mark-paint,1)}
 .site-mark.painted path{opacity:calc(1 - var(--site-mark-paint,1))}
 @media(forced-colors:active){
-  .site-mark path{fill:CanvasText;opacity:1}
+  .site-mark[data-site] path{fill:CanvasText;opacity:1}
   .site-mark.painted image{display:none}
 }
 </style>

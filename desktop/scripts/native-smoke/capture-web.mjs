@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { sampleText } from './checks.mjs'
 import { cropPoints, focusReader, observePaste, selectText, verifyRelease } from './paste.mjs'
 import { ipcDenied, withAssistantPage } from './web-assistant.mjs'
-import { checkChild, slotGeometry, windows } from './web-layout.mjs'
+import { checkChild, checkMount, slotGeometry, windows } from './web-layout.mjs'
 
 const styles = ['sketch', 'glass']
 const sequence = styles.flatMap(() => ['image', 'image', 'image', 'text'])
@@ -84,10 +84,11 @@ export async function checkCaptureWeb({ page, pid }, canvas, width) {
     let child
     async function measure() {
       const views = await windows(pid)
-      const { expected } = await slotGeometry(page)
+      const geometry = await slotGeometry(page)
       console.log('capture-web HWND', JSON.stringify(views))
-      child = checkChild(views, baseline[0].hwnd, child, expected)
-      return expected
+      child = checkChild(views, baseline[0].hwnd, child, geometry.expected)
+      checkMount(geometry, views.find(view => view.hwnd === child).edges)
+      return geometry.expected
     }
     const expectedPastes = []
     async function delivered(kind) {
@@ -105,7 +106,7 @@ export async function checkCaptureWeb({ page, pid }, canvas, width) {
       await waitFor('focused')
       for (const style of styles) {
         await page.evaluate(style => window.nativeSmoke.captureStyle(style), style)
-        await page.locator('html[data-style="' + style + '"]:not([data-theme-transition]):not([data-pane-motion]) .web-slot').waitFor()
+        await page.locator('html[data-style="' + style + '"]:not([data-view-switch]):not([data-theme-transition]):not([data-pane-motion]) .web-slot').waitFor()
         const initial = await measure()
         const actual = (await panel.boundingBox()).width
         const viewport = await page.evaluate(() => innerWidth)

@@ -35,7 +35,7 @@ onBeforeUnmount(() => detach())
         <button type="button" class="header-button close-assistant" aria-label="关闭阅读助手" data-tip="关闭阅读助手" data-tip-above @pointerdown.stop @click="emit('close')"><AppIcon name="close" :size="15" /></button>
       </header>
       <div class="web-mount">
-        <div ref="slot" class="web-slot" :class="{ 'has-content': hasContent }">
+        <div ref="slot" class="web-slot">
           <div v-if="uncovered && !hasContent" class="placard">
             <span class="placard-tile" aria-hidden="true"><SiteMark :mode="mode" :size="52" /></span>
             <strong class="placard-name">{{ name }}</strong>

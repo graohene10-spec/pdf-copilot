@@ -11,10 +11,11 @@ window.nativeSmoke = {
       prefs.appearance = appearance
     }
     Object.assign(assistant, { customUrl, defaultAssistant: 'custom' })
+    return appearance.style
   },
-  layoutStyle() {
+  layoutStyle(style) {
     const prefs = useSettings().preferences.value
-    prefs.appearance = { ...prefs.appearance, style: 'constructivist' }
+    prefs.appearance = { ...prefs.appearance, style }
     // 已打开的栏保持自定义站。返回内置后，下一项冒烟仍能用默认值重新开栏。
     prefs.assistant.defaultAssistant = 'builtin'
   },

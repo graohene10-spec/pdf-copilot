@@ -55,7 +55,11 @@ export function installTooltips(root: HTMLElement): () => void {
     const box = { width: tip.offsetWidth, height: tip.offsetHeight }
     let top = anchor.bottom + GAP
     let placement = 'below'
-    if (above || top + box.height > win.innerHeight - MARGIN) { top = anchor.top - GAP - box.height; placement = 'above' }
+    if (above || top + box.height > win.innerHeight - MARGIN) {
+      const header = above && element.closest('.web-header')
+      top = (header ? header.getBoundingClientRect().top : anchor.top) - GAP - box.height
+      placement = 'above'
+    }
     let min = MARGIN, max = win.innerWidth - box.width - MARGIN
     if (bound) { min = Math.max(min, bound.left + MARGIN); max = Math.min(max, bound.right - box.width - MARGIN) }
     const left = Math.max(min, Math.min(max, anchor.left + anchor.width / 2 - box.width / 2))

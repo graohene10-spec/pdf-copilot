@@ -15,8 +15,8 @@
 /* 窄栏：图标一排和关闭占第一行，站名（和主机名）落到第二行，成一行小字。 */
 @container web-frame (max-width: 372px){
   .web-title{order:3;box-sizing:border-box;flex:none;width:100%;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:7px;padding:0 4px 8px}
-  .web-name{flex:none;max-width:100%;font-size:12.5px}
-  .web-host{flex:1;min-width:0}
+  .web-name{min-width:0;font-size:12.5px}
+  .web-host{flex:1;min-width:28px}
 }
 .web-mount{position:relative;flex:1;min-height:0;display:flex}
 /* 槽：图标和站名落在上方约三分之一处（不是正中），失败时下面多出的文字和按钮不把它们顶走。 */
@@ -114,14 +114,12 @@
 }
 @container web-frame (max-width: 400px){
   :root[data-cx=constructivist][data-style][data-theme] .web-title{order:3;box-sizing:border-box;flex:none;width:100%;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:8px;padding:5px 12px 6px;border-top:1px solid var(--cx-hair)}
-  :root[data-cx=constructivist][data-style][data-theme] .web-name{flex:none;max-width:100%;font-size:12.5px}
-  :root[data-cx=constructivist][data-style][data-theme] .web-host{flex:1;min-width:0}
+  :root[data-cx=constructivist][data-style][data-theme] .web-name{min-width:0;font-size:12.5px}
+  :root[data-cx=constructivist][data-style][data-theme] .web-host{flex:1;min-width:28px}
   :root[data-cx=constructivist][data-style][data-theme] .web-pane .close-assistant{height:40px}
 }
 @container web-frame (max-width: 300px){
   :root[data-cx=constructivist][data-style][data-theme] .web-mount{--bed:10px}
-}
-@container web-frame (max-width: 300px){
   :root[data-cx=constructivist][data-style][data-theme] .web-pane .close-assistant{width:36px;flex-basis:36px}
 }
 
@@ -145,14 +143,16 @@
 @container web-frame (max-width: 470px){
   :root[data-style=sketch] .web-pane .web-header{padding:2px 6px 6px 8px;gap:0 6px}
   :root[data-style=sketch] .web-title{order:-1;box-sizing:border-box;flex:0 0 calc(100% - 44px);min-height:40px;flex-direction:row;justify-content:flex-start;align-items:baseline;gap:0 8px;padding:11px min(58px,max(0px,(100cqw - 262px) * 99)) 0 32px}
-  :root[data-style=sketch] .web-name{flex:none;max-width:100%;font-size:19px}
-  :root[data-style=sketch] .web-host{flex:1;min-width:0}
+  :root[data-style=sketch] .web-name{min-width:0;font-size:19px}
+  :root[data-style=sketch] .web-host{flex:1;min-width:28px}
   :root[data-style=sketch] .web-pane .close-assistant{order:0;margin-left:0}
   :root[data-style=sketch] .web-pane .assistant-switch{order:1}
 }
 @container web-frame (max-width: 262px){
   :root[data-style=sketch] .web-mount{padding:0 6px 6px}
 }
+
+:root[data-style=sketch] .web-pane[data-site=custom] .web-name{overflow:hidden}
 
 /* 加载面：一张大圆贴纸，下面手写站名；一道红铅笔线一遍遍画过去。 */
 :root[data-style=sketch] .placard-tile{--site-mark-black:#000;width:92px;height:92px;border-radius:50%;background:var(--sticker);box-shadow:1px 1.5px 0 rgb(60 50 30 / .14),3px 6px 12px -5px rgb(60 50 30 / .34);rotate:-5deg}

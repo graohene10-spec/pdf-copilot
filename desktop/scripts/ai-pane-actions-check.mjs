@@ -56,8 +56,19 @@ const geometry = () => pane().evaluate(element => {
 // 最小窗口 1000×680 下顶栏不挤：标题不和「N 进行中」叠在一起、留得下可读的宽度，新对话 / 关闭键不被挤出顶栏。
 // （整理检查脚本时查出来、标成已知问题的那一条，fix-178 修好了，恢复成正常断言。）
 async function assertLayout(label) {
-  await page.mouse.move(5, 5); await page.waitForTimeout(200);
+  const switcher = pane().locator('.switch-button');
+  await switcher.click({ trial: true });
+  await page.mouse.move(5, 5);
   const value = await geometry();
+  assert.equal(value.header.width, 256, '铅笔草稿最小窗口的内置顶栏宽度');
+  assert.equal(await switcher.locator('.site-mark').count(), 1);
+  assert.ok(await switcher.evaluate(button => {
+    const r = button.getBoundingClientRect(), icon = button.querySelector('.site-mark').getBoundingClientRect();
+    const header = button.closest('.ai-header').getBoundingClientRect();
+    return r.width >= 30 && r.left >= header.left && r.right <= header.right && r.top >= header.top && r.bottom <= header.bottom
+      && icon.width > 0 && icon.height > 0 && icon.left >= r.left && icon.right <= r.right && icon.top >= r.top && icon.bottom <= r.bottom
+      && button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }), '最小窗口的内置助手开关和图标完整可点');
   const header = { label, header: value.header, title: value.title, summary: value.summary, summaryText: value.summaryText, clear: value.clear, close: value.close };
   assert.equal(value.headingCount, 0, 'There is no separate assistant title row.');
   // 顶栏挤的时候按钮收到 30px 宽（AiPane.vue 的 @container ai-header (max-width: 300px)：.header-button 30px，fix-178），高度不变。

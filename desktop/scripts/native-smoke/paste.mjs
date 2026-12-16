@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { sampleLine, sampleText } from './checks.mjs'
 import { ipcDenied, withAssistantPage } from './web-assistant.mjs'
+import { slotGeometry } from './web-layout.mjs'
 import { invoke } from './runtime.mjs'
 
 export function observePaste(input, expected, report, sequence = ['image', 'text']) {
@@ -149,12 +150,15 @@ export async function checkPaste(page, canvas) {
     await page.evaluate(url => window.nativeSmoke.useCustomAssistant(url), customUrl)
     try {
       await page.locator('.ai-toggle').click()
+      const slot = panel.locator('.web-pane .web-frame > .web-mount > .web-slot')
       await panel.locator('.ai-body, .web-pane .web-slot').waitFor()
-      assert(await panel.locator('.web-pane .web-slot').isVisible(),
+      assert(await slot.isVisible(),
         await panel.locator('.assistant-switch').count() ? '已接入切换器，但未进入自定义网页助手' : '当前构建缺少网页助手入口，无法检查粘贴')
       await waitFor('focused')
       await waitFor('denied')
       await panel.locator('.web-pane[data-phase="ready"] .web-slot').waitFor()
+      const initial = await slotGeometry(page)
+      assert.deepEqual(initial.expected, initial.slot)
       const views = await invoke(page, 'plugin:webview|get_all_webviews')
       assert.match(views.map(v => v.label).sort().join(','), /^assistant-web-\d+,main$/)
       const reports = () => events.filter(name => !['focused', 'denied'].includes(name))
@@ -171,6 +175,7 @@ export async function checkPaste(page, canvas) {
       await waitFor('text-2-0')
       await sleep(500)
       assert.deepEqual(reports(), ['image-1-0', 'text-2-0'])
+      assert.deepEqual((await slotGeometry(page)).slot, initial.slot)
       return '右划截图与选区提问各粘贴一次，图片和原文匹配，提交 0 次'
     } finally {
       await page.evaluate(() => window.nativeSmoke.restoreAssistant())

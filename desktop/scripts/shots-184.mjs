@@ -128,7 +128,7 @@ async function capture(page, theme) {
     await sleep(120)
   }
   const shown = async (host = '') => {
-    await mock('ready', host)
+    await mock('content', host)
     await page.waitForFunction(() => window.webMock.visible)
     await standIn(true)
   }
@@ -144,7 +144,7 @@ async function capture(page, theme) {
   for (const style of STYLES) {
     const tag = style === 'constructivist' ? 'cx' : style
     await setAppearance(page, { style })
-      await switcher.waitFor()
+    await switcher.waitFor()
     await setWidth(await defaultWidth())
 
     if (SCENES.includes('builtin')) {
@@ -287,7 +287,7 @@ async function icons(page, theme) {
   for (const style of STYLES) {
     const tag = style === 'constructivist' ? 'cx' : style
     await setAppearance(page, { style })
-      await switcher.click()
+    await switcher.click()
     const menu = page.locator('.assistant-menu')
     await menu.getByRole('menuitemradio', { name: 'ChatGPT' }).waitFor()
     await sleep(400)

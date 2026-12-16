@@ -8,7 +8,7 @@ import { SCENES } from '../sketch/manifolds'
 import { CX_LOOPS } from '../background/loops'
 import { renderGuard, type RenderFailure } from '../sdk'
 import { browserPdf } from '../sdk/browserPdf'
-import { createBrowserPdfSettings } from '../settings/browserPdf'
+import { createBrowserPdfSettings, EXTENSION_PAGES } from '../settings/browserPdf'
 import { greetingFor } from '../ai/greeting'
 import { importFontFiles, forgetFontFile, registerCustomFonts } from '../ui/custom-fonts'
 import { vLiquidSelection } from '../ui/liquid-selection'
@@ -52,21 +52,10 @@ let imageRequest = 0
 const status = ref('')
 const bridge = createBrowserPdfSettings(browserPdf)
 const pageStatus = computed(() => status.value || (tab.value === 'reading' && bridge.original === null ? '登记失败' : ''))
-// 点了「安装扩展」（打开扩展所在的文件夹）以后，这一行下面列出接下来的四步。
-const bridgeGuide = ref(false)
-const EXTENSION_PAGES = { Chrome: 'chrome://extensions', Edge: 'edge://extensions' } as const
-const copiedPage = ref('')
 async function openExtension() {
   status.value = ''
-  bridgeGuide.value = true
   const error = await bridge.showFolder()
   if (error && tab.value === 'reading') status.value = error
-}
-// 设计稿：这两个按钮应当直接在那个浏览器里打开它的扩展页（chrome:// 地址只有浏览器自己打得开，要原生一侧去启动浏览器）。
-// 接上之前先把地址复制到剪贴板，并在这一步后面显示地址。
-async function openExtensionsPage(name: keyof typeof EXTENSION_PAGES) {
-  copiedPage.value = name
-  await navigator.clipboard.writeText(EXTENSION_PAGES[name]).catch(() => {})
 }
 const recording = ref<ShortcutAction | null>(null)
 const captureError = ref('')
@@ -545,9 +534,13 @@ function failureText(item: RenderFailure) {
                 <input id="pdf-bridge" v-model="bridge.enabled" type="checkbox" :disabled="saving || bridge.original === null" @change="status = ''" />
               </span>
             </div>
-            <ol v-if="bridgeGuide" class="bridge-steps" aria-label="安装步骤">
-              <li><span>打开扩展页</span><button v-for="(address, name) in EXTENSION_PAGES" :key="name" type="button" class="row-button" @click="openExtensionsPage(name)">{{ name }}</button><code v-if="copiedPage" role="status">已复制 {{ EXTENSION_PAGES[copiedPage as keyof typeof EXTENSION_PAGES] }}</code></li>
-              <li><span>开启开发者模式</span></li>
+            <ol v-if="bridge.guide" class="bridge-steps" aria-label="安装步骤">
+              <li>
+                <span>复制扩展页地址</span>
+                <button v-for="(address, name) in EXTENSION_PAGES" :key="name" type="button" class="row-button" @click="bridge.copyPage(address)">{{ name }}</button>
+                <code v-if="bridge.copyStatus" role="status">{{ bridge.copyStatus }}</code>
+              </li>
+              <li><span>粘贴到地址栏，开启开发者模式</span></li>
               <li><span>加载已解压的扩展，选择已打开的文件夹</span></li>
               <li><span>打开上方开关</span></li>
             </ol>
