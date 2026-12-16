@@ -15,6 +15,7 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
   const index = createReferenceIndex({ outline }), detector = outline.length ? null : createOutlineDetector(), pause = pacer(12)
   let textless = true
   async function addPage(text: PageText) {
+    globalThis.ocrTrial?.text(text.page, text.items)
     if (textless) textless = !text.items.some(item => item.str?.trim())
     const arranged = layout(text)
     index.addPage(text, arranged)
@@ -36,7 +37,9 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
     page = next
   }
   if (previous) await addPage(previous)
-  return { links: index.finish().links, textless, outline: detector?.finish() }
+  const { links, definitions } = index.finish()
+  globalThis.ocrTrial?.references(links, definitions.length)
+  return { links, textless, outline: detector?.finish() }
 }
 
 /** 在一页的链接层里铺引用按钮。位置按页面大小的百分比记：页面先拉伸着等重画时也对得上。 */

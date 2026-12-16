@@ -1,7 +1,11 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useSettings } from '../../src/settings/index.ts'
+import { createOcrTrial } from './ocr-metrics.mjs'
 
 window.nativeSmoke = {
+  watchOcr(reader) {
+    globalThis.ocrTrial = createOcrTrial(reader)
+  },
   useCustomAssistant(customUrl) {
     const prefs = useSettings().preferences.value
     const { assistant, appearance } = prefs

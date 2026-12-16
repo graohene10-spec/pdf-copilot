@@ -67,6 +67,7 @@ export async function scanPage(page: PDFPageProxy, info: OcrLanguages, language:
   { raster = render, recognize = recognizeGray, onInk }: {
     raster?: typeof render, recognize?: typeof recognizeGray, onInk?: () => void
   } = {}) {
+  const measured = globalThis.ocrTrial?.timePage(page.pageNumber)
   const viewport = page.getViewport({ scale: 1 })
   const size = (dpi: number) => ocrImageSize(viewport.width * dpi / 72, viewport.height * dpi / 72, info.maxImageDimension)
   const high = size(300), low = size(200)
@@ -74,6 +75,7 @@ export async function scanPage(page: PDFPageProxy, info: OcrLanguages, language:
   if (!current()) return
   if (!gray) return { items: [], styles: {}, lang: language }
   onInk?.()
+  globalThis.ocrTrial?.ink()
   let main = await recognize(gray, high.width, high.height, language)
   if (!current()) return
   const english = info.languages.find(tag => /^en(-|$)/i.test(tag))
@@ -89,5 +91,7 @@ export async function scanPage(page: PDFPageProxy, info: OcrLanguages, language:
     if (small) other = await recognize(small, low.width, low.height, language)
     if (!current()) return
   }
-  return ocrContent(main, other, viewport, language)
+  const content = ocrContent(main, other, viewport, language)
+  measured?.(content.items, language)
+  return content
 }

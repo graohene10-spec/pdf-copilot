@@ -73,7 +73,7 @@ async function run(args) {
     },
     denied: () => checkDenied(app.page),
     'browser-pdf': () => checkBrowserPdf(app),
-    ocr: () => checkOcr(app.page, samples),
+    ocr: () => checkOcr(app.page, samples, output),
     temporary: () => checkTemporary(app.page, samples),
     async 'web-features'() {
       await prepareReader()

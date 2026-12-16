@@ -49,6 +49,7 @@ export function visibleOcr(viewer: Viewer, id: string, identity: Promise<string 
   const rest = () => Math.max(lastAction, viewer.lastScroll) + 200 - performance.now()
 
   async function start() {
+    globalThis.ocrTrial?.begin(pdf.numPages)
     const info = await ocrLanguages()
     if (!info.languages.length) return
     const book = await identity
@@ -180,6 +181,7 @@ export function visibleOcr(viewer: Viewer, id: string, identity: Promise<string 
       release(number, content)
       if (!pending.delete(number)) return
       if (!pending.size) {
+        globalThis.ocrTrial?.finish(failed)
         events.progress(null)
         finish()
         if (!failed) await state!.cache.finish([...scanned])
