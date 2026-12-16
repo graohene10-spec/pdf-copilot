@@ -73,6 +73,48 @@ async function checkBounds() {
   assert(!(await calls()).some(call => call.show && call.moving))
   return measured.actual
 }
+async function checkReaderOverlays() {
+  const positions = await page.addStyleTag({ content: `
+    /* 设置气泡带快捷键，留足右边距，排除窗口边缘本身的限位。 */
+    .topbar-actions { margin-right: 48px }
+    .bookmark-layer > .bookmark { top: 50% !important }
+    #page-surface .pdf-link { left: 85% !important; width: 10% !important; top: 24% !important }
+  ` })
+  async function outsideSlot(layer) {
+    await layer.waitFor()
+    await frames()
+    const bounds = await layer.evaluate(async el => {
+      await Promise.all(el.getAnimations().map(animation => animation.finished))
+      const r = el.getBoundingClientRect(), slot = document.querySelector('.web-slot').getBoundingClientRect()
+      return { right: r.right, edge: slot.left, beside: r.bottom > slot.top && r.top < slot.bottom, visible: window.webMock.visible }
+    })
+    assert(bounds.beside && bounds.right <= bounds.edge && bounds.visible, JSON.stringify(bounds))
+  }
+  const settingsButton = page.locator('.topbar-actions > button:last-child')
+  await settingsButton.hover()
+  const tip = page.locator('.glass-tooltip.visible[data-placement=below]', { hasText: await settingsButton.getAttribute('data-tip') })
+  await tip.waitFor()
+  const centers = await tip.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    const bubble = el.getBoundingClientRect(), slot = document.querySelector('.web-slot').getBoundingClientRect()
+    const button = document.querySelector('.topbar-actions > button:last-child').getBoundingClientRect()
+    const x = button.left + button.width / 2
+    return { button: x, tip: bubble.left + bubble.width / 2, above: x > slot.left && x < slot.right && bubble.bottom <= slot.top }
+  })
+  assert(centers.above && Math.abs(centers.tip - centers.button) <= 2, JSON.stringify(centers))
+  await page.keyboard.press('Alt+KeyB')
+  const mark = page.locator('.bookmark-layer > .bookmark .bookmark-hit')
+  await mark.hover()
+  await outsideSlot(page.locator('.glass-tooltip.visible', { hasText: await mark.getAttribute('data-tip') }))
+  await mark.press('Delete')
+  await page.locator('#page-surface.page-ready button.pdf-link').hover()
+  const peek = page.locator('.page-peek:not(.pinned)')
+  await outsideSlot(peek)
+  await page.mouse.move(0, 0)
+  await peek.waitFor({ state: 'detached' })
+  await positions.evaluate(el => el.remove())
+  checks.push('顶栏设置气泡居中，书签气泡与书内链接悬停预览在网页槽左侧，网页保持显示')
+}
 async function headerLayout() {
   // 铅笔草稿的按钮悬停会旋转，首尾两格旋转后的外接矩形会伸出工具条。
   // 移开指针，等按钮回正再量布局。悬停和点击命中另查。
@@ -254,7 +296,7 @@ async function expectPaste(count, kind, source) {
   assert.equal(await page.locator('.capture-quick-overlay').count(), 0)
 }
 
-try {
+async function run() {
   browser = await chromium.launch({ channel: 'msedge', headless: true })
   const session = await newSession(browser, { allowed: [origin], width: 1440, height: 900 })
   page = session.page
@@ -272,6 +314,13 @@ try {
   await pdf.click()
   await page.locator('#page-surface.page-ready').waitFor()
   await toggle()
+  if (process.argv.includes('--overlays')) {
+    await selectFromMenu('Claude')
+    await checkBounds()
+    await checkReaderOverlays()
+    assert.deepEqual(session.errors, [])
+    return
+  }
   const input = page.getByRole('textbox', { name: '向 AI 提问' })
   await input.fill('保留这条草稿')
   assert.deepEqual(await calls(), [])
@@ -338,6 +387,7 @@ try {
   assert.deepEqual((await calls())[1].background, await slotColor())
   await page.evaluate(() => { window.webMock.holdReady = false; window.webMock.state('ready') })
   checks.push('正文到达即显示，整页尚未加载完成，原生底色取网页槽 RGB')
+  await checkReaderOverlays()
   const hostLabel = page.locator('.web-pane .ai-header .web-host')
   const changeHost = async host => {
     await page.evaluate(host => window.webMock.state('ready', undefined, host), host)
@@ -744,6 +794,10 @@ try {
   assert.deepEqual(session.errors, [])
   checks.push('重载默认值，Esc 取消清除，确认仅清一次，回内置且偏好保留')
   writeFileSync(join(out, 'after-reload.json'), JSON.stringify(await calls(), null, 2))
+}
+
+try {
+  await run()
 } finally {
   await browser?.close()
   await server.close()

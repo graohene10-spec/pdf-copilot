@@ -1,3 +1,6 @@
+import { besideSlot, type WebSlot } from './web-slot.ts'
+import { webSlot } from './webview-layout.ts'
+
 /**
  * One floating glass tooltip for every element with `data-tip`. It appears
  * after the pointer (or keyboard focus) rests on a control, showing its name
@@ -18,6 +21,33 @@ const GAP = 8
 const MARGIN = 8
 // 助手栏里的控件：提示收在栏里，不伸到旁边的阅读区上（离栏边和离窗口边一样留 MARGIN）。
 const BOUND = '.ai-pane'
+
+type Span = Pick<DOMRectReadOnly, 'left' | 'width'>
+type Anchor = Span & Pick<DOMRectReadOnly, 'top' | 'bottom'>
+
+function horizontal(center: number, width: number, viewWidth: number, bound: Span) {
+  const size = Math.min(width, Math.max(0, Math.floor(bound.width - MARGIN * 2)))
+  const min = Math.max(0, bound.left) + MARGIN
+  const max = Math.min(viewWidth, bound.left + bound.width) - size - MARGIN
+  return { left: Math.round(Math.max(min, Math.min(max, center - size / 2))), maxWidth: size < width ? size : undefined }
+}
+
+function vertical(anchor: Anchor, height: number, viewHeight: number, aboveTop?: number) {
+  const below = anchor.bottom + GAP
+  const above = aboveTop !== undefined || below + height > viewHeight - MARGIN
+  const top = above ? (aboveTop ?? anchor.top) - GAP - height : below
+  return { top: Math.round(Math.max(MARGIN, top)), placement: above ? 'above' : 'below' }
+}
+
+export function tooltipPlace(anchor: Anchor, size: { width: number; height: number }, view: Pick<Window, 'innerWidth' | 'innerHeight'>,
+  pane: Span | undefined, slot: WebSlot | null, aboveTop?: number) {
+  const center = anchor.left + anchor.width / 2
+  const x = horizontal(center, size.width, view.innerWidth, pane ?? { left: 0, width: view.innerWidth })
+  const y = vertical(anchor, size.height, view.innerHeight, aboveTop)
+  const rect = { left: x.left, right: x.left + (x.maxWidth ?? size.width), top: y.top, bottom: y.top + size.height }
+  const side = !pane && besideSlot(slot, rect, center, size.width + MARGIN * 2)
+  return { ...(side ? horizontal(center, size.width, view.innerWidth, side) : x), ...y }
+}
 
 export function installTooltips(root: HTMLElement): () => void {
   const doc = root.ownerDocument
@@ -50,22 +80,19 @@ export function installTooltips(root: HTMLElement): () => void {
     const above = 'tipAbove' in element.dataset
     label.classList.toggle('single-line', above)
     tip.style.maxWidth = ''
-    if (bound && tip.offsetWidth > bound.width - MARGIN * 2) tip.style.maxWidth = `${Math.max(0, Math.floor(bound.width - MARGIN * 2))}px`
-    // Untransformed size: the entrance scale must not skew the centring.
-    const box = { width: tip.offsetWidth, height: tip.offsetHeight }
-    let top = anchor.bottom + GAP
-    let placement = 'below'
-    if (above || top + box.height > win.innerHeight - MARGIN) {
-      const header = above && element.closest('.web-header')
-      top = (header ? header.getBoundingClientRect().top : anchor.top) - GAP - box.height
-      placement = 'above'
+    // 换提示时，上一次靠右的位置会压窄新文字的测量宽度。
+    if (!bound && webSlot.value) tip.style.left = ''
+    // 按布局宽度居中，不计进场缩放。窄栏里先折行，再量高度。
+    const aboveTop = above ? element.closest('.web-header')?.getBoundingClientRect().top ?? anchor.top : undefined
+    const size = { width: tip.offsetWidth, height: tip.offsetHeight }
+    const pos = tooltipPlace(anchor, size, win, bound, webSlot.value, aboveTop)
+    if (pos.maxWidth !== undefined) {
+      tip.style.maxWidth = `${pos.maxWidth}px`
+      Object.assign(pos, vertical(anchor, tip.offsetHeight, win.innerHeight, aboveTop))
     }
-    let min = MARGIN, max = win.innerWidth - box.width - MARGIN
-    if (bound) { min = Math.max(min, bound.left + MARGIN); max = Math.min(max, bound.right - box.width - MARGIN) }
-    const left = Math.max(min, Math.min(max, anchor.left + anchor.width / 2 - box.width / 2))
-    tip.style.left = `${Math.round(left)}px`
-    tip.style.top = `${Math.round(Math.max(MARGIN, top))}px`
-    tip.dataset.placement = placement
+    tip.style.left = `${pos.left}px`
+    tip.style.top = `${pos.top}px`
+    tip.dataset.placement = pos.placement
   }
   function show(element: HTMLElement) {
     timer = undefined
