@@ -31,10 +31,14 @@ export async function openAiContext(descriptor, snapshot, signal) {
       const { preferences } = useSettings();
       const id = descriptor.id;
       let cache;
-      sharePageText(pdf, id, identity, async number => {
+      function stored() {
         if (!preferences.value.pdf.ocr || isTemporary(id)) return;
-        cache ??= ocrLanguages().then(({ languages }) => openCache(id, identity, languages, languages[0], disk));
-        return (await cache).read(number);
+        return cache ??= ocrLanguages().then(({ languages }) => openCache(id, identity, languages, languages[0], disk));
+      }
+      sharePageText(pdf, id, identity, async number => (await stored())?.read(number), async () => {
+        const saved = await stored();
+        if (!saved) return '';
+        if (saved.scanned) return saved.scanned.length ? saved.signature : '';
       });
     }
     return { context: { ...snapshot, pdf }, close };

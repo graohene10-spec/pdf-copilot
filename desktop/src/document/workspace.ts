@@ -7,7 +7,7 @@ export type CaptureSource = 'right' | 'tool'
 export type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame; captureSource?: CaptureSource }
 export type SelectionPayload = { documentId: string; selection: DocumentSelection }
 export type OpenTab = { doc: Doc; view?: View; selection?: DocumentSelection }
-export type ReaderEntry = { id: string; doc: Doc; size: number; bindings: ReturnType<typeof createReaderBindings> }
+export type ReaderEntry = { id: string; doc: Doc; size: number; graph?: import('../graph/document').GraphPointer; bindings: ReturnType<typeof createReaderBindings> }
 export type AiPanel = { key: string; doc: string | null; conversation?: string; width: number; side?: number }
 
 export const MAX_PANES = 3

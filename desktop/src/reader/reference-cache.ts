@@ -1,10 +1,10 @@
-import type { RefDefinition, RefLink } from './references'
+import type { BookDefinition, BookIndex, BookLink, RefDefinition, RefLink } from './references'
 import type { DetectedHeading } from './outline-detect'
 
 // Keep the key stable so replacing a file or upgrading pdf.js overwrites the old index.
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
-// Bump when recognition rules change. Older indexes share the same layout and load as stale.
-export const FORMAT = 5
+// 6 保存全部定义、阅读顺序、引用矩形和归属。旧版下划线仍可用，重建前标为过期。
+export const FORMAT = 6
 const VALUE_LIMIT = 1024 * 1024
 
 /** Small indexes are JSON. Compress only when the JSON would exceed the setting limit. */
@@ -39,20 +39,34 @@ export async function referenceIdentity(pdf: Book | Promise<Book>, data: Uint8Ar
 // [pdf.js version, ...identity], so indexes built since 0.10.165 still read.
 // outline: the table of contents recognised for a book without bookmarks, rows [title, page, y, depth]. Left out when
 // nothing was recognised for this book (it has bookmarks); then textless is only written when set, as before.
-export function serializeReferences(links: Map<number, RefLink[]>, identity: string, version: string, textless = false, outline?: DetectedHeading[]) {
+export function serializeReferences(index: BookIndex | Map<number, RefLink[]>, identity: string, version: string, textless = false, outline?: DetectedHeading[]) {
   const targets = new Map<RefDefinition, number>()
-  const pages = Array.from(links, ([page, refs]) => [page, refs.map(({ target, label, segments }) => {
+  // 旧入口只传下划线，缺了未被引的定义，不能按全书下标写 owner。
+  const full = !(index instanceof Map)
+  const links = full ? index.links : index
+  if (full) index.definitions.forEach((target, i) => targets.set(target, i))
+  const pages = Array.from(links, ([page, refs]) => [page, refs.map(ref => {
+    const { target, label, segments } = ref
     let id = targets.get(target)
     if (id === undefined) { id = targets.size; targets.set(target, id) }
-    return [id, label === target.label ? 0 : label, ...segments.flatMap(s => [s.item, s.start, s.end])]
+    const row = [id, label === target.label ? 0 : label, ...segments.flatMap(s => [s.item, s.start, s.end])]
+    if (!full) return row
+    const { at, owner } = ref as BookLink
+    return [...row, [owner ?? -1, at.x, at.y, at.width, at.height, ...at.column]]
   })])
-  const definitions = Array.from(targets.keys(), t => [t.kind, t.number, t.label, t.page, t.x, t.y, ...t.column])
+  const definitions = Array.from(targets.keys(), t => {
+    const row = [t.kind, t.number, t.label, t.page, t.x, t.y, ...t.column]
+    if (!full) return row
+    const { order, scope, owner, inferred } = t as BookDefinition
+    return [...row, order, scope, owner ?? -1, inferred ? 1 : 0]
+  })
   const tail = outline ? [textless ? 1 : 0, outline.map(({ title, page, y, depth }) => [title, page, y, depth])] : textless ? [1] : []
   return JSON.stringify([FORMAT, JSON.stringify([version, ...JSON.parse(identity)]), definitions, pages, ...tail])
 }
 
 /** outline: the recognised table of contents, possibly empty. Absent when it was never recognised. */
-type StoredReferences = { links: Map<number, RefLink[]>; stale: boolean; textless: boolean; outline?: DetectedHeading[] }
+type StoredReferences = { stale: boolean; textless: boolean; outline?: DetectedHeading[] } &
+  (BookIndex | { links: Map<number, RefLink[]>; definitions?: undefined })
 
 /** Null when the index belongs to another file or is damaged. Older rules or another pdf.js still load, marked stale. */
 export function deserializeReferences(raw: string | null, identity: string, version: string, pageCount: number): StoredReferences | null {
@@ -67,33 +81,53 @@ export function deserializeReferences(raw: string | null, identity: string, vers
     // 文字项的下标随识别语言和格式变化，旧落点不能画在另一种文字层上。
     if (built.split('|ocr:')[1] !== version.split('|ocr:')[1]) return null
     const targets: RefDefinition[] = []
+    const full = definitions[0]?.length === 12
+    const validOwner = (n: number) => n === -1 || offset(n) && n < definitions.length
     for (const row of definitions) {
-      if (!Array.isArray(row) || row.length !== 8) return null
-      const [kind, number, label, page, x, y, left, right] = row
+      if (!Array.isArray(row) || row.length !== (full ? 12 : 8)) return null
+      const [kind, number, label, page, x, y, left, right, order, scope, owner, inferred] = row
       if (typeof kind !== 'string' || typeof number !== 'string' || typeof label !== 'string' ||
           !validPage(page) || ![x, y, left, right].every(Number.isFinite)) return null
-      targets.push({ kind: kind as RefDefinition['kind'], number, label, page, x, y, column: [left, right] })
+      const target: RefDefinition = { kind: kind as RefDefinition['kind'], number, label, page, x, y, column: [left, right] }
+      if (full) {
+        if (!offset(order) || !offset(scope) || !validOwner(owner) || (inferred !== 0 && inferred !== 1)) return null
+        Object.assign(target, { order, scope })
+        if (owner !== -1) Object.assign(target, { owner })
+        if (inferred) Object.assign(target, { inferred: true })
+      }
+      targets.push(target)
     }
     const links = new Map<number, RefLink[]>()
     for (const [page, rows] of pages) {
       if (!validPage(page) || !Array.isArray(rows)) return null
       const refs: RefLink[] = []
       for (const row of rows) {
-        if (!Array.isArray(row) || row.length < 5 || (row.length - 2) % 3) return null
+        if (!Array.isArray(row)) return null
+        const endOfSegments = row.length - Number(full)
+        if (endOfSegments < 5 || (endOfSegments - 2) % 3) return null
         const [id, label] = row
         if (!offset(id) || id >= targets.length || (label !== 0 && typeof label !== 'string')) return null
         const segments = []
-        for (let i = 2; i < row.length; i += 3) {
+        for (let i = 2; i < endOfSegments; i += 3) {
           const item = row[i], start = row[i + 1], end = row[i + 2]
           if (!offset(item) || !offset(start) || !offset(end) || end <= start) return null
           segments.push({ item, start, end })
         }
-        refs.push({ target: targets[id], label: label === 0 ? targets[id].label : label, segments })
+        const ref: RefLink = { target: targets[id], label: label === 0 ? targets[id].label : label, segments }
+        if (full) {
+          const box = row[endOfSegments]
+          if (!Array.isArray(box) || box.length !== 7) return null
+          const [owner, x, y, width, height, left, right] = box
+          if (!validOwner(owner) || ![x, y, width, height, left, right].every(Number.isFinite) || width < 0 || height < 0) return null
+          Object.assign(ref, { owner: owner === -1 ? undefined : owner, at: { page, x, y, width, height, column: [left, right] } })
+        }
+        refs.push(ref)
       }
       links.set(page, refs)
     }
     const headings = readOutline(outline, validPage)
-    return { links, stale: format !== FORMAT || built !== version, textless: textless === 1, ...(headings ? { outline: headings } : {}) }
+    const index = full ? { links, definitions: targets } as BookIndex : { links }
+    return { ...index, stale: format !== FORMAT || built !== version, textless: textless === 1, ...(headings ? { outline: headings } : {}) }
   } catch { return null }
 }
 

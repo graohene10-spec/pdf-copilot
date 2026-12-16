@@ -99,8 +99,7 @@ export function usePdfReferences(host: ReferenceHost) {
     await Promise.all([outlineReady, host.textReady])
     const stale = () => run !== refRun || current !== host.epoch
     if (stale()) return
-    const outlineSpots = host.outline.map(item => ({ title: item.title, page: item.page ?? null, depth: item.depth }))
-    const result = await buildReferenceIndex(document, outlineSpots, stale, pages => { if (!stale()) refState.value = progressState(refState.value, pages, document.numPages) }).catch(() => null)
+    const result = await buildReferenceIndex(document, host.outline, stale, pages => { if (!stale()) refState.value = progressState(refState.value, pages, document.numPages) }).catch(() => null)
     if (stale()) return
     if (!result) { refState.value = refBefore; return }
     showReferences(result.links)
@@ -108,7 +107,7 @@ export function usePdfReferences(host: ReferenceHost) {
     if (result.outline) void host.showDetected({ items: result.outline, textless: result.textless })
     if (key && identity && !host.temporary) {
       try {
-        const value = await packReferences(serializeReferences(result.links, identity, host.pdfjsVersion, result.textless, result.outline))
+        const value = await packReferences(serializeReferences(result, identity, host.pdfjsVersion, result.textless, result.outline))
         if (value && !stale()) await library.setSetting(key, value)
       } catch { /* 本次阅读继续使用刚建好的索引。 */ }
     }

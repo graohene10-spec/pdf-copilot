@@ -48,7 +48,7 @@ const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
 const ImageViewer = defineAsyncComponent(() => import('./ImageViewer.vue'))
 
-const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。 */ draftOpen?: boolean; /** 取这份文档的目录（总结的表格里按章节选范围用）。是个函数：只在表格显示时才去取。 */ getOutline?: (documentId: string) => { title: string; level: number; page?: number }[]; document: { id: string; title: string; kind: string }; context: any; sendShortcut?: string; consumeCapture?: (value: SelectionPayload) => void; conversationId?: string; draggable?: boolean
+const props = defineProps<{ /** 这段对话的总结草稿是不是正开着。 */ draftOpen?: boolean; graphOpen?: boolean; /** 取这份文档的目录（总结的表格里按章节选范围用）。是个函数：只在表格显示时才去取。 */ getOutline?: (documentId: string) => { title: string; level: number; page?: number }[]; document: { id: string; title: string; kind: string }; context: any; sendShortcut?: string; consumeCapture?: (value: SelectionPayload) => void; conversationId?: string; draggable?: boolean
   /** Other documents on screen beside this one (side-by-side), to switch which one the assistant reads. */
   alternatives?: { id: string; title: string }[]
   /** Every library document, for the history of all conversations. */
@@ -64,6 +64,7 @@ const emit = defineEmits<{ jump: [value: Jump]; close: []; settings: []; error: 
   side: [width: number]
   /** 大纲在屏幕左边滑进 / 滑出的开始与落定：阅读区每帧都在让位，外面照侧栏开合那样先停住 PDF、定住正文。 */
   motionStart: [element: Element, entering: boolean]; motionEnd: [element: Element, cancelled: boolean]
+  graph: [open: boolean]
   /** 总结草稿：打开、收起，或者（不给 open）切换。 */
   draft: [value: { conversationId: string; open?: boolean }]
   /** 附属对话里换了模型 / 强度（已经存好）：主对话跟着重读一遍。 */
@@ -738,6 +739,7 @@ function toggleAdjust() {
 function summarize(extra = '') {
   if (props.side) return
   if (busy.value) { attachNote('请等这一轮回答结束再开始总结。'); return }
+  if (props.graphOpen) emit('graph', false)
   const fresh = newSummaryConversation(props.document.id)
   useConversation(fresh.id)
   if (extra) prompt.value = extra
@@ -745,7 +747,7 @@ function summarize(extra = '') {
 }
 function startSummary() {
   const summary = state.value.summary
-  if (!summary || summary.started || busy.value) return
+  if (props.graphOpen || !summary || summary.started || busy.value) return
   const extra = prompt.value.trim()
   if (extra) hintLearned('summary-setup')
   summary.started = true; prompt.value = ''
@@ -755,7 +757,8 @@ function startSummary() {
   emit('draft', { conversationId: state.value.id, open: true })
   void send(summaryRequest(props.document.title, summary.options, extra))
 }
-function cancelSetup() { cancelSummary(props.document.id, state.value.id) }
+watch(() => state.value.id, () => { if (props.graphOpen) emit('graph', false) })
+function cancelSetup() { if (props.graphOpen) emit('graph', false); cancelSummary(props.document.id, state.value.id) }
 /** 草稿上划选后发来的修改请求：拆成划选的原文和要求。不是这种消息就是 null。 */
 function reviseParts(message: Message) {
   if (!state.value.summary) return null
@@ -890,7 +893,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
       <div class="ai-fade">
       <div ref="messageList" class="ai-messages" data-glass-still @scroll.passive="onScroll" @click="answerClick">
         <LearningSetup v-if="!messages.length && state.learning?.phase === 'setup' && !side" :title="document.title" :options="state.learning.options" :outline="getOutline?.(document.id)" :has-selection="Boolean(context?.selection?.text || context?.selection?.image)" @start="startLearn" @cancel="cancelLearning(document.id, state.id)" />
-        <SummarySetup v-else-if="!messages.length && state.summary && !state.summary.started && !side" :title="document.title" :options="state.summary.options" :outline="getOutline?.(document.id)" :has-selection="Boolean(context?.selection?.text || context?.selection?.image)" @start="startSummary" @cancel="cancelSetup" />
+        <SummarySetup v-else-if="!messages.length && state.summary && !state.summary.started && !side" :title="document.title" :pdf="document.kind === 'pdf'" :graph="graphOpen" @graph="open => emit('graph', open)" :options="state.summary.options" :outline="getOutline?.(document.id)" :has-selection="Boolean(context?.selection?.text || context?.selection?.image)" @start="startSummary" @cancel="cancelSetup" />
         <div v-else-if="!messages.length" class="ai-welcome">
           <AssistantMark :kind="avatar.kind" :image="avatar.image" :size="56" class="ai-welcome-mark" />
           <!-- 问候语一个字一个字显出来，像刚写上去的；只在打开时写一遍。 -->
@@ -1009,7 +1012,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
         </p>
       </div>
     </Transition>
-    <div class="ai-composer">
+    <div v-show="!graphOpen" class="ai-composer">
       <Transition name="command-pop">
         <div v-if="commandMatches.length" class="command-menu" role="listbox" aria-label="斜杠命令">
           <button v-for="(item, index) in commandMatches" :key="item.name" type="button" role="option" :aria-selected="index === commandIndex" :class="{ on: index === commandIndex }" @pointerdown.prevent @click="pickCommand(item)" @pointerenter="commandIndex = index">

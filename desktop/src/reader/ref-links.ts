@@ -2,17 +2,48 @@
 // 页面画好后在引用处铺一层透明按钮，带一条淡淡的下划线。原书自带的链接在同一处时让给原书。
 import { pacer } from './pace.mjs'
 import { readPageText } from './page-text.mjs'
-import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition } from './references.ts'
+import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition, type Outline } from './references.ts'
 import { createOutlineDetector } from './outline-detect.ts'
+import { tidy } from './pdf-navigation.ts'
+import { destinationPage } from './geometry.mjs'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 
 export type { RefLink, RefDefinition }
 
+type ReaderOutline = readonly { title: string; page?: number | null; depth: number }[]
+
+/** 阅读器已解析过的书签直接复用。独立读书时沿用相同的层数、条数和页码解析上限。 */
+export async function referenceOutline(pdf: PDFDocumentProxy, resolved?: ReaderOutline): Promise<Outline[]> {
+  if (resolved) return resolved.map(({ title, page, depth }) => ({ title, page: page ?? null, depth }))
+  const flat: (Outline & { dest: unknown })[] = []
+  function flatten(items: Awaited<ReturnType<PDFDocumentProxy['getOutline']>>, depth: number) {
+    for (const item of items) {
+      if (flat.length >= 1000 || depth > 20) break
+      flat.push({ title: tidy(item.title), dest: item.dest, depth, page: null })
+      flatten(item.items, depth + 1)
+    }
+  }
+  flatten(await pdf.getOutline() ?? [], 0)
+  const pause = pacer()
+  for (const item of flat.slice(0, 800)) {
+    item.page = await destinationPage(pdf, item.dest).catch(() => null)
+    await pause()
+  }
+  return flat.map(({ title, page, depth }) => ({ title, page, depth }))
+}
+
+async function pageText(page: PDFPageProxy, number: number, pdf: PDFDocumentProxy): Promise<PageText> {
+  const { items, styles } = await readPageText(page, 'page', pdf)
+  return { page: number, items: items as PageText['items'], styles, view: page.view }
+}
+
 /** 一页一页取文字，取完整本书再配对（引用常常写在被引的那条前面）。每读完一页报一次读到第几页；stale() 为真就中途放弃。
  *  textless：整本书一个字也没取到（扫描版没有文字层）。
- *  outline 是书自带的目录；它是空的时候同一遍顺带认出一份目录（outline-detect.ts），每页只排版一次，两边共用。
+ *  bookmarks 是书自带的目录；它是空的时候同一遍顺带认出一份目录（outline-detect.ts），每页只排版一次，两边共用。
  *  返回的 outline 是认出来的目录（可能一条也没有）；书自带目录时是 undefined。 */
-export async function buildReferenceIndex(pdf: any, outline: { title: string; page: number | null; depth: number }[], stale: () => boolean, progress: (pages: number) => void) {
-  const index = createReferenceIndex({ outline }), detector = outline.length ? null : createOutlineDetector(), pause = pacer(12)
+export async function buildReferenceIndex(pdf: PDFDocumentProxy, resolved: ReaderOutline | undefined, stale: () => boolean, progress: (pages: number) => void) {
+  const bookmarks = await referenceOutline(pdf, resolved)
+  const index = createReferenceIndex({ outline: bookmarks }), detector = bookmarks.length ? null : createOutlineDetector(), pause = pacer(12)
   let textless = true
   async function addPage(text: PageText) {
     globalThis.ocrTrial?.text(text.page, text.items)
@@ -28,18 +59,18 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
   let page = await pdf.getPage(1), previous: PageText | undefined
   for (let number = 1; number <= pdf.numPages; number++) {
     const [content, next] = await Promise.all([
-      readPageText(page, 'page', pdf),
+      pageText(page, number, pdf),
       number < pdf.numPages ? pdf.getPage(number + 1) : undefined,
       previous && addPage(previous),
     ])
     if (stale()) return null
-    previous = { page: number, items: content.items, styles: content.styles, view: page.view }
-    page = next
+    previous = content
+    if (next) page = next
   }
   if (previous) await addPage(previous)
-  const { links, definitions } = index.finish()
-  globalThis.ocrTrial?.references(links, definitions.length)
-  return { links, textless, outline: detector?.finish() }
+  const book = index.finishBook()
+  globalThis.ocrTrial?.references(book.links, book.definitions.length)
+  return { ...book, textless, bookmarks, outline: detector?.finish() }
 }
 
 /** 在一页的链接层里铺引用按钮。位置按页面大小的百分比记：页面先拉伸着等重画时也对得上。 */

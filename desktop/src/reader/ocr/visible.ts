@@ -1,7 +1,7 @@
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport, TextLayer } from 'pdfjs-dist'
 import { providePageText, readPageText, type PageContent } from '../page-text.mjs'
 import { ocrLanguages } from './engine.ts'
-import { disk, openCache, OCR_FORMAT } from './cache.ts'
+import { disk, openCache } from './cache.ts'
 import { needsScan, preferredLanguage, scanPage } from './scan.ts'
 
 type View = {
@@ -203,13 +203,15 @@ export function visibleOcr(viewer: Viewer, id: string, identity: Promise<string 
     events.progress(null)
   }
 
+  const signature = () => enabled && scanned.size ? state!.cache.signature : ''
+
   function enable(value: boolean) {
     if (enabled === value) return
     if (!value) { dispose(); restore(); return }
     enabled = true
     const run = ++generation
     ready = new Promise(resolve => { finish = resolve })
-    detach = providePageText(pdf, id, identity, read)
+    detach = providePageText(pdf, id, identity, read, () => state && !pending.size ? signature() : undefined)
     void (session ??= start()).then(result => {
       if (run !== generation) return
       state = result
@@ -224,6 +226,6 @@ export function visibleOcr(viewer: Viewer, id: string, identity: Promise<string 
     enable, schedule, dispose,
     interact() { lastAction = performance.now() },
     get ready() { return ready },
-    get signature() { return enabled && scanned.size ? `|ocr:${OCR_FORMAT}:${state!.cache.language}` : '' },
+    get signature() { return signature() },
   }
 }

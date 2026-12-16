@@ -56,6 +56,7 @@ export async function openCache(id: string, identity: string, languages: string[
   let language = valid?.language ?? initial
   return {
     get language() { return language },
+    get signature() { return `|ocr:${OCR_FORMAT}:${language}` },
     scanned: valid?.scanned,
     async finish(scanned: number[]) {
       await storage?.put([id, 0], { identity, format: OCR_FORMAT, language, scanned })

@@ -33,6 +33,8 @@ import type { Jump, ReaderInstance, Start } from './reader/contract'
 import { createReaderBindings } from './reader/bindings'
 import { captureLabel } from './reader/format'
 import { isCaptureButton, isReaderScroller, isToolbarDragTarget, readerBodyPaneId } from './reader/hit-test'
+import { graphMarkdown, graphPointer } from './graph/document'
+import type { Anchor } from './graph/types'
 import { peekHostKey } from './reader/peek-host'
 import { createReaderRegistry } from './reader/registry'
 import { createReaderProgress } from './reader/progress'
@@ -79,6 +81,8 @@ import { backdropScene } from './background/visibility'
 const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue'))
 const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue'))
 const AiPane = defineAsyncComponent(() => import('./components/AiPane.vue'))
+const GraphView = defineAsyncComponent(() => import('./components/GraphView.vue'))
+const GraphDraft = defineAsyncComponent(() => import('./components/GraphDraft.vue'))
 const SummaryDraft = defineAsyncComponent(() => import('./components/SummaryDraft.vue'))
 const SettingsDialog = defineAsyncComponent(() => import('./components/SettingsDialog.vue'))
 const ConversationManager = defineAsyncComponent(() => import('./components/ConversationManager.vue'))
@@ -786,6 +790,19 @@ function readDocument(id: string) {
   return promise
 }
 const readyReaders = new WeakSet<ReaderEntry>()
+const graphJumps = new WeakMap<ReaderEntry, { epoch: number; spot: Anchor }>()
+function readerReady(entry: ReaderEntry) {
+  readyReaders.add(entry)
+  if (active.value?.id === entry.id && readerCache.value.includes(entry) && tabDoc(entry.id)) {
+    opening.value = false
+    externalPdf.settle(entry.id, true)
+    const pending = graphJumps.get(entry)
+    if (pending?.epoch === openEpoch) {
+      graphJumps.delete(entry)
+      void readerInstances.get(entry.id)!.goToSpot!(pending.spot)
+    }
+  }
+}
 function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
   let captureSequence: number
   const present = () => readerCache.value.includes(entry) && tabs.value.some(tab => tab.doc.id === entry.id)
@@ -800,10 +817,7 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
     get assistantOpen() { return aiOpen.value },
     get externalPending() { return externalPdf.waiting(doc.id) },
   }, {
-    onReady: () => {
-      readyReaders.add(entry)
-      if (focused()) { opening.value = false; externalPdf.settle(entry.id, true) }
-    },
+    onReady: () => readerReady(entry),
     onProgress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
     onCaptureStart: source => {
       if (!shown()) return
@@ -825,7 +839,8 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
     keepReturn: position => { const done = shown() && !!addReturnMark(sourceId(entry.id), position); if (done) bookmarkTick.value++; return done },
     onPageLayout: setPageLayout, onZoomStep: setZoomStep, onPresent, onAssistant: toggleAssistant,
   })
-  const entry: ReaderEntry = { id: doc.id, doc, size: bytes.byteLength, bindings }
+  const graph = doc.kind === 'markdown' ? graphPointer(bytes) : undefined
+  const entry: ReaderEntry = { id: doc.id, doc, size: bytes.byteLength, bindings, graph }
   return entry
 }
 // 旧版 WebView 可能没有视图过渡 API。
@@ -1451,6 +1466,60 @@ function whenBound(panel: AiPanel, run: (instance: AssistantInstance) => void) {
   if (instance) ready(instance)
   else pendingAssistant.set(panel.key, ready)
 }
+// ---- 命题关系图 ----
+const graphDraft = ref<{ pane: string; panel: string; source: string; open: boolean; saved?: string }>()
+const graphPane = ref<InstanceType<typeof GraphDraft>>()
+provide('dismissGraphPeek', () => graphPane.value?.dismissPeek())
+const graphSaving = ref(false)
+function toggleGraph(panel: AiPanel, open: boolean) {
+  const pane = followedId(panel)
+  if (!open) {
+    if (graphDraft.value?.panel === panel.key) graphDraft.value.open = false
+    return
+  }
+  draft.value = null
+  focusPane(pane)
+  if (graphDraft.value?.pane === pane && graphDraft.value.panel === panel.key) graphDraft.value.open = true
+  else graphDraft.value = { pane, panel: panel.key, source: sourceId(pane), open: true }
+}
+watch([paneIds, stageAi, followDoc, assistantMode], () => {
+  const graph = graphDraft.value
+  if (!graph) return
+  const panel = stageAi.value.find(item => item.key === graph.panel)
+  if (!panel || followedId(panel) !== graph.pane || !paneVisible(graph.pane) || (!panel.doc && assistantMode.value !== 'builtin')) graphDraft.value = undefined
+})
+function readerPdf(source: string) {
+  for (const entry of readerCache.value) {
+    if (sourceId(entry.id) !== source) continue
+    const pdf = readerInstances.get(entry.id)?.getPdf?.()
+    if (pdf) return { pdf, data: entry.bindings().data }
+  }
+}
+async function saveGraph(content: string) {
+  const graph = graphDraft.value!
+  graphSaving.value = true
+  try {
+    const name = stemOf(documentById(graph.source)!.name) + ' · 命题关系图'
+    const doc = await library.saveSummary(graph.source, graphMarkdown({ source: graph.source, content }), undefined, name)
+    documents.value = [doc, ...documents.value]
+    graph.saved = doc.id
+  } catch (error) { notify(reason(error)) }
+  finally { graphSaving.value = false }
+}
+async function jumpFromGraph(source: string, spot: Anchor, beside?: string) {
+  const visible = paneIds.value.find(id => sourceId(id) === source)
+  const id = beside ? visible || source : graphDraft.value!.pane
+  if (!beside) graphDraft.value!.open = false
+  if (paneVisible(id)) focusPane(id)
+  else if (paneIds.value.length < MAX_PANES) await openBeside(id, 'right', beside)
+  else await openDocument(documentById(id)!)
+  if (active.value?.id !== id) return
+  const entry = readerCache.value.find(item => item.id === id)!
+  // 新开的 PDF 在恢复旧阅读位置后才发 ready，这时再留「跳转前」。
+  if (readyReaders.has(entry)) await readerInstances.get(id)!.goToSpot!(spot)
+  else graphJumps.set(entry, { epoch: openEpoch, spot })
+}
+
 // ---- 总结 ----
 // 草稿面板：盖在阅读区上，显示某一段总结对话写出来的文档。只是一个开关，内容在对话里。
 const draft = ref<{ documentId: string; conversationId: string } | null>(null)
@@ -1466,6 +1535,7 @@ const draftSaved = computed(() => savedDraftDoc.value?.name || '')
 function toggleDraft(documentId: string, value: { conversationId: string; open?: boolean }) {
   const same = draft.value?.documentId === documentId && draft.value.conversationId === value.conversationId
   if (value.open === false || (value.open === undefined && same)) { if (same || value.open === undefined) draft.value = null; return }
+  graphDraft.value = undefined
   draft.value = { documentId, conversationId: value.conversationId }
 }
 async function summaryName(documentId: string, text: string) {
@@ -2488,6 +2558,7 @@ const PINCH_STEP = 8
 let pinch = 0, pinchAt = 0
 function wheel(event: WheelEvent) {
   if (captureQuick.value && !settingsOpen.value) { event.preventDefault(); return }
+  if (event.target instanceof Element && event.target.closest('.graph-stage')) return
   const inReader = active.value && reader.value && !settingsOpen.value && !removeTarget.value && event.target instanceof Element && event.target.closest('.reading-main')
   const action = inReader ? matchWheelShortcut(event, preferences.value) : null
   // 捏合手势一律由页面自己接住：不处理的话浏览器会把整个界面放大。
@@ -2780,7 +2851,8 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <TransitionGroup tag="div" name="pane" class="reader-panes" :class="{ split: splitView, multi: multiPanel, dragging: draggingPanel }" @before-enter="panelResizeStart($event, true)" @before-leave="panelResizeStart($event, false)" @after-enter="panelResizeEnd($event)" @after-leave="panelResizeEnd($event)" @enter-cancelled="panelResizeEnd($event, true)" @leave-cancelled="panelResizeEnd($event, true)">
             <section v-for="entry in readerCache" :key="entry.id" class="reader-pane" :class="{ focused: splitView && stageDoc!.id === entry.id, entering: enteringPane === entry.id, lifted: draggingPanel === `doc:${entry.id}` }" :style="readerPaneStyle(panels, entry.id)" :data-pane-id="entry.id" :data-panel-key="`doc:${entry.id}`" :aria-label="splitView ? `并排阅读：${entry.doc.name}` : undefined" @pointerdown.capture="pointerFocusPane($event, entry.id)" @pointerdown="paneToolbarGrab($event, entry.id)" @focusin="focusPane(entry.id)">
               <KeepAlive>
-                <component v-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" v-bind="entry.bindings()" />
+                <GraphView v-if="paneVisible(entry.id) && entry.graph" :key="entry.id + ':' + !!documentById(entry.graph.source)" :ref="value => bindReader(entry.id, value)" v-bind="entry.graph" :missing="documentById(entry.graph.source)?.kind !== 'pdf'" :reader-pdf="readerPdf" @ready="readerReady(entry)" @jump="spot => jumpFromGraph(entry.graph!.source, spot, entry.id)" />
+                <component v-else-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" v-bind="entry.bindings()" />
               </KeepAlive>
               <BookmarkRail v-if="paneVisible(entry.id)" :marks="paneBookmarks(entry.id)" :editing="editingBookmark" :place="markId => bookmarkPlace(entry.id, markId)" @jump="markId => jumpBookmark(entry.id, markId)" @menu="(markId, event) => bookmarkMenu(entry.id, markId, event)" @batch="(ids, event) => bookmarkBatchMenu(entry.id, ids, event)" @remove-many="ids => deleteBookmarks(entry.id, ids)" @rename="(markId, name) => finishRename(entry.id, markId, name)" @remove="markId => deleteBookmark(entry.id, markId)" @move="(markId, to) => moveBookmark(entry.id, markId, to)" @cancel="editingBookmark = null" />
               <div v-if="tabDoc(entry.id)" class="reading-pill" :class="{ awake: splitView }" :data-tip="splitView ? entry.doc.name : undefined" role="status" :aria-label="`阅读位置：${tabDoc(entry.id)!.kind === 'pdf' ? `第 ${tabDoc(entry.id)!.page || 1} / ${tabDoc(entry.id)!.pageCount || '—'} 页 · ` : ''}已读 ${progressPercent(tabDoc(entry.id)!)}%`">
@@ -2795,8 +2867,9 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
               <WebAssistantPane v-if="!panel.doc && assistantMode !== 'builtin'" data-glass-interactive="panel"
                 :mode="assistantMode" :custom-url="preferences.assistant.customUrl" :draggable="multiPanel" :phase="web.phase.value" :busy="web.busy.value" :host-label="web.hostLabel.value" :uncovered="web.uncovered.value"
                 @select="chooseAssistant" @layout="web.layout" @retry="web.retry" @grab="startPanelDrag($event, panel.key)" @close="closeAiPanel(panel.key)" />
-              <AiPane v-else-if="aiDocument(panel)" :following="!panel.doc" @select-assistant="chooseAssistant" :ref="value => bindAi(panel.key, value)" data-glass-interactive="panel" :document="aiDocument(panel)!" :context="aiContext(panel)" :conversation-id="panel.conversation" :draggable="multiPanel" :get-outline="outlineOf" :draft-open="!!draft && draft.documentId === aiDocument(panel)!.id" @draft="value => toggleDraft(aiDocument(panel)!.id, value)" :send-shortcut="preferences.shortcuts.aiSend ? shortcut('aiSend') : ''" :consume-capture="consumeSelection" @settings="openSettings('ai')" @manage="managerOpen = true" @close="closeAiPanel(panel.key)" @jump="value => jump(value, followedId(panel))" @clear-selection="clearPaneSelection(followedId(panel))" @conversation="id => setPanelConversation(panel.key, id)" @grab="startPanelDrag($event, panel.key)" :alternatives="aiAlternatives(panel)" :library="libraryIndex" @switch-document="id => switchAiDocument(panel, id)" @open-conversation="openConversationAt" @side="width => setPanelSide(panel.key, width)" @motion-start="paneResizeStart" @motion-end="paneResizeEnd" />
+              <AiPane v-else-if="aiDocument(panel)" :following="!panel.doc" @select-assistant="chooseAssistant" :ref="value => bindAi(panel.key, value)" data-glass-interactive="panel" :document="aiDocument(panel)!" :context="aiContext(panel)" :conversation-id="panel.conversation" :draggable="multiPanel" :get-outline="outlineOf" :graph-open="graphDraft?.panel === panel.key && graphDraft.open" @graph="open => toggleGraph(panel, open)" :draft-open="!!draft && draft.documentId === aiDocument(panel)!.id" @draft="value => toggleDraft(aiDocument(panel)!.id, value)" :send-shortcut="preferences.shortcuts.aiSend ? shortcut('aiSend') : ''" :consume-capture="consumeSelection" @settings="openSettings('ai')" @manage="managerOpen = true" @close="closeAiPanel(panel.key)" @jump="value => jump(value, followedId(panel))" @clear-selection="clearPaneSelection(followedId(panel))" @conversation="id => setPanelConversation(panel.key, id)" @grab="startPanelDrag($event, panel.key)" :alternatives="aiAlternatives(panel)" :library="libraryIndex" @switch-document="id => switchAiDocument(panel, id)" @open-conversation="openConversationAt" @side="width => setPanelSide(panel.key, width)" @motion-start="paneResizeStart" @motion-end="paneResizeEnd" />
             </section>
+            <GraphDraft v-if="graphDraft" ref="graphPane" :key="'graph:' + graphDraft.pane" :source="graphDraft.source" :page="tabDoc(graphDraft.pane)!.page" :open="graphDraft.open" :reader-pdf="readerPdf" :saving="graphSaving" :saved="!!graphDraft.saved && !!documentById(graphDraft.saved)" @save="saveGraph" @open="openDocumentById(graphDraft.saved!)" @close="graphDraft.open = false" @jump="spot => jumpFromGraph(graphDraft!.source, spot)" />
             <SummaryDraft v-if="draft && showDraft" :key="draft.conversationId" :document-id="draft.documentId" :conversation-id="draft.conversationId" :title="documentById(draft.documentId)?.name || ''" :saving="draftSaving" :saved="draftSaved" @close="draft = null" @save="saveDraft" @open="openSavedDraft" @copied="notify('已复制')" @revise="reviseDraft" @retry="retryDraftEdits" />
           </TransitionGroup>
           <div v-if="selection?.image && !captureQuick && (assistantMode === 'builtin' ? !aiOpen : offering !== toRaw(selection))" class="selection-context"><AppIcon name="crop" :size="16" /><span>{{ captureLabel(selection) }}</span><button @click="askSelection()"><AppIcon name="sparkle" :size="15" />问阅读助手</button><button class="icon-button" @click="clearSelection" data-tip="清除选区" aria-label="清除选区"><AppIcon name="close" :size="14" /></button></div>

@@ -32,7 +32,7 @@ export function offerSpaced(id: string, keys: string[], text: string, above?: Hi
   currentHint.value = { id, keys, text, above }
   clearTimeout(timer); timer = window.setTimeout(dismissHint, STAY)
 }
-export type JumpSource = 'link' | 'outline'
+export type JumpSource = 'link' | 'outline' | 'graph'
 export function offerJumpBack(source: JumpSource, kept: boolean) {
   if (source === 'link' && kept) offerSpaced('jump-back', ['Alt', '←'], '返回跳转前的位置', undefined, [1, 4, 9, 16])
 }

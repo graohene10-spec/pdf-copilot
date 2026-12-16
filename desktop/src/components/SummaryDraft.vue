@@ -3,6 +3,7 @@
 // 内容不另存一份：就是这段对话里各轮回答写的文档块拼出来的（见 summary.ts）。读者点了「存入文档库」才落成文件。
 // 在纸上划选一段，旁边冒出一个小输入框：写一句要求，助手就照着改这一段。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useDraftBox } from '../ui/draft-box'
 import 'katex/dist/katex.min.css'
 import AppIcon from './AppIcon.vue'
 import { hintLearned, offerSpaced } from '../ui/hints'
@@ -22,24 +23,7 @@ const busy = computed(() => Boolean(state.value.request))
 const activity = computed(() => busy.value ? state.value.messages.at(-1)?.activity || '正在准备' : '')
 const name = computed(() => props.title.replace(/\.(pdf|md|markdown|mdown)$/i, ''))
 
-// ---- 位置：正好盖住阅读区的那几栏，助手栏留在旁边。阅读栏变宽变窄（拖助手宽度、开关侧栏）时跟着变。 ----
-const root = ref<HTMLElement>(), box = ref({ left: 0, width: 0 })
-let observer: ResizeObserver | undefined, mutations: MutationObserver | undefined
-function place() {
-  const host = root.value?.parentElement
-  if (!host) return
-  const base = host.getBoundingClientRect()
-  let left = Infinity, right = -Infinity
-  for (const pane of host.querySelectorAll<HTMLElement>(':scope > .reader-pane')) { const rect = pane.getBoundingClientRect(); if (rect.width) { left = Math.min(left, rect.left); right = Math.max(right, rect.right) } }
-  if (right > left) { const next = { left: Math.round(left - base.left), width: Math.round(right - left) }; if (next.left !== box.value.left || next.width !== box.value.width) box.value = next }
-}
-function watchPanes() {
-  const host = root.value?.parentElement
-  if (!host || !observer) return
-  observer.disconnect(); observer.observe(host)
-  for (const pane of host.querySelectorAll<HTMLElement>(':scope > .reader-pane')) observer.observe(pane)
-  place()
-}
+const { root, box } = useDraftBox()
 
 // ---- 内容：写的过程中隔一小会儿重排一次，写完立刻排最后一次。读者停在末尾时跟着往下走，往回翻了就不动他。 ----
 const paper = ref<HTMLElement>(), scroller = ref<HTMLElement>()
@@ -127,13 +111,11 @@ watch(ask, value => { if (!value) mark() })
 function away(event: PointerEvent) { if (ask.value && !(event.target as Element).closest('.draft-ask')) ask.value = null }
 
 onMounted(() => {
-  observer = new ResizeObserver(place); mutations = new MutationObserver(watchPanes)
-  if (root.value?.parentElement) mutations.observe(root.value.parentElement, { childList: true })
-  watchPanes(); render()
+  render()
   layer.value = root.value?.parentElement || undefined
   document.addEventListener('pointerdown', away, true)
 })
-onBeforeUnmount(() => { observer?.disconnect(); mutations?.disconnect(); clearTimeout(timer); mark(); document.removeEventListener('pointerdown', away, true) })
+onBeforeUnmount(() => { clearTimeout(timer); mark(); document.removeEventListener('pointerdown', away, true) })
 async function copy() {
   try { await navigator.clipboard.writeText(draft.value.text); emit('copied') } catch { /* 剪贴板不可用 */ }
 }
@@ -173,10 +155,9 @@ async function copy() {
   </section>
 </template>
 
+<style scoped src="./draft-pane.css"></style>
 <style scoped>
 /* 整个面板是一张纸：不再是空桌面上漂着一行字。盖在书签轨道上面（它的层级是 8）。 */
-.draft-pane{position:absolute;top:0;bottom:0;z-index:9;display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--hairline);border-radius:var(--r-xl);background:var(--surface,var(--canvas));box-shadow:0 1px 2px rgb(0 0 0 / .05),0 18px 44px -24px rgb(0 0 0 / .3);color:var(--ink);animation:draft-in var(--dur-3) var(--ease-out) both}
-@keyframes draft-in{from{opacity:0;translate:0 8px}}
 .draft-head{display:flex;align-items:center;gap:10px;flex:none;height:52px;padding:0 12px 0 22px;border-bottom:1px solid var(--hairline)}
 .draft-title{display:flex;align-items:baseline;gap:12px;flex:1;min-width:0}
 .draft-title h3{flex:none;margin:0;font-size:14.5px;font-weight:650}
@@ -192,14 +173,6 @@ async function copy() {
 /* 刚改过的那几块：淡淡地亮一下，再褪掉。 */
 .draft-paper :deep(.draft-changed){border-radius:4px;animation:draft-changed 2.4s ease-out 1 both}
 @keyframes draft-changed{from{background:color-mix(in srgb,var(--accent) 20%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 20%,transparent)}to{background:transparent;box-shadow:0 0 0 6px transparent}}
-.draft-save{flex:none;height:32px;padding:0 16px;border:0;border-radius:9px;background:var(--accent);box-shadow:none;color:var(--accent-on,#fff);font:inherit;font-size:13px;font-weight:600}
-.draft-save:hover:not(:disabled){filter:brightness(1.06)}
-.draft-save:disabled{opacity:.4}
-.draft-link{flex:none;height:30px;padding:0 4px;border:0;background:none;box-shadow:none;color:var(--secondary);font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--hairline)}
-.draft-link:hover{color:var(--ink)}
-.draft-icon{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--secondary)}
-.draft-icon:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
-.draft-icon:disabled{opacity:.35}
 .draft-scroll{flex:1;min-height:0;overflow:auto}
 /* 文档本身：面板就是纸，里面这一层不再画边框和阴影，只管一栏不太宽的正文。 */
 .draft-paper{max-width:820px;margin:0 auto;padding:34px 44px 72px;border:0;border-radius:0;background:none;box-shadow:none}
@@ -215,6 +188,7 @@ async function copy() {
 @keyframes draft-line{from{opacity:.45}to{opacity:1}}
 /* 划选之后冒出来的小输入框。 */
 /* 它是弹出层，要压在钉住的页面预览上面（--z-popover）：挂在草稿面板外面、和面板同一个父元素里（见模板里的 Teleport），宽度由脚本按面板算好。 */
+@keyframes draft-in{from{opacity:0;translate:0 8px}}
 .draft-ask{position:absolute;z-index:var(--z-popover);display:flex;align-items:center;gap:8px;box-sizing:border-box;height:46px;padding:0 7px 0 16px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:12px;background:var(--surface,var(--canvas));box-shadow:0 12px 30px -12px rgb(0 0 0 / .4);animation:draft-in var(--dur-2) var(--ease-out) both}
 .draft-ask input{flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:inherit;font-size:13.5px;outline:0;text-overflow:ellipsis}
 .draft-ask input::placeholder{color:var(--muted)}
@@ -223,15 +197,12 @@ async function copy() {
 @media (prefers-reduced-motion:reduce){.draft-head.running::after{animation:none;width:100%;opacity:.5}.draft-pane,.draft-ask,.draft-blank-state i,.draft-lines i{animation:none}.draft-paper :deep(.draft-changed){animation-duration:.01s}}
 /* 草稿风格：一张铅笔框的稿纸。面板的框、表头、按钮、空白时的示意都是手画手写的；
    文档正文是要读、要改的东西，用正经字体，只在标题上留铅笔和荧光笔的痕迹。字都摆正。 */
-:root[data-style='sketch'] .draft-pane{border:1.5px solid var(--pencil);border-radius:var(--r-bar);background:var(--paper);box-shadow:3px 4px 0 color-mix(in srgb,var(--pencil) 15%,transparent);font-family:var(--font-formal)}
 :root[data-style='sketch'] .draft-head{height:56px;border-bottom:1.5px solid var(--pencil)}
 :root[data-style='sketch'] .draft-title{align-items:center;gap:14px}
 :root[data-style='sketch'] .draft-title h3{font-family:var(--font-display);font-size:24px;font-weight:400;line-height:1.1;letter-spacing:.06em;text-decoration:underline wavy var(--red-pencil) 1.1px;text-underline-offset:5px}
 :root[data-style='sketch'] .draft-title p{font-family:var(--font-formal)}
 :root[data-style='sketch'] .draft-state,:root[data-style='sketch'] .draft-link,:root[data-style='sketch'] .draft-warn{font-family:var(--font);font-size:17px}
 :root[data-style='sketch'] .draft-head.running::after{bottom:-2px;height:2.5px;background:linear-gradient(90deg,transparent,var(--red-pencil),transparent)}
-:root[data-style='sketch'] .draft-save{height:34px;padding:0 18px;border:1.5px solid var(--pencil);border-radius:var(--r-control);background:var(--pencil);box-shadow:2px 3px 0 color-mix(in srgb,var(--pencil) 26%,transparent);color:var(--paper);font-family:var(--font);font-size:17.5px;font-weight:400;letter-spacing:.05em}
-:root[data-style='sketch'] .draft-icon{border-radius:var(--r-control)}
 :root[data-style='sketch'] .draft-warn{height:30px;border:1.4px solid var(--red-pencil);border-radius:var(--r-control);background:none;color:var(--red-pencil)}
 /* 还没有字：标题下面一道铅笔线，等着的时候是几行波浪线——还没写出来的字。 */
 :root[data-style='sketch'] .draft-blank-kicker{font-family:var(--font);font-size:19px;font-weight:400;letter-spacing:.2em;color:var(--red-pencil)}
@@ -254,5 +225,5 @@ async function copy() {
 :root[data-style='sketch'] .draft-ask input{font-family:var(--font-formal);font-size:14px}
 :root[data-style='sketch'] .draft-ask button:disabled{background:color-mix(in srgb,var(--pencil) 35%,transparent);opacity:1}
 :root[data-style='sketch'] .draft-ask button{border-radius:50%;background:var(--pencil);color:var(--paper)}
-:root[data-style='sketch'][data-theme='dark'] .draft-save,:root[data-style='sketch'][data-theme='dark'] .draft-ask button{background:var(--surface-3);border-color:var(--pencil-soft);color:var(--pencil);box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
+:root[data-style='sketch'][data-theme='dark'] .draft-ask button{background:var(--surface-3);border-color:var(--pencil-soft);color:var(--pencil);box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
 </style>

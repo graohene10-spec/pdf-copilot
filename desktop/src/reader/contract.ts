@@ -112,6 +112,7 @@ export interface ReaderPort {
   getCaptureFrame(selection: DocumentSelection): CaptureFrame | undefined
   watchCapture(selection: DocumentSelection, changed: () => void): () => void
 
+  goToSpot?(spot: import('./pdf-navigation').Spot): Promise<void>
   fitWidth?(): Promise<void>
   togglePresenting?(): Promise<void>
   stopPresenting?(): Promise<void>
