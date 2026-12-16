@@ -23,8 +23,8 @@ onBeforeUnmount(() => detach())
 
 <template>
   <aside class="ai-pane web-pane" :data-phase="phase" :data-site="mode" aria-label="AI 阅读助手">
-    <!-- 顶栏和网页是一件东西：一块「托板」，上沿是顶栏，下面嵌着网页。网页槽本身是不带边框的矩形（原生网页按它的盒子定位），
-         看得见的边、底、胶带、裁切线都画在托板上（槽的外面）。 -->
+    <!-- 顶栏和网页是一件东西：一个框，上边那一条是顶栏，下面嵌着网页。网页槽本身是不带边框的矩形（原生网页按它的盒子定位），
+         看得见的框都画在槽的外面。 -->
     <div class="web-frame">
       <header class="ai-header web-header" :class="{ draggable }" @pointerdown="emit('grab', $event)">
         <AssistantSwitch inline :mode="mode" :custom-host="customHost" @select="emit('select', $event)" />
