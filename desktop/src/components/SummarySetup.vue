@@ -4,7 +4,7 @@
 // 所以点下去的那一行不会在手底下挪位置。别的要求读者直接写在下面的输入框里，和这张表一起发出去。
 // 同一张表也用来改已经发出去的那一问（editing）：这时多一行「其他要求」，按钮换成「重新总结」。
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { offerSpaced } from '../ui/hints'
+import { currentHint, dismissHint, offerSpaced } from '../ui/hints'
 import AppIcon from './AppIcon.vue'
 import { vLiquidSelection } from '../ui/liquid-selection'
 import { radioKeys } from '../ui/radio-keys'
@@ -20,6 +20,7 @@ const options = props.options
 // 说的是助手的输入框：显示在输入框正上方（这一栏的空白处），不压在书页底部的正文和页码上。
 const card = ref<HTMLElement>()
 onMounted(() => { if (!props.editing) offerSpaced('summary-setup', ['都可以不填'], '其他要求写入输入框，按发送开始', () => card.value?.closest('.ai-pane')?.querySelector('.ai-composer')) })
+watch(() => props.graph, graph => { if (graph && currentHint.value?.id === 'summary-setup') dismissHint() })
 const open = reactive(new Set<string>(props.editing ? [] : ['scope']))
 function toggleRow(key: string) { if (open.has(key)) open.delete(key); else open.add(key) }
 // 指着哪个选项：这一行下面立刻显示它是什么意思，方便一个个比着看。
