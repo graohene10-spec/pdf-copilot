@@ -16,7 +16,7 @@ import { purgeTemporary, sweepTemporary } from './library/purge'
 import { forgetLocal, forgetSetting, removeId } from './library/shared'
 import AppIcon from './components/AppIcon.vue'
 import WebAssistantPane from './components/WebAssistantPane.vue'
-import { assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant, writeWebClipboard, type Mode } from './ai/web-assistant'
+import { assistantOnOpen, assistantToPreload, isCurrentWebAction, offerWebSelection, rememberWebSite, routeAssistant, selectAssistant, writeWebClipboard, type Mode } from './ai/web-assistant'
 import { createWebSession } from './ai/web-session'
 import * as webApi from './sdk/web-assistant'
 import ClockChip from './components/ClockChip.vue'
@@ -130,7 +130,7 @@ const choice = ref<{ mode: Mode; defaultAssistant: Mode }>()
 const assistantMode = computed(() => following.value && choice.value ? choice.value.mode : assistantOnOpen(preferences.value.assistant, choice.value))
 const aiOpen = computed(() => !!active.value && routeAssistant(aiPanels.value, active.value.id, assistantMode.value).kind === 'reuse')
 const web = createWebSession(webApi, () => {
-  const { backgroundColor } = getComputedStyle(document.querySelector('.web-slot')!)
+  const { backgroundColor } = getComputedStyle(document.querySelector('.web-slot') ?? document.body)
   const { rgb: [r, g, b] } = materialColor(backgroundColor)
   return [Math.round(r), Math.round(g), Math.round(b)]
 })
@@ -1551,6 +1551,7 @@ const { aiWidth, startWidthDrag, moveWidthDrag, endWidthDrag, resetPanelWidth } 
 })
 function rememberMode(mode: Mode) {
   choice.value = { mode, defaultAssistant: preferences.value.assistant.defaultAssistant }
+  if (mode !== 'builtin') rememberWebSite(mode)
 }
 function chooseAssistant(mode: Mode) {
   const next = selectAssistant(mode, preferences.value.assistant.customUrl)
@@ -2578,7 +2579,9 @@ onMounted(async () => {
   setTimeout(() => { void organizeBacklog() }, 12000)
   // 空闲时载入常用面板的代码和样式，首次打开时只挂载内容。
   const preload = () => {
-    if (preferences.value.assistant.defaultAssistant !== 'builtin') web.warm()
+    const assistant = preferences.value.assistant
+    const site = assistantToPreload(assistant)
+    if (site) void web.preload(site, assistant.customUrl)
     void import('./components/AiPane.vue')
     void import('./components/ExplainCard.vue')
     void import('./components/SettingsDialog.vue')

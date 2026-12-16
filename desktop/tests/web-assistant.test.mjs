@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assistantHostLabel, assistantName, assistantOnOpen, isCurrentWebAction, offerWebSelection, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
+import { assistantHostLabel, assistantName, assistantOnOpen, assistantToPreload, isCurrentWebAction, offerWebSelection, rememberWebSite, routeAssistant, selectAssistant } from '../src/ai/web-assistant.ts'
 
 test('网页标题和分段提示仅在自定义站已配置时用主机名', () => {
   assert.equal(assistantName('custom', ''), '自定义')
@@ -37,6 +37,31 @@ test('selecting an unconfigured custom site goes to settings and clearing its UR
   assert.equal(selectAssistant('deepseek', ''), 'deepseek')
   const previous = { defaultAssistant: 'builtin', mode: 'custom' }
   assert.equal(assistantOnOpen({ defaultAssistant: 'builtin', customUrl: '' }, previous), 'builtin')
+})
+
+test('预加载优先用默认网页，内置和未配置的自定义站回退到上次选用的网页', t => {
+  const stored = new Map()
+  globalThis.localStorage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) }
+  t.after(() => { delete globalThis.localStorage })
+  const pick = (defaultAssistant, customUrl = '') => assistantToPreload({ defaultAssistant, customUrl })
+  assert.equal(pick('builtin'), null)
+  rememberWebSite('gemini')
+  assert.equal(stored.get('kaizhi.assistant.last-site'), 'gemini')
+  assert.equal(pick('claude'), 'claude')
+  assert.equal(pick('custom', 'https://chat.example.org'), 'custom')
+  assert.equal(pick('custom'), 'gemini')
+  assert.equal(pick('builtin'), 'gemini')
+})
+
+test('上次站点必须是合法网页，自定义站还要有可用网址', t => {
+  let last
+  globalThis.localStorage = { getItem: () => last }
+  t.after(() => { delete globalThis.localStorage })
+  for (last of ['unknown', 'builtin', 'custom']) {
+    assert.equal(assistantToPreload({ defaultAssistant: 'builtin', customUrl: '' }), null)
+  }
+  last = 'custom'
+  assert.equal(assistantToPreload({ defaultAssistant: 'builtin', customUrl: 'https://chat.example.org' }), 'custom')
 })
 
 const pinned = { key: 'ai:1', doc: 'book', width: 360, conversation: 'saved' }
