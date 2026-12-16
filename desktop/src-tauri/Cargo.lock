@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "phydog"
-version = "0.10.186"
+version = "0.10.187"
 dependencies = [
  "reqwest 0.12.28",
  "rusqlite",
