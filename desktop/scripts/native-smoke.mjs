@@ -9,6 +9,7 @@ import { checkWebAssistant } from './native-smoke/web-assistant.mjs'
 import { checkWebLayout } from './native-smoke/web-layout.mjs'
 import { startTimingSites, checkWebTiming } from './native-smoke/web-timing.mjs'
 import { checkPaste } from './native-smoke/paste.mjs'
+import { checkCaptureWeb } from './native-smoke/capture-web.mjs'
 import { checkBrowserPdf } from './native-smoke/browser-pdf.mjs'
 import { plan, needsSamples, checkLaunch, checkCommands, importSamples, checkOpen, checkRestart, checkDenied, checkTemporary, openSamplePdf } from './native-smoke/checks.mjs'
 
@@ -29,14 +30,25 @@ async function run(args) {
   const root = resolve(tmpdir())
   const samples = mkdtempSync(join(root, 'kaizhi-smoke-'))
   let app, ids, canvas, timing
-  const separateTiming = selected.some(name => ['web-layout', 'web-assistant', 'paste'].includes(name))
+  const separateTiming = selected.some(name => ['web-layout', 'web-assistant', 'capture-web', 'paste'].includes(name))
   async function prepareReader() {
     if (canvas) return canvas
+    app.page.on('response', response => {
+      if (response.url().endsWith('/web_assistant_paste') && response.request().method() === 'POST') {
+        console.log('smoke web_assistant_paste', Date.now(), response.headers()['tauri-response'])
+      }
+    })
     canvas = await openSamplePdf(app.page, ids[0])
     await app.page.locator('html[data-view-switch]').waitFor({ state: 'detached' })
     await app.page.locator('.tour.mini .tour-dismiss').click()
     await app.page.locator('.tour').waitFor({ state: 'detached' })
     return canvas
+  }
+  async function freshReader(ports) {
+    await app.stop()
+    app = await startApp(true, ports)
+    canvas = undefined
+    await checks.import()
   }
   const checks = {
     async launch() {
@@ -60,11 +72,8 @@ async function run(args) {
     temporary: () => checkTemporary(app.page, samples),
     async 'web-timing'() {
       if (separateTiming) {
-        await app.stop()
         timing = await startTimingSites()
-        app = await startApp(true, timing.ports)
-        canvas = undefined
-        await checks.import()
+        await freshReader(timing.ports)
       }
       await prepareReader()
       return checkWebTiming(app.page, timing)
@@ -74,7 +83,14 @@ async function run(args) {
       return checkWebLayout(app, output)
     },
     'web-assistant': () => checkWebAssistant(app.page),
+    async 'capture-web'() {
+      await checkCaptureWeb(app, await prepareReader(), 0)
+      await freshReader()
+      await checkCaptureWeb(app, await prepareReader(), 1100)
+      return '两档栏宽、两种风格，连续右划、框选和选字各按次粘贴，取消零粘贴，零发送，原页保留'
+    },
     async paste() {
+      if (selected.includes('capture-web')) await freshReader()
       return checkPaste(app.page, await prepareReader())
     },
   }

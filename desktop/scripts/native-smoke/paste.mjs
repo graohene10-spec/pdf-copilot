@@ -4,7 +4,7 @@ import { sampleLine, sampleText } from './checks.mjs'
 import { ipcDenied, withAssistantPage } from './web-assistant.mjs'
 import { invoke } from './runtime.mjs'
 
-function observePaste(input, expected, report) {
+export function observePaste(input, expected, report, sequence = ['image', 'text']) {
   const doc = input.ownerDocument
   let pastes = 0, submits = 0
   input.form.onsubmit = event => {
@@ -23,7 +23,8 @@ function observePaste(input, expected, report) {
     }
     const { files } = event.clipboardData
     const text = event.clipboardData.getData('text/plain')
-    if (index === 1) {
+    const kind = sequence[index - 1]
+    if (kind === 'image') {
       if (text || files.length !== 1 || files[0].type !== 'image/png' || !files[0].size) return report('image-error')
       const bitmap = await createImageBitmap(files[0])
       const aspect = bitmap.width / bitmap.height
@@ -32,8 +33,8 @@ function observePaste(input, expected, report) {
       bitmap.close()
       const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
       if (Math.abs(aspect - 100 / 42) > .3 || r > 50 || g > 50 || b < 200 || a !== 255) return report('crop-error')
-    } else if (index !== 2 || files.length || text !== expected) return report('text-error')
-    report((index === 1 ? 'image' : 'text') + '-' + pastes + '-' + submits)
+    } else if (kind !== 'text' || files.length || text !== expected) return report('text-error')
+    report(kind + '-' + index + '-' + submits)
   }
   function focus() {
     if (doc.hidden) return
@@ -55,19 +56,70 @@ export function pastePage(marker) {
     </script>`
 }
 
-async function rightCrop(page, canvas) {
-  await page.locator('html[data-pane-motion]').waitFor({ state: 'detached' })
-  await canvas.and(page.locator('.page-slot:not(.pdf-preview) > canvas')).waitFor()
-  await canvas.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
-  const { x, y, width, height } = await canvas.boundingBox()
-  await page.mouse.move(x + width * .4, y + height * .47)
-  await page.mouse.down({ button: 'right' })
-  await page.mouse.move(x + width * .6, y + height * .53, { steps: 8 })
-  await page.mouse.up({ button: 'right' })
+export async function focusReader(page) {
+  await page.bringToFront()
+  await page.waitForFunction(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_focused', { label: 'main' }),
+    undefined, { polling: 100, timeout: 3000 })
 }
 
-async function selectText(page, canvas) {
-  await page.bringToFront()
+export async function cropPoints(page, canvas) {
+  await page.waitForFunction(() => {
+    const scroll = document.querySelector('#page-surface.page-ready:not(.pdf-preview)')?.closest('.pdf-scroll')
+    return scroll && !scroll.style.width && !scroll.getAnimations().length
+      && !scroll.querySelector('.page-stack').style.transform && !document.documentElement.matches('[data-pane-motion],[data-theme-transition]')
+  })
+  return canvas.and(page.locator('.page-slot:not(.pdf-preview) > canvas')).evaluate(el => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const { x, y, width, height } = el.getBoundingClientRect()
+    const from = [x + width * .4, y + height * .47], to = [x + width * .6, y + height * .53]
+    const slot = el.parentElement
+    if (![from, to].every(point => slot.contains(document.elementFromPoint(...point)))) throw Error('截图起止点未命中目标书页')
+    window.nativeSmoke.release = null
+    document.addEventListener('pointerup', e => {
+      const hit = document.elementFromPoint(e.clientX, e.clientY)
+      const box = slot.querySelector('.selection-box')
+      window.nativeSmoke.release = {
+        x: e.clientX, y: e.clientY, inside: slot.contains(hit), hit: hit?.getAttribute('class'),
+        captured: slot.hasPointerCapture(e.pointerId), box: [box.offsetWidth, box.offsetHeight], focused: document.hasFocus(),
+      }
+    }, { capture: true, once: true })
+    return { from, to }
+  })
+}
+
+export function checkRelease(release, action) {
+  assert(release, '主视图没有收到松手事件')
+  if (action === 'Escape') {
+    assert(!release.captured && release.box.every(size => !size), 'Esc 后仍在框选')
+    return
+  }
+  assert.equal(release.inside, action !== 'outside', '松手位置与预期不符')
+  assert(release.captured, '松手前丢失了指针捕获')
+  const [width, height] = release.box
+  assert.equal(width >= 8 && height >= 8, action !== 'small', '松手时截图框尺寸与预期不符')
+}
+
+export async function verifyRelease(page, action) {
+  const release = await page.evaluate(() => window.nativeSmoke.release)
+  console.log('smoke release', action, JSON.stringify(release))
+  checkRelease(release, action)
+}
+
+async function rightCrop(page, canvas) {
+  const { from, to } = await cropPoints(page, canvas)
+  await page.mouse.move(...from)
+  await page.mouse.down({ button: 'right' })
+  try {
+    await page.mouse.move(...to, { steps: 8 })
+    await canvas.locator('..').locator('.selection-box').waitFor()
+  } finally {
+    await page.mouse.up({ button: 'right' })
+  }
+  await verifyRelease(page, 'paste')
+}
+
+export async function selectText(page, canvas) {
+  await focusReader(page)
   const span = canvas.locator('..').locator('.textLayer').getByText(sampleLine, { exact: true })
   await span.scrollIntoViewIfNeeded()
   const { x, y, width, height } = await span.evaluate(el => {
@@ -102,10 +154,12 @@ export async function checkPaste(page, canvas) {
         await panel.locator('.assistant-switch').count() ? '已接入切换器，但未进入自定义网页助手' : '当前构建缺少网页助手入口，无法检查粘贴')
       await waitFor('focused')
       await waitFor('denied')
+      await panel.locator('.web-pane[data-phase="ready"] .web-slot').waitFor()
       const views = await invoke(page, 'plugin:webview|get_all_webviews')
       assert.match(views.map(v => v.label).sort().join(','), /^assistant-web-\d+,main$/)
       const reports = () => events.filter(name => !['focused', 'denied'].includes(name))
       assert.deepEqual(reports(), [])
+      await focusReader(page)
       await rightCrop(page, canvas)
       await waitFor('image-1-0')
       await sleep(500)

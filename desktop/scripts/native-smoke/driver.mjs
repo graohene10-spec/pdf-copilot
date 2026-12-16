@@ -18,6 +18,16 @@ window.nativeSmoke = {
     // 已打开的栏保持自定义站。返回内置后，下一项冒烟仍能用默认值重新开栏。
     prefs.assistant.defaultAssistant = 'builtin'
   },
+  captureStyle(style) {
+    const prefs = useSettings().preferences.value
+    prefs.appearance = { ...prefs.appearance, style }
+  },
+  async watchWeb() {
+    this.navigations = []
+    this.stopWeb = await getCurrentWebview().listen('assistant-web-state', ({ payload }) => {
+      if (payload.phase === 'loading') this.navigations.push(payload.id)
+    })
+  },
   async listenPdf() {
     await getCurrentWebview().once('browser-pdf-pending', () => { this.pending = true })
   },

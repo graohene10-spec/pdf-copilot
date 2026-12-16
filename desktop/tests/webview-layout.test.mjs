@@ -139,8 +139,11 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   assert.equal(frame, undefined)
 })
 
-test('右击不让位，右划越过阈值、工具框选在取消、Esc、清除及销毁时归还', t => {
+test('右划与工具框选只捕获指针，不隐藏网页，取消、越界、清除及销毁都不交付', t => {
+  globals(t, { document: new EventTarget() })
   const surface = new EventTarget()
+  surface.ownerDocument = { elementFromPoint: x => x < 180 ? surface : null }
+  surface.contains = node => node === surface
   let captured = false
   const classes = new Set()
   surface.classList = { add: key => classes.add(key), remove: key => classes.delete(key), toggle() {} }
@@ -149,34 +152,55 @@ test('右击不让位，右划越过阈值、工具框选在取消、Esc、清�
   surface.hasPointerCapture = () => captured
   surface.releasePointerCapture = () => { captured = false }
   const gestures = []
-  const selector = rectangleSelector(surface, { style: {} }, (_, source) => gestures.push(['end', source]), source => gestures.push(['start', source]))
-  const pointer = (type, x = 0, button = 2) => surface.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: x, button, pointerId: 1 }))
+  const overlay = { style: {} }
+  const selector = rectangleSelector(surface, overlay, (_, source) => gestures.push(['end', source]), source => gestures.push(['start', source]))
+  const pointer = (type, x = 0, button = 2) => {
+    if (type === 'pointerdown') document.dispatchEvent(new Event(type))
+    surface.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: x, button, pointerId: 1 }))
+  }
+  const menuAllowed = () => document.dispatchEvent(Object.assign(new Event('contextmenu', { cancelable: true }), { button: 2 }))
   const states = []
   t.after(watchHolds(value => states.push(value)))
   selector.setSecondary(true)
   pointer('pointerdown'); pointer('pointermove', 4); pointer('pointerup')
+  assert.equal(menuAllowed(), true)
   assert.deepEqual(states, [false])
   assert.deepEqual(gestures, [])
   for (const end of ['pointercancel', 'lostpointercapture', 'Escape']) {
     pointer('pointerdown'); pointer('pointermove', 5)
-    assert.equal(states.at(-1), true)
+    assert.deepEqual(states, [false])
+    assert.equal(captured, true)
+    assert.equal(overlay.hidden, false)
     if (end === 'Escape') assert.equal(selector.cancelDrag(), true)
     else pointer(end)
     assert.equal(classes.has('capture-drag'), false)
-    assert.equal(states.at(-1), false)
+    assert.equal(overlay.hidden, true)
+    assert.equal(captured, false)
     pointer('pointerup', 25)
+    if (end === 'Escape') assert.equal(menuAllowed(), false)
   }
   selector.setActive(true)
   assert.deepEqual(gestures, Array(3).fill(['start', 'right']))
   gestures.length = 0
   pointer('pointerdown'); pointer('pointermove', 5); pointer('pointerup', 20)
+  pointer('pointerdown'); pointer('pointerup')
+  assert.equal(menuAllowed(), true)
   pointer('pointerdown', 0, 0); pointer('pointerup', 20, 0)
   assert.deepEqual(gestures, [['start', 'right'], ['end', 'right'], ['start', 'tool'], ['end', 'tool']])
+  for (const button of [2, 0]) {
+    for (const end of [2, 190, 220]) {
+      gestures.length = 0
+      pointer('pointerdown', 0, button); pointer('pointermove', 50, button); pointer('pointerup', end, button)
+      assert.deepEqual(gestures, [['start', button ? 'right' : 'tool']])
+      assert.equal(overlay.hidden, true)
+      assert.equal(captured, false)
+    }
+  }
   for (const end of [selector.clear, selector.dispose]) {
     pointer('pointerdown', 0, 0)
-    assert.equal(states.at(-1), true)
+    assert.equal(captured, true)
     end()
-    assert.equal(states.at(-1), false)
+    assert.deepEqual(states, [false])
     assert.equal(captured, false)
   }
 })

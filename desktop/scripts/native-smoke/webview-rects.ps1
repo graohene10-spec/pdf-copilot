@@ -11,10 +11,20 @@ public static class SmokeWindows {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  public static IntPtr Reader(uint pid) {
+    IntPtr window = IntPtr.Zero;
+    while ((window = FindWindowEx(IntPtr.Zero, window, null, IntPtr.Zero)) != IntPtr.Zero) {
+      uint owner;
+      GetWindowThreadProcessId(window, out owner);
+      if (owner == pid && FindWindowEx(window, IntPtr.Zero, "WRY_WEBVIEW", IntPtr.Zero) != IntPtr.Zero)
+        return window;
+    }
+    throw new InvalidOperationException("No WRY_WEBVIEW parent for smoke PID " + pid);
+  }
 }
 '@
-$main = (Get-Process -Id $AppPid).MainWindowHandle
-if ($main -eq [IntPtr]::Zero) { throw 'No main window' }
+$main = [SmokeWindows]::Reader($AppPid)
 $previous = [SmokeWindows]::SetThreadDpiAwarenessContext([IntPtr](-4))
 if ($previous -eq [IntPtr]::Zero) { throw 'Per-monitor DPI unavailable' }
 try {
