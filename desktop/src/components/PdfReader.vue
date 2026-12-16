@@ -16,6 +16,7 @@ import { emitLeave, type PdfEvents, type LegacyMethods, type ReaderDiagnostics, 
 import { createPdfPort, usePdfPeek } from '../reader/pdf-port'
 import { usePdfPresent } from '../reader/pdf-present'
 import { usePdfSearch } from '../reader/pdf-search'
+import { readPageText } from '../reader/page-text.mjs'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
 import { floatLeavingPanel, restoreLeavingPanel } from '../ui/panel-transition'
@@ -860,7 +861,7 @@ onMounted(async () => {
       // 搜索索引直接用文字层已经取到的文字，不再向 worker 再要一遍整页文字。
       let strings: string[] | undefined = view.layer?.textContentItemsStr
       if (!strings?.length) {
-        try { strings = (await view.page.getTextContent()).items.map((item: any) => item.str || '') }
+        try { strings = (await readPageText(view.page)).items.map(item => item.str || '') }
         catch (reason: any) { if (active && visible === activation && current === epoch && !view.disposed) emit('error', reason?.message || '无法读取页面文字。'); return }
       }
       if (current !== epoch || view.disposed) return

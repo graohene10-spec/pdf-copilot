@@ -5,6 +5,7 @@
  */
 import { loadAiSettings, loadApiKey, predictSettings } from './settings.mjs'
 import { inventoryOf, isNative } from './native-models.ts'
+import { readPageText } from '../reader/page-text.mjs'
 
 type PredictContext = {
   document: { id: string; title: string; kind: string }
@@ -55,8 +56,8 @@ async function pageText(document: PredictContext['document'], page: number) {
   current.timer = setTimeout(() => { if (source === current) { source = undefined; void current.close() } }, 90_000)
   if (current.text !== undefined) return current.text.split('\n').slice(Math.max(0, page - 1), page + 80).join('\n').slice(0, 1800)
   const proxy = await current.pdf.getPage(Math.min(Math.max(1, page), current.pdf.numPages))
-  const content = await proxy.getTextContent()
-  return content.items.map((item: any) => item.str || '').join(' ').replace(/\s+/g, ' ').trim().slice(0, 1800)
+  const content = await readPageText(proxy)
+  return content.items.map(item => item.str || '').join(' ').replace(/\s+/g, ' ').trim().slice(0, 1800)
 }
 
 /** Keeps the first line of the reply as a single question; drops quotes, numbering and labels. */

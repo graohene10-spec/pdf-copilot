@@ -2,6 +2,7 @@ import { validateToolCall } from './tools.mjs';
 import { normalizeDocumentLimits } from './limits.mjs';
 import { TextIndex, textBlocks, rankBlocks } from './text-index.mjs';
 import { destinationPage } from '../reader/geometry.mjs';
+import { readPageText } from '../reader/page-text.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));
 export class DocumentService {
@@ -23,7 +24,7 @@ export class DocumentService {
     if (!this.loading.has(page)) {
       const work = (async () => {
         const pdfPage = await this.pdf.getPage(page);
-        const content = await pdfPage.getTextContent();
+        const content = await readPageText(pdfPage);
         if (this.closed) throw new Error('文档已切换。');
         const blocks = textBlocks(content, page, pdfPage.getViewport({ scale: 1 }).width);
         if (this.canCleanup(page)) pdfPage.cleanup?.();

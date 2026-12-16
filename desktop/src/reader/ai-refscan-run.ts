@@ -2,13 +2,13 @@
 // 入口在书内链接按钮的菜单里：open() 打开确认框，扫描中 pause() 暂停；按钮的进度环看 state（done / total / status）。
 import { reactive } from 'vue'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { TextItem } from 'pdfjs-dist/types/src/display/api'
 import { complete, refscanChoice } from '../ai/complete'
 import { getModel } from '../ai/providers.mjs'
 import { loadApiKey } from '../ai/settings.mjs'
 import { lowestEffort } from '../ai/translate-model'
 import { library } from '../sdk'
 import { pacer } from './pace.mjs'
+import { readPageText } from './page-text.mjs'
 import { SCAN_PROMPT, UNREACHABLE, anchorPage, chunkOf, deserializeChunk, deserializeManifest, estimateTokens, mergeLinks, pagePrompt, parseMentions, reanchorPage, scanKey, scannedLinks, serializeChunk, serializeManifest, textSize, unreachable, type Mention, type ScanManifest, type ScanRecord } from './ai-refscan'
 import type { PageText, RefLink } from './references'
 
@@ -41,9 +41,8 @@ export function createRefScan(o: { pdf: PDFDocumentProxy; documentId: string; id
   const changed = () => { frame ||= requestAnimationFrame(() => { frame = 0; if (!disposed) o.changed() }) }
   async function textOf(n: number): Promise<PageText> {
     const page = await o.pdf.getPage(n)
-    const content = await page.getTextContent()
-    // getTextContent 默认不开 includeMarkedContent，返回的都是文字项。
-    return { page: n, items: content.items as TextItem[], styles: content.styles, view: page.view }
+    const content = await readPageText(page)
+    return { page: n, items: content.items, styles: content.styles, view: page.view }
   }
   const left = () => (manifest.textPages || []).filter(([page]) => !records.has(page))
   /** 按已扫的页定状态：全扫完是完成，扫过一些是暂停，一页没扫是空闲。 */

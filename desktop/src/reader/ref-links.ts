@@ -1,6 +1,7 @@
 // 书内超链接：定理、引理、式子这类带编号的引用。读者点「识别」时把整本书的文字读一遍建索引（references.ts），
 // 页面画好后在引用处铺一层透明按钮，带一条淡淡的下划线。原书自带的链接在同一处时让给原书。
 import { pacer } from './pace.mjs'
+import { readPageText } from './page-text.mjs'
 import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition } from './references'
 import { createOutlineDetector } from './outline-detect'
 
@@ -26,7 +27,7 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
   let page = await pdf.getPage(1), previous: PageText | undefined
   for (let number = 1; number <= pdf.numPages; number++) {
     const [content, next] = await Promise.all([
-      page.getTextContent(),
+      readPageText(page),
       number < pdf.numPages ? pdf.getPage(number + 1) : undefined,
       previous && addPage(previous),
     ])

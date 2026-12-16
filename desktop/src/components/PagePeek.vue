@@ -5,10 +5,11 @@
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { OPS } from 'pdfjs-dist'
 import type * as pdfjs from 'pdfjs-dist'
-import type { PDFOperatorList, RenderParameters, TextItem } from 'pdfjs-dist/types/src/display/api'
+import type { PDFOperatorList, RenderParameters } from 'pdfjs-dist/types/src/display/api'
 import PeekFrame from './PeekFrame.vue'
 import { imageUnits, classifyImages, photoLayer } from '../reader/dark-pages.mjs'
 import { layout } from '../reader/references'
+import { readPageText } from '../reader/page-text.mjs'
 import type { PeekDock, PeekEvents } from '../reader/peek-follow'
 
 /** fraction：目标那一处在页面里的高度比例（0 是页顶）；原书链接只给了页码时没有，从这页第一行字开始。
@@ -58,7 +59,7 @@ watch(() => frame.value?.scale, () => { clearTimeout(sharpTimer); sharpTimer = w
 
 /** 一页正文的范围（页面坐标）：span 是最左、最右的字，top 是最上面一行字的顶。没有字的页是 null。 */
 async function textExtent(page: pdfjs.PDFPageProxy): Promise<{ span: [number, number]; top: number } | null> {
-  const { columns, h } = layout({ page: page.pageNumber, items: (await page.getTextContent()).items as TextItem[] })
+  const { columns, h } = layout({ page: page.pageNumber, items: (await readPageText(page)).items })
   if (!columns.length) return null
   return { span: [columns[0]!.span[0], columns.at(-1)!.span[1]], top: Math.max(...columns.map(column => column.lines[0]!.y)) + h }
 }
