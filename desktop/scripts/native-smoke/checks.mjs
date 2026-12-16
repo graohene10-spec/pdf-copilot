@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { writePdf } from '../ui-check/lib.mjs'
 import { invoke } from './runtime.mjs'
 
-const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'web-assistant', 'capture-web', 'paste', 'web-timing']
+const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'web-assistant', 'capture-web', 'paste', 'web-timing']
 export const needsSamples = name => ['open', 'restart', 'web-timing', 'web-layout', 'capture-web', 'paste'].includes(name)
 
 export function plan(args) {

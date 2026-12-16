@@ -7,7 +7,8 @@ use tauri::{
 use tokio::sync::oneshot;
 use webview2_com::{
     take_pwstr, Microsoft::Web::WebView2::Win32::*, ClearBrowsingDataCompletedHandler,
-    ContentLoadingEventHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
+    ContentLoadingEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
+    LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
     NavigationStartingEventHandler, ProcessFailedEventHandler, TrySuspendCompletedHandler,
     WindowCloseRequestedEventHandler,
 };
@@ -69,6 +70,16 @@ pub async fn navigate(view: &Webview, page: Arc<Page>, background: [u8; 3]) -> R
         set_background(&controller, background).map_err(error)?;
         let core = controller.CoreWebView2().map_err(error)?;
         block_external(&core).map_err(error)?;
+        // wry 0.57 默认放行下载后会设置 Handled。保留原路径，把提示交回 WebView2。
+        core.cast::<ICoreWebView2_4>().map_err(error)?.add_DownloadStarting(
+            &DownloadStartingEventHandler::create(Box::new(|_, args| {
+                if let Some(args) = args { args.SetHandled(false)?; }
+                Ok(())
+            })), &mut 0).map_err(error)?;
+        #[cfg(debug_assertions)]
+        if super::smoke::enabled(&app) {
+            super::smoke::prepare(&app, &controller, &core)?;
+        }
         observe(&controller, &core, app, page.clone()).map_err(error)?;
         core.Navigate(&HSTRING::from(page.site.as_str())).map_err(error)
     }).await
@@ -131,12 +142,13 @@ fn observe(controller: &ICoreWebView2Controller, core: &ICoreWebView2, app: AppH
             let mut success = BOOL::default();
             args.NavigationId(&mut nav)?;
             args.IsSuccess(&mut success)?;
-            let phase = if success.as_bool() { Phase::Ready } else { Phase::Failed };
-            completed.update(&main, nav, phase, None);
+            if let Some(state) = completed.complete(nav, success.as_bool()) {
+                completed.publish(&main, state);
+            }
             Ok(())
         })), &mut 0)?;
         core.add_ProcessFailed(&ProcessFailedEventHandler::create(Box::new(move |_, _| {
-            let nav = page.load.lock().unwrap().0;
+            let nav = page.load.lock().unwrap().nav;
             page.update(&app, nav, Phase::Failed, None);
             Ok(())
         })), &mut 0)?;
@@ -152,7 +164,7 @@ pub async fn visible(view: &Webview, page: Arc<Page>, show: bool, background: [u
             .cast::<ICoreWebView2_3>().map_err(error)?;
         let memory = core.cast::<ICoreWebView2_19>();
         if show {
-            if page.load.lock().unwrap().1.phase == Phase::Failed { return Err(STALE.into()); }
+            if page.load.lock().unwrap().state.phase == Phase::Failed { return Err(STALE.into()); }
             set_background(&controller, background).map_err(error)?;
             if let Ok(memory) = memory {
                 let _ = memory.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
@@ -165,7 +177,7 @@ pub async fn visible(view: &Webview, page: Arc<Page>, show: bool, background: [u
                 let _ = memory.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
             }
             // 首段内容到达前不能挂起，否则切回时会一直等不到 ContentLoading。
-            if page.load.lock().unwrap().1.phase != Phase::Loading {
+            if page.load.lock().unwrap().state.phase != Phase::Loading {
                 let _ = core.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
             }
         }
@@ -194,6 +206,11 @@ pub fn popup(app: &AppHandle, page: &Arc<Page>, source: PopupSource, url: Url, f
 {
     match page.popup_target(source, &url, Instant::now()) {
         policy::Popup::External => unsafe {
+            #[cfg(debug_assertions)]
+            if super::smoke::enabled(app) {
+                super::smoke::external(app, &url);
+                return NewWindowResponse::Deny;
+            }
             ShellExecuteW(None, w!("open"), &HSTRING::from(url.as_str()), None, None, SW_SHOWNORMAL);
         },
         policy::Popup::Login if !page.popup.swap(true, SeqCst) => {

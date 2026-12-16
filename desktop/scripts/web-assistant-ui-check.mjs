@@ -282,6 +282,16 @@ try {
     await frames()
   }
   assert.equal(await hostLabel.textContent(), 'example.org')
+  const beforeDownload = await calls()
+  await page.evaluate(() => window.webMock.state('loading', 1, 'files.example.org'))
+  await frames()
+  assert.equal(await hostLabel.textContent(), 'example.org')
+  assert.equal(await page.locator('.web-pane').getAttribute('data-phase'), 'ready')
+  assert.equal(await page.locator('.web-slot .placard').count(), 0)
+  await changeHost('example.org')
+  await checkSite(1, 'Claude')
+  assert.deepEqual(await calls(), beforeDownload)
+  checks.push('附件导航未换正文，原页保持就绪，主机名不变，网页不隐藏')
   await changeHost('claude.ai')
   assert.equal(await hostLabel.count(), 0)
   const longHost = 'redirect.'.repeat(20) + 'example.org'

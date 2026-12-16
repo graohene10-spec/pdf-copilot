@@ -7,6 +7,7 @@ import { checkedExecutable, prepareChildEnvironment, clearSmokeDirectory, identi
 import { checkDenied, checkTemporary, documentIds, plan, sampleLine, sampleText, writeSamples } from '../scripts/native-smoke/checks.mjs'
 import { checkBrowserPdf, publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
 import { checkChild, checkFrame } from '../scripts/native-smoke/web-layout.mjs'
+import { canTrigger, downloaded, downloadResponse, featurePage, navigationOutcome, observed } from '../scripts/native-smoke/web-features.mjs'
 import { timingPage, visibleAfter } from '../scripts/native-smoke/web-timing.mjs'
 import { checkRelease, pastePage } from '../scripts/native-smoke/paste.mjs'
 import { capturePage, captureState } from '../scripts/native-smoke/capture-web.mjs'
@@ -23,7 +24,8 @@ function workspace(t) {
 }
 
 test('单项运行只准备必要的前置步骤，空库检查先于导入', () => {
-  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'capture-web', 'paste', 'web-timing'])
+  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'capture-web', 'paste', 'web-timing'])
+  assert.deepEqual(plan(['web-features']).steps, ['launch', 'web-features'])
   assert.deepEqual(plan(['capture-web']).steps, ['launch', 'import', 'capture-web'])
   assert.deepEqual(plan(['web-timing']).steps, ['launch', 'import', 'web-timing'])
   assert.deepEqual(plan(['paste']).steps, ['launch', 'import', 'paste'])
@@ -36,6 +38,158 @@ test('单项运行只准备必要的前置步骤，空库检查先于导入', ()
   assert.deepEqual(plan(['open', 'commands']).steps, ['launch', 'commands', 'import', 'open'])
   assert.deepEqual(plan(['denied']).steps, ['launch', 'denied'])
   assert.throws(() => plan(['unknown']), /未知项目/)
+})
+
+test('链接只靠 download，附件只靠响应头，落盘文件逐字节核对此轮标记和类型', t => {
+  const dir = workspace(t)
+  for (const name of ['link', 'attachment']) {
+    const file = join(dir, name + '.txt')
+    const events = [{ id: 2, phase: 'ready' }, 'download-' + name]
+    assert.equal(downloaded(dir, name, 'probe', events, 2), false)
+    downloadResponse(name, {
+      writeHead(code, headers) {
+        assert.equal(code, 200)
+        assert.equal(headers['Content-Disposition'], name === 'link' ? undefined : 'attachment; filename="attachment.txt"')
+        return this
+      },
+      end(body) { writeFileSync(file, body) },
+    }, 'probe')
+    assert(downloaded(dir, name, 'probe', events, 2))
+    assert.throws(() => downloaded(dir, name, 'old', events, 2), /内容不符/)
+    writeFileSync(file, 'blob:probe')
+    assert.throws(() => downloaded(dir, name, 'probe', events, 2), /内容不符/)
+  }
+})
+
+test('下载逐笔等原生事件、文件和就绪状态，提示可以共用或未打开', t => {
+  const dir = workspace(t)
+  const ready = { id: 2, phase: 'ready' }
+  const events = [ready]
+  for (const name of ['link', 'blob', 'attachment']) {
+    writeFileSync(join(dir, name + '.txt'), name + ':probe')
+    const verified = () => downloaded(dir, name, 'probe', events, 2)
+    assert(!verified())
+    events.push('download-' + name)
+    if (name === 'attachment') {
+      events.push({ id: 2, phase: 'loading' })
+      assert(!verified())
+      events.push(ready)
+    }
+    assert(verified())
+    if (name === 'link') events.push('download-dialog')
+  }
+  events.push('download-handled-error')
+  assert.throws(() => downloaded(dir, 'attachment', 'probe', events, 2), /download-handled-error/)
+})
+
+test('文件已落盘时也要等最近一次下载提示关闭、窗口聚焦且原页就绪才能继续', () => {
+  const ready = { id: 1, phase: 'ready' }
+  const events = ['settings', ready, 'download-link']
+  assert(canTrigger(events, 1, true))
+  for (const next of ['download-blob', 'download-attachment']) {
+    events.push('download-dialog')
+    assert(!canTrigger(events, 1, true))
+    events.push('download-dialog-closed')
+    assert(!canTrigger(events, 1, false))
+    assert(canTrigger(events, 1, true))
+    events.push(next)
+  }
+  events.push({ id: 1, phase: 'loading' }, { id: 2, phase: 'ready' })
+  assert(!canTrigger(events, 1, true))
+  events.push(ready)
+  assert(canTrigger(events, 1, true))
+})
+
+test('原生回报必须匹配就绪代次，权限和下载提示不能互相代替', () => {
+  const events = [{ id: 2, phase: 'ready' }, 'notification']
+  assert(observed(events, 2, 'notification'))
+  assert(!observed(events, 1, 'notification'))
+  assert(!observed(events, 2, 'download-dialog'))
+  assert(!observed([...events, { id: 2, phase: 'loading' }], 2, 'notification'))
+  assert.throws(() => observed([...events, 'permission-error'], 2, 'notification'))
+  assert.throws(() => observed([...events, { id: 2, phase: 'failed' }], 2, 'notification'))
+})
+
+test('附件导航记录原始错误码，下载事件晚到也不许闪过失败状态', () => {
+  const loading = { id: 1, phase: 'loading' }, ready = { id: 1, phase: 'ready' }
+  const failed = { id: 1, phase: 'failed' }
+  const completed = { nav: 7, webErrorStatus: 123 }
+  const download = 'download-attachment'
+  assert(!navigationOutcome([loading, ready, download], 1, false))
+  assert(!navigationOutcome([loading, completed], 1, false))
+  assert(navigationOutcome([loading, completed, ready, download], 1, false))
+  assert(navigationOutcome([loading, download, completed, ready], 1, false))
+  assert.throws(() => navigationOutcome([loading, completed, failed, download, ready], 1, false))
+  assert.throws(() => navigationOutcome([loading, { nav: 7, isErrorPage: false }, completed, ready], 1, false))
+  const error = { nav: 7, isErrorPage: true }
+  assert(!navigationOutcome([loading, { ...error, nav: 6 }, failed, completed], 1, true))
+  assert(navigationOutcome([loading, error, failed, completed], 1, true))
+  assert.throws(() => navigationOutcome([loading, error, failed, completed, ready], 1, true))
+})
+
+async function featureFixture({ allowed, type = 'navigate', permission = 'prompt', hidden = false } = {}) {
+  const events = [], clicks = []
+  const document = {
+    hidden, hasFocus: () => true, querySelector: () => ({ focus() { document.activeElement = this } }),
+    addEventListener(name, callback) { this[name] = callback },
+    getElementById: id => ({ click() { clicks.push([id, this.href]) } }),
+    documentElement: { async requestFullscreen() { document.fullscreenElement = this; clicks.push('full') } },
+    async exitFullscreen() { document.fullscreenElement = null; clicks.push('exit') },
+  }
+  const html = featurePage('probe', 49155)
+  const ready = runInNewContext(html.match(/<script>([\s\S]+)<\/script>/)[1], {
+    document, Blob, URL: { createObjectURL: blob => blob },
+    window: {
+      __TAURI_INTERNALS__: { async invoke(command) { if (command !== allowed) throw Error('denied') } },
+      open: (...args) => clicks.push(args),
+    },
+    performance: { getEntriesByType: () => [{ type }] },
+    navigator: { permissions: { async query() { return { state: permission } } } },
+    Notification: { async requestPermission() { return 'denied' } },
+    location: { reload: () => clicks.push('reload'), assign: url => clicks.push(url) },
+    fetch: path => events.push(path.slice('/probe/'.length)),
+  })
+  if (hidden) {
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(events, [])
+    document.hidden = false
+    document.visibilitychange()
+  }
+  await ready
+  const paste = (isTrusted = true) => document.onpaste({
+    isTrusted, preventDefault() {}, clipboardData: { getData: () => 'probe' },
+  })
+  return { events, clicks, paste }
+}
+
+test('回环页按受信粘贴逐次打开新窗、下载、请求通知、全屏和刷新', async () => {
+  const { events, clicks, paste } = await featureFixture({ hidden: true })
+  assert.deepEqual(events, ['microphone-prompt', 'camera-prompt', 'notifications-prompt', 'clipboard-read-prompt', 'permissions'])
+  for (let i = 0; i < 8; ++i) await paste()
+  assert.deepEqual(clicks.slice(0, 3), [['external', undefined], ['http://127.0.0.1:1/open', '_blank'], ['link', undefined]])
+  assert.equal(clicks[3][0], 'blob')
+  assert.equal(await clicks[3][1].text(), 'blob:probe')
+  assert.deepEqual(clicks.slice(4), [['attachment', undefined], 'full', 'exit', 'reload'])
+  assert.deepEqual(events.slice(-2), ['answered', 'fullscreen'])
+  const reloaded = await featureFixture({ type: 'reload' })
+  assert.deepEqual(reloaded.events, ['reloaded'])
+  await reloaded.paste()
+  assert.deepEqual(reloaded.clicks, ['http://127.0.0.1:49155/offline'])
+})
+
+test('直接授权、拒绝、合成粘贴和刷新后 IPC 放行分别报错', async () => {
+  for (const permission of ['granted', 'denied']) {
+    const { events } = await featureFixture({ permission })
+    assert(events.includes('camera-' + permission + '-error'))
+  }
+  const { events, clicks, paste } = await featureFixture()
+  paste(false)
+  assert.equal(events.at(-1), 'paste-error')
+  assert.deepEqual(clicks, [])
+  for (const allowed of [undefined, 'list_documents', 'plugin:window|title']) {
+    const { events } = await featureFixture({ type: 'reload', allowed })
+    assert.deepEqual(events, [allowed ? 'ipc-error' : 'reloaded'])
+  }
 })
 
 test('计时页在图片加载前即可报告首次可见，隐藏、旧回报和加载完成不计入切回时间', async () => {
@@ -330,13 +484,15 @@ test('隔离清理保留相邻目录，调试参数只传给子进程', async t 
     await assert.rejects(clearSmokeDirectory(sibling), /非冒烟目录/)
     await assert.rejects(clearSmokeDirectory(join(dir, '..')), /非冒烟目录/)
   }
-  const child = await prepareChildEnvironment({ ...env, WEBVIEW2_USER_DATA_FOLDER: root }, 24001, true)
+  const child = await prepareChildEnvironment({ ...env, WEBVIEW2_USER_DATA_FOLDER: root, KAIZHI_SMOKE_DOWNLOAD_DIR: root }, 24001, true)
   for (const dir of smokeDirectories(env)) {
     assert(!existsSync(join(dir, 'old')))
     const sibling = dir + '-other'
     assert(existsSync(sibling))
   }
   assert(!('WEBVIEW2_USER_DATA_FOLDER' in child))
+  assert.equal(child.KAIZHI_SMOKE_DOWNLOAD_DIR, join(env.LOCALAPPDATA, identifier, 'Temp', 'downloads'))
+  assert(existsSync(child.KAIZHI_SMOKE_DOWNLOAD_DIR))
   assert.match(child.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, /--remote-debugging-port=24001\b/)
   assert.equal(child.HTTPS_PROXY, 'http://127.0.0.1:1')
   assert.equal(child.CARGO_TARGET_DIR, root)

@@ -91,9 +91,13 @@ export function createWebSession(api: Bridge, background: () => Background) {
       opening = undefined
       if (turn !== revision) return
     }
-    phase.value = page.phase
-    hostLabel.value = assistantHostLabel(page.site, page.url, page.host)
-    if (!rect || !hasWebContent(page.phase)) {
+    // 附件导航只保留显示状态，粘贴仍检查 page.phase。
+    const keepReady = page.phase === 'loading' && page.bounds && phase.value === 'ready'
+    if (!keepReady) {
+      phase.value = page.phase
+      hostLabel.value = assistantHostLabel(page.site, page.url, page.host)
+    }
+    if (!rect || !hasWebContent(phase.value)) {
       if (page.bounds) await hide(page)
       return
     }
