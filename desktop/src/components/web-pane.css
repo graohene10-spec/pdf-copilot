@@ -9,8 +9,8 @@
 /* 顶栏：面、边、圆角、影子都是主题给内置助手顶栏的那一套，这里只定高度（一行，40px 以内）和左右对齐网页的边距。 */
 .web-pane .web-header,:root[data-style] .web-pane .web-header{flex-wrap:nowrap;height:40px;min-height:0;margin:8px 8px 0;padding:0 4px;gap:0 10px}
 :root[data-style] .web-pane .web-header .close-assistant{margin-left:auto}
-/* 加载的进度条：贴着顶栏下沿的一道线，是顶栏里的东西（原生网页盖不到），不占地方。当前这一页还在加载就一直走
-  （正文已经显示但没加载完、站内跳转都算），加载完淡出。 */
+/* 加载的进度条：贴着顶栏下沿的一道线，是顶栏里的东西（原生网页盖不到），不占地方。新网页还没显示出来时一直走
+  （站内跳转也算），网页一显示出来就淡出。 */
 .web-pane .web-header .web-progress{position:absolute;z-index:2;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;overflow:hidden;pointer-events:none;opacity:0;transition:opacity var(--dur-2) var(--ease-out)}
 .web-pane[data-busy] .web-header .web-progress{opacity:1;transition-delay:120ms}
 .web-progress i{position:absolute;left:0;top:0;width:34%;height:100%;border-radius:inherit;background:var(--accent)}

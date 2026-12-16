@@ -13,9 +13,10 @@ export function hasWebContent(phase: WebState['phase']) {
 // Map 按最近选用顺序排列。只有正在显示的页有 bounds，恢复时总要重新定位。
 export function createWebSession(api: Bridge, background: () => Background) {
   const phase = ref<WebState['phase']>('loading')
-  // 当前这一站的网页是否还在加载（看它真实的阶段：正文已显示但没加载完、站内跳转都算），顶栏的进度条用。
+  // 当前这一站的新网页是否还没显示出来（看它真实的阶段：导航已开始、新文档还没到；站内跳转也算），顶栏的进度条用。
+  // 网页一显示出来就不算了：整页全部加载完常常还要十几秒。
   const busy = ref(false)
-  const loading = (state: WebState['phase']) => state === 'loading' || state === 'content'
+  const loading = (state: WebState['phase']) => state === 'loading'
   const hostLabel = ref('')
   const uncovered = ref(false)
   const clearing = ref(false)
