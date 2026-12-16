@@ -20,6 +20,7 @@ import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
 import { floatLeavingPanel, restoreLeavingPanel } from '../ui/panel-transition'
 import { hold } from '../ui/webview-occlusion'
+import { offerJumpBack, type JumpSource } from '../ui/hints'
 import { usePdfInk } from '../reader/ink/use-ink'
 import { useHorizontalScroll } from '../reader/hscroll'
 import InkButton from './ink/InkButton.vue'
@@ -385,10 +386,10 @@ async function refreshLayout() {
   else { viewer.cancelDeferredZoom(); releaseViewport() }
 }
 
-async function destination(dest: any) {
+async function destination(dest: any, source: JumpSource) {
   if (!active || !pdf) return
   const spot = await spotOf(dest)
-  if (spot) await land(spot)
+  if (spot) await land(spot, source)
 }
 // ---- 书内跳转：落到目标那一行；目标不在屏幕上时，原处留一个「跳转前」书签 ----
 /** 原书链接、目录项的目标（PDF 的 dest）换成「第几页、页面坐标里的哪一处」。 */
@@ -432,7 +433,7 @@ function topSpot() {
   return { page: index + 1, fraction: Math.max(-0.5, Math.min(1.5, (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]))) }
 }
 /** 跳到书里的一处：那一行停在视口上方，亮一下。 */
-async function land(spot: Spot) {
+async function land(spot: Spot, source: JumpSource) {
   if (!active || !viewer?.pdf || !container.value) return
   const document = viewer.pdf, fraction = await spotFraction(spot)
   // 没画过的页是按第 1 页的尺寸估着排的：页面大小不一样的书（封面小一号之类），目标页画好、量出真高度后，页内的落点就偏开了。
@@ -440,12 +441,13 @@ async function land(spot: Spot) {
   const target = await document.getPage(spot.page).catch(() => null)
   if (!active || !container.value || viewer.pdf !== document) return
   if (target) viewer.measure(spot.page, target)
-  leaveFor(spot.page, fraction)
+  const kept = leaveFor(spot.page, fraction)
   const going = viewer.goToPage(spot.page), index = spot.page - 1
   if (spot.y !== undefined && viewer.offsets?.[index] !== undefined) {
     container.value.scrollTop = viewer.stack.offsetTop + viewer.offsets[index] + fraction * viewer.heights[index] - LAND
     viewer.explicitPosition = { page: viewer.explicitPosition?.page ?? spot.page, top: container.value.scrollTop }
   }
+  offerJumpBack(source, kept)
   const view = await going
   if (view && spot.y !== undefined) markLine(view, fraction, spot)
 }
@@ -453,7 +455,7 @@ async function land(spot: Spot) {
 async function openOutlineEntry(item: OutlineEntry, index: number) {
   const pin = pinned.value = { index }, before = viewer?.explicitPosition
   // 跳转出错（书签指向的页解析不出）也走 finally：没跳成，这一条就放开，错误照旧报出去。
-  try { await (item.spot ? land(item.spot) : destination(item.dest)) }
+  try { await (item.spot ? land(item.spot, 'outline') : destination(item.dest, 'outline')) }
   finally {
     if (pinned.value === pin) {
       const mark = viewer?.explicitPosition
@@ -536,7 +538,7 @@ async function showDetected(value: { items: DetectedHeading[]; textless: boolean
 const peek = usePdfPeek({
   get active() { return active },
   get presenting() { return presenting.value },
-  spotOf, spotFraction, land,
+  spotOf, spotFraction, land: spot => land(spot, 'link'),
 })
 const { peeks, peekScroll, peekLayer, dismissPeek, peekGo, peekPin, peekClose, peekEnter, peekLeave } = peek
 // 阅读器切走（缓存起来）时把小窗一起卸掉（画好的页随之释放），切回来重新挂上。
@@ -883,7 +885,7 @@ onMounted(async () => {
       emit('selection', selected)
       capture.value = false; viewer.capture(false)
     },
-    onDestination: destination,
+    onDestination: (dest: unknown) => destination(dest, 'link'),
     onSelectionPending() {},
     onError(reason: any) { if (active) emit('error', reason?.message || String(reason)) },
   })

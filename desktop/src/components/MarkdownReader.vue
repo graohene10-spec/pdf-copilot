@@ -30,6 +30,7 @@ import { createPeekSession, peekBounds } from '../reader/peek-session'
 import { refIdle, type RefState } from '../reader/reference-status'
 import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type MdRefElement } from '../reader/markdown-links'
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
+import { offerJumpBack, type JumpSource } from '../ui/hints'
 
 const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
 const emit = defineEmits<{
@@ -292,14 +293,15 @@ function glideTo(goal: () => number, smooth = true) {
 }
 /** 视口坐标里的一个高度换成 scrollTop：让它停在视口上沿往下 margin 处。 */
 function topAt(y: number, margin: number) { const view = scroll.value!; return y - view.getBoundingClientRect().top - view.clientTop + view.scrollTop - margin }
-function goToHeading(id: string) {
-  if (!rendered) { pendingJump = () => goToHeading(id); return }
+function goToHeading(id: string, source: JumpSource = 'outline') {
+  if (!rendered) { pendingJump = () => goToHeading(id, source); return }
   const heading = body.value?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
   if (!heading) return
-  leaveFor(heading.getBoundingClientRect().top)
+  const kept = leaveFor(heading.getBoundingClientRect().top)
   // 和 scrollIntoView 一样留出标题的 scroll-margin-top。
   const margin = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0
   glideTo(() => topAt(heading.getBoundingClientRect().top, margin))
+  offerJumpBack(source, kept)
 }
 function goToPage(line: number) {
   if (!rendered) { pendingJump = () => goToPage(line); return }
@@ -705,7 +707,7 @@ function linkClick(event: MouseEvent) {
   if (href?.startsWith('#')) {
     event.preventDefault()
     const heading = headingFor(href)
-    if (heading) { peek.cancelHover(); goToHeading(heading.id) }
+    if (heading) { peek.cancelHover(); goToHeading(heading.id, 'link') }
   }
 }
 // ---- 书内链接：点「识别」后，「定理 3.2」「式 (2.4)」这类编号引用带一道下划线，点了跳到被引的那一处 ----
@@ -750,7 +752,7 @@ function spotElement(spot: MdSpot) {
 }
 function goToSpot(spot: MdSpot) {
   if (!active || raw.value) return
-  if (spot.heading) { goToHeading(spot.heading); return }
+  if (spot.heading) { goToHeading(spot.heading, 'link'); return }
   const element = spotElement(spot)
   if (element) land(element)
 }
@@ -759,8 +761,9 @@ const LAND = 56
 /** 跳到被引的那一块：远跳先留「跳转前」，那一块的第一行停在视口上方，亮一下。 */
 function land(element: HTMLElement) {
   if (!scroll.value) return
-  leaveFor(element.getBoundingClientRect().top)
+  const kept = leaveFor(element.getBoundingClientRect().top)
   glideTo(() => topAt(element.getBoundingClientRect().top, LAND))
+  offerJumpBack('link', kept)
   markLanding(element)
 }
 /** 落点亮一下（样子和 PDF 的一样）：这一块的第一行，公式整块。亮框挂在它所在的顶层块里，跟着它走，一会儿就淡掉。 */

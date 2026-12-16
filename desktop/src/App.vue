@@ -1162,7 +1162,7 @@ function jumpBookmark(id: string, markId: string) {
   bookmarkTarget = instance?.bookmarkRatio ? { id, ratio: instance.bookmarkRatio(mark.position), until: performance.now() + 900 } : undefined
   if (active.value?.id !== id && paneVisible(id)) focusPane(id)
   readerInstances.get(id)?.goToBookmark?.(mark.position)
-  if (mark.kind === 'return') { removeBookmark(sourceId(id), markId); bookmarkTick.value++ }
+  if (mark.kind === 'return') { hintLearned('jump-back'); removeBookmark(sourceId(id), markId); bookmarkTick.value++ }
 }
 /** Alt + ←：回到最近一次远距离跳转之前的地方。 */
 function jumpBack() {
