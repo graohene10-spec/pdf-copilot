@@ -4,6 +4,11 @@ description = "Read imported documents, manage library metadata, and use configu
 commands.allow = ["list_documents", "import_documents", "list_temporary_documents", "set_documents_temporary", "purge_temporary_document", "save_summary", "reveal_document", "read_document", "update_document", "rename_document", "remove_document", "read_asset", "index_document", "get_setting", "set_setting", "get_credential", "set_credential", "native_connect", "native_send", "native_disconnect", "http_start", "http_cancel"]
 
 [[permission]]
+identifier = "ocr"
+description = "List Windows OCR languages and recognize text in supplied images."
+commands.allow = ["ocr_languages", "ocr_recognize"]
+
+[[permission]]
 identifier = "browser-pdf"
 description = "Receive browser PDFs, manage the current user's PDF host and open the bundled extension folder."
 commands.allow = ["browser_pdf_next", "browser_pdf_finish", "browser_pdf_status", "browser_pdf_set", "browser_pdf_folder"]

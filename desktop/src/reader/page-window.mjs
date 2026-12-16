@@ -1,5 +1,6 @@
 import { clamp, renderPixelRatio, snapToDevice, MAX_CANVAS_PIXELS } from './geometry.mjs';
 import { rectangleSelector } from './selection.mjs';
+import { readPageText } from './page-text.mjs';
 import { pageOffsets, visiblePage, renderWindow, PAGE_GAP, MAX_RENDERED_PAGES } from './scroll-layout.mjs';
 
 // Lightweight page shells keep the browser's native scroll behavior. Only a
@@ -181,7 +182,7 @@ export class PageWindow {
     try { await task.promise; }
     finally { if (view.task === task) view.task = null; }
     if (view.disposed || view.epoch !== this.epoch) return;
-    view.layer = new this.pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: view.text, viewport });
+    view.layer = new this.pdfjs.TextLayer({ textContentSource: readPageText(page, 'stream'), container: view.text, viewport });
     await view.layer.render();
     if (view.disposed || view.epoch !== this.epoch) return;
     await this.links(view);

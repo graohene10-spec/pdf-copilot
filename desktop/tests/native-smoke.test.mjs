@@ -11,6 +11,8 @@ import { canTrigger, downloaded, downloadResponse, featurePage, navigationOutcom
 import { timingPage, visibleAfter } from '../scripts/native-smoke/web-timing.mjs'
 import { checkRelease, pastePage } from '../scripts/native-smoke/paste.mjs'
 import { capturePage, captureState } from '../scripts/native-smoke/capture-web.mjs'
+import { withTrialCopy } from '../scripts/ocr-trial.mjs'
+import { createOcrTrial, searchTerm } from '../scripts/native-smoke/ocr-metrics.mjs'
 
 function workspace(t) {
   const root = resolve(import.meta.dirname, '../../.astra')
@@ -23,6 +25,58 @@ function workspace(t) {
   return dir
 }
 
+test('试跑只传入独立副本，异常退出也只清理该副本，保留原书和截图', async t => {
+  const root = workspace(t)
+  const source = join(root, 'trial.pdf')
+  writeFileSync(source, '原书')
+  let copy, shot
+  await assert.rejects(withTrialCopy(source, root, async (path, out) => {
+    copy = path
+    assert.equal(readFileSync(copy, 'utf8'), '原书')
+    writeFileSync(copy, '副本')
+    shot = join(out, 'selection.png')
+    writeFileSync(shot, '截图')
+    throw new Error('试跑中断')
+  }), /试跑中断/)
+  assert.equal(readFileSync(source, 'utf8'), '原书')
+  assert(!existsSync(copy))
+  assert(existsSync(shot))
+})
+
+test('试跑按最终语言和页码去重，单页中位数排除中断，总耗时包含重试和滚动', t => {
+  let now = 0
+  const box = { scrollTop: 0, clientHeight: 640 }
+  const frames = []
+  globalThis.document = { querySelector: () => box }
+  globalThis.requestAnimationFrame = f => frames.push(f)
+  t.after(() => { delete globalThis.document; delete globalThis.requestAnimationFrame })
+  const trial = createOcrTrial('.reader', () => now)
+  trial.begin(6)
+  trial.timePage(1)
+  trial.ink()
+  while (frames.length) { now += box.scrollTop === 80 ? 60 : 16; frames.shift()() }
+  assert.equal(box.scrollTop, 640)
+  const page = (n, str, elapsed, lang = 'en') => {
+    const end = trial.timePage(n)
+    now += elapsed
+    end([{ str }], lang)
+  }
+  page(1, '旧', 100, 'zh')
+  page(3, '2026', 20)
+  page(2, 'Old', 60)
+  page(2, 'BOOK \n 𠀀', 40)
+  now += 500
+  trial.finish(false)
+  assert.deepEqual(trial.result, { pages: 6, scanned: 2, totalMs: 1020, medianMs: 30, characters: 9, longestMs: 60, body: 2, failed: false })
+  trial.references(new Map([[2, [1]], [6, [1, 2]]]), 7)
+  assert.equal(trial.index.definitions, 7)
+  assert.equal(trial.index.links, 3)
+  assert.deepEqual(trial.index.sources, [6, 2])
+  assert.equal(searchTerm('3.2 线性映射的性质'), '线性映射的性')
+  assert.equal(searchTerm('2026 BOOK PAGE'), 'BOOK')
+  assert.equal(searchTerm(' 1234 '), '1234')
+})
+
 test('单项运行只准备必要的前置步骤，空库检查先于导入', () => {
   assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'capture-web', 'paste', 'web-timing'])
   assert.deepEqual(plan(['web-features']).steps, ['launch', 'import', 'web-features'])
@@ -32,6 +86,7 @@ test('单项运行只准备必要的前置步骤，空库检查先于导入', ()
   assert.deepEqual(plan(['web-layout']).steps, ['launch', 'import', 'web-layout'])
   assert.deepEqual(plan(['temporary', 'browser-pdf']).steps, ['launch', 'browser-pdf', 'temporary'])
   assert.deepEqual(plan(['web-assistant']).steps, ['launch', 'web-assistant'])
+  assert.deepEqual(plan(['ocr']).steps, ['launch', 'ocr'])
   assert.deepEqual(plan(['restart', 'out=目录 A', 'restart']), {
     out: '目录 A', selected: ['restart'], steps: ['launch', 'import', 'restart'],
   })

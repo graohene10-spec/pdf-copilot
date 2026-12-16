@@ -1,8 +1,9 @@
 // 书内超链接：定理、引理、式子这类带编号的引用。读者点「识别」时把整本书的文字读一遍建索引（references.ts），
 // 页面画好后在引用处铺一层透明按钮，带一条淡淡的下划线。原书自带的链接在同一处时让给原书。
 import { pacer } from './pace.mjs'
-import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition } from './references'
-import { createOutlineDetector } from './outline-detect'
+import { readPageText } from './page-text.mjs'
+import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition } from './references.ts'
+import { createOutlineDetector } from './outline-detect.ts'
 
 export type { RefLink, RefDefinition }
 
@@ -14,6 +15,7 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
   const index = createReferenceIndex({ outline }), detector = outline.length ? null : createOutlineDetector(), pause = pacer(12)
   let textless = true
   async function addPage(text: PageText) {
+    globalThis.ocrTrial?.text(text.page, text.items)
     if (textless) textless = !text.items.some(item => item.str?.trim())
     const arranged = layout(text)
     index.addPage(text, arranged)
@@ -26,7 +28,7 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
   let page = await pdf.getPage(1), previous: PageText | undefined
   for (let number = 1; number <= pdf.numPages; number++) {
     const [content, next] = await Promise.all([
-      page.getTextContent(),
+      readPageText(page, 'page', pdf),
       number < pdf.numPages ? pdf.getPage(number + 1) : undefined,
       previous && addPage(previous),
     ])
@@ -35,7 +37,9 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
     page = next
   }
   if (previous) await addPage(previous)
-  return { links: index.finish().links, textless, outline: detector?.finish() }
+  const { links, definitions } = index.finish()
+  globalThis.ocrTrial?.references(links, definitions.length)
+  return { links, textless, outline: detector?.finish() }
 }
 
 /** 在一页的链接层里铺引用按钮。位置按页面大小的百分比记：页面先拉伸着等重画时也对得上。 */

@@ -16,6 +16,9 @@ import { emitLeave, type PdfEvents, type LegacyMethods, type ReaderDiagnostics, 
 import { createPdfPort, usePdfPeek } from '../reader/pdf-port'
 import { usePdfPresent } from '../reader/pdf-present'
 import { usePdfSearch } from '../reader/pdf-search'
+import { visibleOcr } from '../reader/ocr/visible'
+import { isDesktop } from '../sdk'
+import { isTemporary } from '../library/temporary'
 import { pacer } from '../reader/pace.mjs'
 import { documentPassword, rememberPassword } from '../document/passwords.mjs'
 import { floatLeavingPanel, restoreLeavingPanel } from '../ui/panel-transition'
@@ -42,6 +45,7 @@ import { attachLeaves } from '../reader/print-leaves'
 const props = withDefaults(defineProps<{
   data: Uint8Array
   documentId?: string
+  ocr?: boolean
   externalPending?: boolean
   initialPage?: number
   sidebarFitEnabled?: boolean
@@ -56,7 +60,7 @@ const props = withDefaults(defineProps<{
   coverAlone?: boolean
   /** 这份文档开了「右键拖动截图」：按住右键拖出一块区域交给阅读助手（给没有文字层的扫描版用）。 */
   rightCapture?: boolean
-}>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
+}>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, ocr: true, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
 const emit = defineEmits<{
   ready: [value: { pdf: any; page: number }]
   progress: [value: { page: number; pageCount: number; progress: number }]
@@ -131,6 +135,33 @@ const currentOutline = computed(() => {
   return found
 })
 let viewer: any
+let recognition: ReturnType<typeof visibleOcr> | undefined
+const ocrDone = ref<number | null>(null)
+const temporary = computed(() => isTemporary(props.documentId ?? ''))
+function setupOcr(identity: Promise<string | null>) {
+  recognition = visibleOcr(viewer, props.documentId ?? '', identity, temporary.value, {
+    progress(done) { ocrDone.value = done },
+    layer(view) {
+      search.highlightSearch(view)
+      references.onPageReady(view)
+      indexPage(view.number, view.layer.textContentItemsStr, view.text.hasAttribute('data-ocr'))
+    },
+    language() { search.reset(); search.resume() },
+  })
+  recognition.enable(props.ocr)
+}
+watch([() => props.ocr, temporary], ([enabled, temp], [, previous]) => {
+  if (!recognition) return
+  search.reset()
+  if (temp !== previous) {
+    recognition.enable(false)
+    setupOcr(references.identify())
+  } else recognition.enable(enabled)
+  detected.value = undefined
+  references.textChanged()
+  search.resume()
+}, { flush: 'sync' })
+onBeforeUnmount(() => recognition?.dispose())
 const railSource = createRailSource(() => viewer)
 let pdf: any
 let task: any
@@ -238,6 +269,7 @@ function overflowScale(consume = true) {
 }
 async function renderZoom(value: number | null, deferLayout = false) {
   if (!active) return
+  recognition?.interact()
   const current = epoch
   const document = pdf
   const revision = ++renderRevision
@@ -515,7 +547,9 @@ function markLine(view: any, fraction: number, spot: Spot) {
 // ---- 书内超链接：认出来的编号引用画下划线；指着原书链接或引用 0.3 秒弹出预览，可以钉住成小窗 ----
 const references = usePdfReferences({
   get pdf() { return pdf },
-  pdfjsVersion: pdfjs.version,
+  get pdfjsVersion() { return pdfjs.version + (recognition?.signature ?? '') },
+  get textReady() { return props.ocr ? recognition?.ready : undefined },
+  get temporary() { return temporary.value },
   get documentId() { return props.documentId },
   get data() { return props.data },
   get epoch() { return epoch },
@@ -764,6 +798,8 @@ function selectedText(event: MouseEvent | KeyboardEvent) {
   if (text) emit('selection', { text, page: selectedPage })
 }
 async function load() {
+  recognition?.dispose()
+  recognition = undefined
   search.reset()
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
@@ -788,9 +824,11 @@ async function load() {
     const document = await task.promise
     if (epoch !== current) return
     pdf = document; total.value = pdf.numPages
-    references.restore(current)
+    const identity = references.identify()
     await viewer.setDocument(pdf)
     if (epoch !== current) return
+    if (isDesktop) setupOcr(identity)
+    const restored = references.restore()
     fitMode = props.initialView ? props.initialView.scale === null : props.initialZoom === 'fit'; fitting.value = fitMode
     if (!fitMode && active) await renderZoom(props.initialView?.scale ?? clampPdfScale(props.initialZoom))
     await viewer.goToPage(Math.max(1, Math.min(restorePage, total.value)))
@@ -820,7 +858,7 @@ async function load() {
     function flatten(items: any[], depth = 0) { for (const item of items || []) { if (flat.length >= 1000 || depth > 20) break; flat.push({ title: tidy(item.title), dest: item.dest, depth }); flatten(item.items, depth + 1) } }
     flatten(entries); if (epoch === current) outline.value = flat
     // 本地存的识别结果（含认出来的目录）先读回来，目录栏再决定放不放「识别目录」。
-    await references.identityReady
+    await (isDesktop && props.ocr ? identity : restored)
     if (epoch === current) outlineKnown.value = true
     // Resolve page numbers in the background so the outline can show them and follow the reading position.
     const pause = pacer()
@@ -849,26 +887,16 @@ onMounted(async () => {
   await nextTick()
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; search.pruneHighlights(); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
-    async onPageReady(view: any) {
+    onPageChange(number: number, zoom: number) { if (!active) return; recognition?.interact(); page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; search.pruneHighlights(); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageReady(view: any) {
       if (!active) return
+      recognition?.schedule()
       search.highlightSearch(view)
       references.onPageReady(view)
       if ((panelResizeHeld || outlineResizeHeld) && view.number === viewer.currentPage) preparePanelLayout()
       if (pendingPanelFit && view.number === viewer.currentPage) scheduleLayout()
       if (indexedText.has(view.number) || indexedCharacters >= 2000000) return
-      const current = epoch
-      const visible = activation
-      // 搜索索引直接用文字层已经取到的文字，不再向 worker 再要一遍整页文字。
-      let strings: string[] | undefined = view.layer?.textContentItemsStr
-      if (!strings?.length) {
-        try { strings = (await view.page.getTextContent()).items.map((item: any) => item.str || '') }
-        catch (reason: any) { if (active && visible === activation && current === epoch && !view.disposed) emit('error', reason?.message || '无法读取页面文字。'); return }
-      }
-      if (current !== epoch || view.disposed) return
-      const text = strings!.join(' ').slice(0, 2000000 - indexedCharacters)
-      indexedText.set(view.number, text); indexedCharacters += text.length
-      if (active && visible === activation) emit('text', collectedText())
+      indexPage(view.number, view.layer.textContentItemsStr, false)
     },
     onCaptureStart(source: PdfEvents['captureStart'][0]) { emit('captureStart', source) },
     onSelect(view: any, rect: any, captureSource: PdfEvents['captureStart'][0]) {
@@ -1020,6 +1048,13 @@ function goToBookmark(position: { page?: number; fraction?: number }) {
   container.value.scrollTo({ top: viewer.stack.offsetTop + viewer.offsets[index] + (position.fraction || 0) * viewer.heights[index], behavior: 'smooth' })
 }
 
+function indexPage(number: number, strings: string[], scanned: boolean) {
+  indexedCharacters -= indexedText.get(number)?.length ?? 0
+  const text = strings.join(scanned ? '' : ' ').slice(0, 2000000 - indexedCharacters)
+  indexedText.set(number, text)
+  indexedCharacters += text.length
+  if (active && !temporary.value) emit('text', collectedText())
+}
 function collectedText() { return [...indexedText.entries()].sort(([a], [b]) => a - b).map(([n, text]) => `第 ${n} 页\n${text}`).join('\n\n') }
 function preparePresent() {
   pageMenu.value = false
@@ -1099,6 +1134,7 @@ async function resume() {
   if (outlinePanel.value && !centerPending) outlinePanel.value.scrollTop = outlineScroll
   centerOutline()
   viewer.resume()
+  recognition?.schedule()
   present.listenForScrollEnd()
   observer?.observe(viewportHost.value!)
   if (loading.value) return
@@ -1116,7 +1152,7 @@ async function resume() {
   // file again. The existing current-page bitmap stays visible during refit.
   emit('ready', { pdf, page: viewer.currentPage })
   if (container.value && props.documentId) restoreCards(container.value, props.documentId)
-  if (indexedText.size) emit('text', collectedText())
+  if (indexedText.size && !temporary.value) emit('text', collectedText())
   if (cachedView?.scale != null && Math.abs(cachedView.scale - viewer.displayScale) > .000001) await renderZoom(cachedView.scale, true)
   // 缓存页已经就位，等它先画出来，再按新栏宽适配和预取邻页。
   await new Promise<void>(resolve => requestIdleCallback(() => resolve(), { timeout: 80 }))
@@ -1173,6 +1209,7 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
         </Transition></Teleport>
       </div>
       <button v-if="presenting" type="button" class="quiet-button" :class="{ active: assistantOpen }" :aria-expanded="assistantOpen" :data-tip="assistantOpen ? '关闭阅读助手' : '打开阅读助手'" :data-tip-key="shortcuts?.ai" @click="emit('assistant')"><AppIcon name="sparkle" :size="17" />阅读助手</button>
+      <span v-if="ocrDone !== null" class="ocr-progress">文字识别 {{ ocrDone }} / {{ total }}</span>
       <ReferenceButton :state="{ ...refState, count: linkCount }" :ai="aiScanState" :disabled="loading" @start="startReferences" @stop="stopReferences" @ai="refScan?.open()" @pause="refScan?.pause()" />
       <RefScanDialog v-if="refScan" :scan="refScan" />
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCount" :total="searchMatches.length" :status="searchStatus" :shortcut="findShortcut" @next="nextSearch" @previous="previousSearch" @clear="clearSearch" />
@@ -1233,7 +1270,9 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
 .document-outline .outline-detect svg { flex: none; color: var(--surface-muted); }
 .document-outline .outline-progress { font-variant-numeric: tabular-nums; }
 /* 书内链接按钮紧挨搜索框左边。 */
-.reader-tools > .ref-button-host { margin-left: auto; }
+.reader-tools > .ref-button-host, .reader-tools > .ocr-progress { margin-left: auto; }
+.ocr-progress { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reader-tools > .ocr-progress + .ref-button-host { margin-left: 0; }
 .reader-tools > .ref-button-host + .reader-search { margin-left: 0; }
 .pdf-reader.presenting > .reader-tools { position: absolute; top: 0; left: 0; right: 0; z-index: 30; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .4); transform: translateY(calc(-100% - 12px)); transition: transform var(--dur-2) var(--ease-soft); }
 .pdf-reader.presenting > .reader-tools.shown, .pdf-reader.presenting > .reader-tools:has(:focus-visible), .pdf-reader.presenting > .reader-tools.pinned { transform: none; }

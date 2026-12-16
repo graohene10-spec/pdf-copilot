@@ -1,4 +1,5 @@
 import { PageWindow } from './page-window.mjs';
+import { readPageText } from './page-text.mjs';
 import { clamp, renderPixelRatio, snapToDevice } from './geometry.mjs';
 import { PAGE_GAP, visiblePage } from './scroll-layout.mjs';
 import { installDarkFilter, imageUnits, classifyImages, photoLayer, releasePhotoLayer } from './dark-pages.mjs';
@@ -444,7 +445,7 @@ export class ContinuousPdfViewer extends PageWindow {
       // 写空串在网页里仍按 zh-CN 选字体。
       buffer.text.lang = await (this.textLang ??= pdf.getMetadata().then(({ info }) => info?.Language || 'und', () => 'und'));
       if (!valid()) return;
-      buffer.layer = new this.pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: buffer.text, viewport });
+      buffer.layer = new this.pdfjs.TextLayer({ textContentSource: readPageText(page, 'stream'), container: buffer.text, viewport });
       await buffer.layer.render();
       if (!valid()) return;
       await this.links(buffer);

@@ -53,7 +53,7 @@ test('Tauri grants workspace access only to the local main webview', () => {
 test('Tauri handlers, build commands and enabled workspace permissions agree', () => {
   const handlers = read('src/lib.rs').replaceAll('#[cfg(windows)]', '').match(/generate_handler!\s*\[([^\]]+)\]/)[1]
   const registered = new Set(handlers.split(',').map(name => name.trim()
-    .replace(/^(updater|web_assistant)::/, '')).filter(Boolean))
+    .replace(/^(updater|web_assistant|ocr)::/, '')).filter(Boolean))
   const commands = read('build.rs').match(/const COMMANDS:[^=]+=\s*&\[([^\]]+)\]/)[1]
   assert.deepEqual(new Set(quotedNames(commands)), registered)
 

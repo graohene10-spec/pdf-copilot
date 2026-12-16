@@ -5,13 +5,17 @@
 /** 选中的文字像是公式或识别坏了的符号。 */
 export const looksMathy = (text: string) => /[■□▪▫�^_{}=∈∉∩∪⊂⊆≤≥≠±×÷∑∏∫√∞→←↔∀∃∅]|[α-ωΑ-Ω]|[A-Za-z]\s?[0-9]\b/.test(text)
 
+export function needsSelectionImage(text: string, pane: Element, range: Range) {
+  return looksMathy(text) || [...pane.querySelectorAll('.textLayer[data-ocr]')].some(layer => range.intersectsNode(layer))
+}
+
 /** 把当前选区所在的那一块页面画下来（只对画在 canvas 上的 PDF 有用），返回 JPEG 的 data URL。 */
-export function selectionImage(padX = 14, padY = 12): string | undefined {
+export function selectionImage(text: string, padX = 14, padY = 12): string | undefined {
   const selection = window.getSelection()
   if (!selection?.rangeCount) return
   const range = selection.getRangeAt(0), node = range.commonAncestorContainer, element = node instanceof Element ? node : node.parentElement
   const pane = element?.closest('.reader-pane')
-  if (!pane) return
+  if (!pane || !needsSelectionImage(text, pane, range)) return
   const box = range.getBoundingClientRect()
   if (box.width < 2 || box.height < 2) return
   const area = { left: box.left - padX, top: box.top - padY, right: box.right + padX, bottom: box.bottom + padY }

@@ -40,6 +40,7 @@ export function usePdfSearch(host: SearchHost) {
   let searchedPages = 0
   let searchComplete = false
   let searchNavigation = 0
+  let waitingForLayer: SearchView | undefined
   // 这一轮搜索已经留过「跳转前」：在结果之间来回跳不再一个个留，清空搜索后重新算。
   let searchLeft = false
   let searchDesiredIndex = host.initial?.current ?? 0
@@ -80,9 +81,16 @@ export function usePdfSearch(host: SearchHost) {
       }
     }
     view.slot.append(overlay)
+    if (waitingForLayer === view) {
+      const marker = overlay.querySelector<HTMLElement>('.document-search-current')
+      if (marker) {
+        waitingForLayer = undefined
+        host.scrollToMatch(view.number, marker)
+      }
+    }
   }
   function highlightRenderedSearch() { for (const view of host.viewer?.views?.values() || []) highlightSearch(view) }
-  function stopSearch() { clearTimeout(searchTimer); searchTimer = undefined; searchController?.abort(); searchController = undefined; ++searchNavigation }
+  function stopSearch() { clearTimeout(searchTimer); searchTimer = undefined; searchController?.abort(); searchController = undefined; waitingForLayer = undefined; ++searchNavigation }
   function clearSearch() {
     stopSearch(); searchLeft = false; searchQuery.value = ''; searchMatches.value = []; searchCurrent.value = -1; searchBusy.value = false; searchStatus.value = ''; searchedPages = 0; searchComplete = false; searchDesiredIndex = 0
     removeSearchHighlights()
@@ -91,6 +99,7 @@ export function usePdfSearch(host: SearchHost) {
     if (!host.active || !searchMatches.value.length || !host.viewer?.pdf) return
     const normalized = (index + searchMatches.value.length) % searchMatches.value.length
     const match = searchMatches.value[normalized], navigation = ++searchNavigation
+    waitingForLayer = undefined
     searchCurrent.value = normalized
     highlightRenderedSearch()
     const current = host.epoch, visible = host.activation
@@ -98,9 +107,9 @@ export function usePdfSearch(host: SearchHost) {
     if (!searchLeft) searchLeft = host.leaveFor(match.page)
     const view = await host.viewer.goToPage(match.page)
     if (!view || !host.active || current !== host.epoch || visible !== host.activation || navigation !== searchNavigation || searchMatches.value[normalized] !== match) return
+    // 扫描页可能先提交位图，识别层随后才到。
+    waitingForLayer = view
     highlightSearch(view)
-    const marker = view.slot.querySelector('.document-search-current') as HTMLElement | null
-    if (marker) host.scrollToMatch(match.page, marker)
   }
   function nextSearch() { return revealSearch(searchCurrent.value + 1) }
   function previousSearch() { return revealSearch(searchCurrent.value - 1) }
@@ -137,7 +146,7 @@ export function usePdfSearch(host: SearchHost) {
       })
       if (controller.signal.aborted || !host.active || document !== host.pdf || current !== host.epoch) return
       searchComplete = true; searchBusy.value = false
-      searchStatus.value = result.limited ? '仅显示前 10000 处匹配' : searchMatches.value.length ? '' : '没有找到匹配的文字（扫描版 PDF 无法搜索）'
+      searchStatus.value = result.limited ? '仅显示前 10000 处匹配' : searchMatches.value.length ? '' : '没有找到匹配的文字'
       if (searchCurrent.value < 0 && searchMatches.value.length) {
         const index = Math.min(searchDesiredIndex, searchMatches.value.length - 1)
         if (restoringSearch) { searchCurrent.value = index; highlightRenderedSearch() }

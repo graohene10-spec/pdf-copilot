@@ -35,7 +35,7 @@ export function textBlocks(content, pageNumber, pageWidth) {
     for (const item of line.items) {
       if (!run || item.x - (run.rect.x + run.rect.width) > Math.max(24, item.height * 3)) {
         run = { text: item.text, rect: item.rect, y: line.y, height: line.height }; runs.push(run);
-      } else { run.text += ' ' + item.text; run.rect = union(run.rect, item.rect); }
+      } else { run.text += (content.styles?.ocr ? '' : ' ') + item.text; run.rect = union(run.rect, item.rect); }
     }
   }
   // A persistent central gutter is a conservative signal for two columns.

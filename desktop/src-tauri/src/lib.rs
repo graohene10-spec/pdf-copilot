@@ -6,6 +6,8 @@ mod files;
 mod http_stream;
 mod main_navigation;
 mod native_bridge;
+#[cfg(windows)]
+mod ocr;
 mod render_guard;
 mod updater;
 #[cfg(windows)]
@@ -349,6 +351,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![list_documents,import_documents,list_temporary_documents,set_documents_temporary,purge_temporary_document,save_summary,reveal_document,read_document,update_document,rename_document,remove_document,read_asset,index_document,get_setting,set_setting,get_credential,set_credential,native_connect,native_send,native_disconnect,http_start,http_cancel,render_recovered,render_status,render_set_graphite,
             browser_pdf_next,browser_pdf_finish,browser_pdf_status,browser_pdf_set,browser_pdf_folder,
+            #[cfg(windows)] ocr::ocr_languages,
+            #[cfg(windows)] ocr::ocr_recognize,
             #[cfg(windows)] web_assistant::web_assistant_warm,
             #[cfg(windows)] web_assistant::web_assistant_open,
             #[cfg(windows)] web_assistant::web_assistant_move,

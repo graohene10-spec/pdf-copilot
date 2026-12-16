@@ -75,7 +75,7 @@ export async function translate(text: string, target = translator.target, fresh 
   const via = engine === 'ai' ? aiVia() : undefined
   const resolved = resolveTarget(source, target)
   // 同一段文字、同一种语言、同一套服务刚翻过：直接用上次的译文，不再等一次模型。
-  const earlier = fresh ? undefined : [...translator.items].reverse().find(old => old.status === 'done' && Boolean(old.result) && !old.fallback && old.source === source && old.target === resolved && old.engine === engine && old.via === via)
+  const earlier = fresh || (engine === 'ai' && options.image) ? undefined : [...translator.items].reverse().find(old => old.status === 'done' && Boolean(old.result) && !old.fallback && old.source === source && old.target === resolved && old.engine === engine && old.via === via)
   // 第一次用 Antigravity 翻译前先问（见 antigravity-consent）；取消就当没点过：不打开翻译栏，不添卡片，浮窗也不出。
   if (!earlier && engine === 'ai' && (translationSettings(loadAiSettings()) as any).provider === 'antigravity') {
     const { antigravityAllowed } = await import('./antigravity-consent')

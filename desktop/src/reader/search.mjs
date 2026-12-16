@@ -1,4 +1,5 @@
 import { pacer } from './pace.mjs';
+import { readPageText } from './page-text.mjs';
 // Plain-text search with offsets back into the original text. Unicode
 // compatibility forms (including PDF ligatures) keep their original ranges.
 export function normalizeSearchText(value) {
@@ -60,6 +61,7 @@ export function matchText(value, query, limit = 10000) { return createTextSearch
 function itemGap(previous, item) {
   if (!previous || !previous.str || !item.str || /\s$/u.test(previous.str) || /^\s/u.test(item.str)) return '';
   if (previous.hasEOL) return '\n';
+  if (previous.fontName === 'ocr' && item.fontName === 'ocr') return '';
   const before = previous.transform, after = item.transform;
   if (!before || !after) return '';
   const vertical = previous.dir === 'ttb';
@@ -95,14 +97,15 @@ export function matchPdfItems(items, query, limit = 10000) {
 }
 
 function abortError() { const error = new Error('Search canceled'); error.name = 'AbortError'; return error; }
-async function pageItems(page, signal) {
+async function pageItems(pdf, page, signal) {
   if (signal?.aborted) throw abortError();
-  if (!page.streamTextContent) {
-    const content = await page.getTextContent();
+  const source = readPageText(page, 'stream', pdf);
+  if (!('getReader' in source)) {
+    const content = await source;
     if (signal?.aborted) throw abortError();
     return content.items;
   }
-  const reader = page.streamTextContent().getReader(), items = [];
+  const reader = source.getReader(), items = [];
   const cancel = () => { void reader.cancel().catch(() => {}); };
   signal?.addEventListener('abort', cancel, { once: true });
   try {
@@ -128,7 +131,7 @@ export async function scanPdfMatches(pdf, query, { signal, onPage, releasePage, 
     const page = await pdf.getPage(number);
     try {
       if (signal?.aborted) throw abortError();
-      const items = await pageItems(page, signal);
+      const items = await pageItems(pdf, page, signal);
       const matches = matchPdfItems(items, query, limit - total);
       total += matches.length;
       if (signal?.aborted) throw abortError();

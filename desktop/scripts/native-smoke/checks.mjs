@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { writePdf } from '../ui-check/lib.mjs'
 import { invoke } from './runtime.mjs'
 
-const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'web-assistant', 'capture-web', 'paste', 'web-timing', 'web-corner']
+const names = ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-features', 'web-layout', 'web-assistant', 'capture-web', 'paste', 'web-timing', 'web-corner', 'ocr']
 export const needsSamples = name => ['open', 'restart', 'web-features', 'web-timing', 'web-layout', 'capture-web', 'paste', 'web-corner'].includes(name)
 
 export function plan(args) {
@@ -19,7 +19,7 @@ export function plan(args) {
       requested.add(arg)
     }
   }
-  const selected = names.filter(name => requested.size ? requested.has(name) : !['web-assistant', 'web-corner'].includes(name))
+  const selected = names.filter(name => requested.size ? requested.has(name) : !['web-assistant', 'web-corner', 'ocr'].includes(name))
   const steps = names.filter(name => selected.includes(name) || name === 'launch' ||
     (name === 'import' && selected.some(needsSamples)))
   return { out, selected, steps }
@@ -35,6 +35,7 @@ export function writeSamples(dir) {
   const paths = [join(dir, pdf), join(dir, md)]
   writeFileSync(paths[0], writePdf([[
     { text: sampleLine, x: 70, y: 620, size: 18 },
+    { text: 'PDF text layer sample', x: 70, y: 580, size: 12 },
     { raw: '0 0 1 rg 100 200 300 300 re f' },
   ]]))
   writeFileSync(paths[1], `# Markdown\n\n${body}\n`)
