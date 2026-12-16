@@ -31,17 +31,23 @@ let worker: Worker | undefined, disposed = false
 let nodes: Map<string, PropNode>, hovered: string | null = null
 const menu = shallowRef<{ x: number; y: number; items: { label: string; action(): void }[] }>()
 
+let font = ''
 function theme() {
   const root = document.documentElement.dataset, style = root.cx || root.style!
   const css = getComputedStyle(canvas.value!)
   const color = (name: string) => css.getPropertyValue('--' + name).trim()
+  font = getComputedStyle(layer.value!).font
+  // 纸面和纸边取面板自己的面和边：样式表把它们挂在画布的两个颜色属性上，这里读算好的值。
   scene.setTheme({ style, dark: root.theme === 'dark', ink: color('ink'), muted: color('muted'),
-    accent: color(style === 'sketch' ? 'red-pencil' : 'accent'), paper: color(style === 'sketch' ? 'paper' : 'surface') })
+    accent: color(style === 'sketch' ? 'red-pencil' : 'accent'), paper: css.textDecorationColor, line: css.color, font })
   labels.theme()
 }
 function resize() {
   const { clientWidth, clientHeight } = canvas.value!
-  if (clientWidth && clientHeight) scene.resize(clientWidth, clientHeight, window.devicePixelRatio)
+  if (!clientWidth || !clientHeight) return
+  // 标签字号跟着面板宽度走，变了要重量标签。
+  if (getComputedStyle(layer.value!).font !== font) theme()
+  scene.resize(clientWidth, clientHeight, window.devicePixelRatio)
 }
 const observer = new ResizeObserver(resize), themeWatch = new MutationObserver(theme)
 
@@ -75,8 +81,11 @@ function draw(graph: PropGraph, layout: LayoutResult) {
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-style', 'data-theme', 'data-cx'] })
   observer.observe(canvas.value!)
   scene.setData(graph.nodes, layout)
+  // 落在当前页所在的章；那一章没有边就落在第一个有边的章，全书都没有边就留在第一章。
+  const linked = new Set(graph.edges.map(edge => nodes.get(edge.to)!.chapter))
   const page = props.page ?? 1
-  const index = chapters.value.findIndex(c => c.page <= page && page <= c.end)
+  let index = Math.max(0, chapters.value.findIndex(c => c.page <= page && page <= c.end))
+  if (!linked.has(chapters.value[index].index)) index = Math.max(0, chapters.value.findIndex(c => linked.has(c.index)))
   if (index > 0) focus(index)
   resize()
 }
@@ -199,19 +208,24 @@ defineExpose({ suspend, resume, isSuspended: () => !awake.value, dismissPeek: se
 .graph-controls button{padding:6px 8px;font:inherit;color:inherit;background:none;border:0;border-radius:var(--r-control);box-shadow:none}
 .graph-controls button:hover:not(:disabled),.graph-controls button[aria-pressed=true]{background:var(--frost);color:var(--accent)}
 .graph-controls button:disabled{opacity:.4}
-.graph-stage{flex:1;min-height:0;position:relative;overflow:hidden}
+.graph-stage{flex:1;min-height:0;position:relative;overflow:hidden;container-type:inline-size}
 canvas,.graph-labels,.graph-reason{position:absolute;inset:0;width:100%;height:100%}
-canvas{touch-action:none;cursor:grab}
+canvas{touch-action:none;cursor:grab;color:var(--hairline,var(--cx-hair,color-mix(in srgb,var(--ink) 16%,transparent)));text-decoration-color:var(--surface)}
 canvas:active{cursor:grabbing}
 .graph-reason{display:grid;place-items:center;color:var(--muted);font-size:14px}
-.graph-labels{pointer-events:none;user-select:none;font:13px/20px var(--font);color:var(--ink)}
+.graph-labels{pointer-events:none;user-select:none;font:14px/22px var(--font);color:var(--ink)}
+@container (min-width:1100px){.graph-labels{font-size:16px;line-height:24px}}
 .graph-labels :deep(span){position:absolute;left:0;top:0;white-space:nowrap;padding:0 3px;background:color-mix(in srgb,var(--surface) 88%,transparent);transition:opacity var(--dur-1)}
+.graph-labels :deep(.loose){color:var(--secondary)}
 .graph-labels :deep(.ghost){color:var(--muted)}
 .graph-labels :deep(.hot){color:var(--accent)}
+.graph-labels :deep(.sheet){max-width:22em;transform-origin:0 0;overflow:hidden;text-overflow:ellipsis;padding:0 4px;background:none;color:var(--muted);font:13px/18px var(--font);transition:none}
 :root[data-style=sketch] .graph-view{background:var(--paper)}
 :root[data-style=sketch] .graph-tools{border-bottom:1.5px solid var(--pencil);font:17px var(--font)}
 :root[data-style=sketch] .graph-tools strong{font:22px var(--font-display)}
-:root[data-style=sketch] .graph-labels{font:13px/20px var(--font-formal)}
+:root[data-style=sketch] canvas{color:var(--pencil-soft);text-decoration-color:var(--paper)}
+:root[data-style=sketch] .graph-labels{font-family:var(--font-formal)}
+:root[data-style=sketch] .graph-labels :deep(.sheet){font:17px/18px var(--font)}
 :root[data-style=sketch] .graph-labels :deep(.hot){color:var(--red-pencil)}
 :root[data-cx] .graph-tools strong{font-family:var(--cx-display)}
 </style>

@@ -5,7 +5,8 @@ export type LayoutOptions = { nodeGap: number; levelGap: number; slabGap: number
 export type LayoutInput = { nodes: LayoutNode[]; edges: LayoutEdge[]; options: LayoutOptions }
 export type LayoutResult = {
   version: 1
-  nodes: Record<string, { slab: number; p: Vec3; level: number; slot: number }>
+  // loose：这一章里没有边的节点。画面按面板大小把它们另排成紧凑的一块，这里的坐标只是缺省位置。
+  nodes: Record<string, { slab: number; p: Vec3; level: number; slot: number; loose?: true }>
   ghosts: { id: string; of: string; slab: number; p: Vec3 }[]
   edges: (LayoutEdge & { route: Vec3[]; ghostRoute?: Vec3[]; cross: boolean; redundant: boolean })[]
   // box = [左、下、右、上]，含影子行。y 向上，z 向读者。
@@ -155,7 +156,7 @@ export function layoutGraph({ nodes, edges, options }: LayoutInput): LayoutResul
       centerRow(line)
       half = Math.max(half, (line.length - 1) * nodeGap / 2)
       line.forEach(({ id, x }, slot) => {
-        result.nodes[id] = { slab, p: [x * nodeGap, bottom, z], level: base, slot }
+        result.nodes[id] = { slab, p: [x * nodeGap, bottom, z], level: base, slot, loose: true }
       })
     }
     result.slabs.push({ slab, z, box: [-half, bottom, half, top] })
