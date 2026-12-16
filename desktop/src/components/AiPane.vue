@@ -888,7 +888,7 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
       <button class="header-button" aria-label="新对话" :data-tip="messages.length ? '新对话' : '这已经是一段新对话'" :disabled="!messages.length" @click="startConversation"><AppIcon name="compose" :size="16" /></button>
       <button class="header-button close-assistant" data-tip="关闭阅读助手" aria-label="关闭阅读助手" @click="emit('close')"><AppIcon name="close" :size="15" /></button>
     </header>
-    <div class="ai-body">
+    <div class="ai-body" :class="{ alone: graphOpen }">
       <!-- 上沿淡出的遮罩只罩住对话、滚动条和问题刻度：问题预览放在遮罩外面，不被遮罩自成的那一层关住，才压得住钉住的页面预览。 -->
       <div class="ai-fade">
       <div ref="messageList" class="ai-messages" data-glass-still @scroll.passive="onScroll" @click="answerClick">
@@ -1442,6 +1442,8 @@ defineExpose({ send, stop, escapeStop, applySettings, focusPrompt, newConversati
 /* 消息一直显示到输入框的边线：消息区伸到输入框外圈留白的下面，留白本身是透明的。 */
 .ai-body{margin-bottom:-6px}
 :root[data-style='warm'] .ai-body{margin-bottom:-14px}
+/* 命题关系图开着时输入栏收起，消息区不再往下伸。否则它会从助手栏底下多出几像素，铅笔草稿的助手栏不裁剪，整个工作区就能被滚上去。 */
+:root .ai-body.alone{margin-bottom:0}
 /* 输入栏很窄时（最小窗口）芯片才允许省略文字；平时完整显示「文档上下文」，由模型按钮先让出宽度。 */
 @container composer (max-width: 300px){.context-switch{flex-shrink:1}}
 @container composer (max-width: 290px){.context-label{display:none}.context-switch{padding:0 7px}}
