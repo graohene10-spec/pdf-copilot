@@ -79,8 +79,8 @@
 /* ============ 构成主义 ============
    字盘：方格连成一条，格与格之间一道细线，内置助手那格后面一道墨线。当前那格是一块实心墨黑、标志反白，
    脚下一截朱红。整套标志用墨色：这种风格只有墨黑和朱红两种颜色。 */
-:root[data-cx=constructivist][data-style][data-theme] .strip{--cell:40px;gap:0;height:38px;padding:0;border-radius:0;background:none;box-shadow:none}
-:root[data-cx=constructivist][data-style][data-theme] .segment{height:38px;border-radius:0;border-right:1px solid var(--cx-hair);color:var(--ink)}
+:root[data-cx=constructivist][data-style][data-theme] .strip{--cell:40px;gap:0;height:34px;padding:0;border-radius:0;background:none;box-shadow:none}
+:root[data-cx=constructivist][data-style][data-theme] .segment{height:34px;border-radius:0;border-right:1px solid var(--cx-hair);color:var(--ink)}
 :root[data-cx=constructivist][data-style][data-theme] .segment:hover:not([aria-pressed=true]){background:var(--control-hover)}
 :root[data-cx=constructivist][data-style][data-theme] .segment[aria-pressed=true]{background:var(--cx-block);color:var(--cx-block-ink);border-right-color:var(--cx-block);box-shadow:inset 0 -3px 0 var(--cx-red)}
 :root[data-cx=constructivist][data-style][data-theme] .segment:focus-visible{outline:2px solid var(--cx-red);outline-offset:-3px}
