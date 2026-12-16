@@ -8,6 +8,7 @@ import { checkedExecutable, startApp } from './native-smoke/runtime.mjs'
 import { checkWebAssistant } from './native-smoke/web-assistant.mjs'
 import { checkWebFeatures } from './native-smoke/web-features.mjs'
 import { checkWebLayout } from './native-smoke/web-layout.mjs'
+import { checkWebCorner } from './native-smoke/web-corner.mjs'
 import { startTimingSites, checkWebTiming } from './native-smoke/web-timing.mjs'
 import { checkPaste } from './native-smoke/paste.mjs'
 import { checkCaptureWeb } from './native-smoke/capture-web.mjs'
@@ -31,6 +32,7 @@ async function run(args) {
   const root = resolve(tmpdir())
   const samples = mkdtempSync(join(root, 'kaizhi-smoke-'))
   let app, ids, canvas, timing
+  const cornerOnly = selected.length === 1 && selected[0] === 'web-corner'
   const separateTiming = selected.some(name => ['web-features', 'web-layout', 'web-assistant', 'capture-web', 'paste'].includes(name))
   async function prepareReader() {
     if (canvas) return canvas
@@ -53,7 +55,7 @@ async function run(args) {
   }
   const checks = {
     async launch() {
-      if (selected.includes('web-timing') && !separateTiming) timing = await startTimingSites()
+      if (cornerOnly || (selected.includes('web-timing') && !separateTiming)) timing = await startTimingSites()
       app = await startApp(true, timing?.ports)
       return checkLaunch(app.page)
     },
@@ -86,6 +88,13 @@ async function run(args) {
     async 'web-layout'() {
       await prepareReader()
       return checkWebLayout(app, output)
+    },
+    async 'web-corner'() {
+      if (!cornerOnly) {
+        timing ??= await startTimingSites()
+        await freshReader(timing.ports)
+      }
+      return checkWebCorner(app, ids[0])
     },
     'web-assistant': () => checkWebAssistant(app.page),
     async 'capture-web'() {
