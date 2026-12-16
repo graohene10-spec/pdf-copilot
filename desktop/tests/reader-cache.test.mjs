@@ -184,6 +184,8 @@ test('the default window retains three pages within a fixed aggregate canvas bud
 
 test('recycling a page releases capture handlers and unfinished pointer capture', () => {
   const surface = new EventTarget();
+  surface.ownerDocument = { elementFromPoint: () => surface };
+  surface.contains = node => node === surface;
   const captures = new Set();
   surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 300 });
   surface.classList = { toggle() {}, remove() {} };

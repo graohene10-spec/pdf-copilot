@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { withAssistantPage } from './web-assistant.mjs'
 
 const execute = promisify(execFile)
-async function windows(pid) {
+export async function windows(pid) {
   const script = join(import.meta.dirname, 'webview-rects.ps1')
   const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', script, String(pid)],
     { windowsHide: true, timeout: 10_000 })
@@ -35,7 +35,7 @@ export function checkFrame(child, slot, tips) {
   }
 }
 
-async function slotGeometry(page) {
+export async function slotGeometry(page) {
   return page.locator('.web-pane .web-slot').evaluate(slot => {
     const { left, top, right, bottom } = slot.getBoundingClientRect()
     const style = getComputedStyle(slot)
@@ -116,7 +116,7 @@ export async function checkWebLayout({ page, pid }, output) {
       await waitFor('denied')
       await waitFor('visible')
       await page.evaluate(() => window.nativeSmoke.layoutStyle())
-      await page.locator('html[data-cx="constructivist"]:not([data-view-switch]) .web-slot:empty').waitFor()
+      await page.locator('html[data-cx="constructivist"]:not([data-view-switch]):not([data-theme-transition]):not([data-pane-motion]) .web-slot:empty').waitFor()
       const initial = await measure('initial', true, await headerTips(page))
       await dragDivider(page)
       const resized = await measure('resized', true)

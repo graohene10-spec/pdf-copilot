@@ -8,7 +8,8 @@ import { checkDenied, checkTemporary, documentIds, plan, sampleLine, sampleText,
 import { checkBrowserPdf, publishPdf } from '../scripts/native-smoke/browser-pdf.mjs'
 import { checkChild, checkFrame } from '../scripts/native-smoke/web-layout.mjs'
 import { timingPage, visibleAfter } from '../scripts/native-smoke/web-timing.mjs'
-import { pastePage } from '../scripts/native-smoke/paste.mjs'
+import { checkRelease, pastePage } from '../scripts/native-smoke/paste.mjs'
+import { capturePage, captureState } from '../scripts/native-smoke/capture-web.mjs'
 
 function workspace(t) {
   const root = resolve(import.meta.dirname, '../../.astra')
@@ -22,7 +23,8 @@ function workspace(t) {
 }
 
 test('单项运行只准备必要的前置步骤，空库检查先于导入', () => {
-  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'paste', 'web-timing'])
+  assert.deepEqual(plan([]).selected, ['launch', 'commands', 'import', 'open', 'restart', 'denied', 'browser-pdf', 'temporary', 'web-layout', 'capture-web', 'paste', 'web-timing'])
+  assert.deepEqual(plan(['capture-web']).steps, ['launch', 'import', 'capture-web'])
   assert.deepEqual(plan(['web-timing']).steps, ['launch', 'import', 'web-timing'])
   assert.deepEqual(plan(['paste']).steps, ['launch', 'import', 'paste'])
   assert.deepEqual(plan(['web-layout']).steps, ['launch', 'import', 'web-layout'])
@@ -92,32 +94,73 @@ test('粘贴页同时核对应用和插件权限，任一命令获准就报告�
   }
 })
 
-function pasteProbe() {
+function pasteProbe(script = pasteScript) {
   const reports = []
   const context = {
     drawImage(file) { this.pixel = file.pixel },
     getImageData() { return { data: this.pixel } },
   }
-  const document = {
+  const document = Object.assign(new EventTarget(), {
     hidden: true, hasFocus: () => true, querySelector: () => input,
     createElement: () => ({ getContext: () => context }),
-    addEventListener(name, fn) { this[name] = fn },
-  }
-  const input = { form: {}, ownerDocument: document, focus() { document.activeElement = input } }
-  runInNewContext(pasteScript, {
+  })
+  const input = { form: {}, value: 'draft', ownerDocument: document, focus() { document.activeElement = input } }
+  const env = {
     document, createImageBitmap: async file => ({ ...file, close() {} }),
     fetch(path) { reports.push(path.slice('/probe/'.length)) },
-  })
-  assert.deepEqual(reports, [])
+    performance: { timeOrigin: 1234, now: () => 5 },
+    scrollTo(x, y) { env.scrollY = y },
+    window: { __TAURI_INTERNALS__: { async invoke() { throw Error('denied') } } },
+  }
+  runInNewContext(script, env)
+  assert(!reports.includes('focused'))
   document.hidden = false
-  document.visibilitychange()
-  const paste = (files, text, isTrusted = true) => document.onpaste({
-    target: input, isTrusted, preventDefault() {},
-    clipboardData: { files, getData: type => type === 'text/plain' ? text : '' },
-  })
+  document.dispatchEvent(new Event('visibilitychange'))
+  const paste = (files, text, isTrusted = true) => {
+    document.dispatchEvent(new Event('paste'))
+    return document.onpaste({
+      target: input, isTrusted, preventDefault() {},
+      clipboardData: { files, getData: type => type === 'text/plain' ? text : '' },
+    })
+  }
   const png = { type: 'image/png', size: 100, width: 150, height: 63, pixel: [0, 0, 255, 255] }
-  return { document, input, reports, png, paste }
+  return { document, input, reports, png, paste, env }
 }
+
+test('截图冒烟以松手时的捕获、书页命中和框尺寸区分交付及三种取消', () => {
+  const drag = { inside: true, captured: true, box: [100, 42] }
+  checkRelease(drag, 'right-1')
+  checkRelease(drag, 'tool')
+  for (const [action, release] of [
+    ['outside', { ...drag, inside: false }],
+    ['small', { ...drag, box: [3, 3] }],
+    ['Escape', { ...drag, captured: false, box: [0, 0] }],
+  ]) {
+    checkRelease(release, action)
+    assert.throws(() => checkRelease(drag, action))
+    assert.throws(() => checkRelease(release, 'paste'))
+  }
+  assert.throws(() => checkRelease(null, 'paste'), /松手事件/)
+  assert.throws(() => checkRelease({ ...drag, captured: false }, 'right-2'), /捕获/)
+})
+
+test('截图冒烟记录短暂隐藏和新导航，连续两次右划、工具框选与文字提问核对草稿和滚动', async () => {
+  const script = capturePage('probe').match(/<script>([\s\S]+)<\/script>/)[1]
+  const { reports, paste, png, env } = pasteProbe(script)
+  for (let i = 0; i < 3; ++i) await paste([png], '')
+  await paste([], sampleText)
+  assert(!reports.some(name => name.endsWith('-error')))
+  const state = captureState(reports)
+  assert.deepEqual(state, {
+    visible: true, hidden: 1, navigation: ['navigation-1234'],
+    pastes: ['image-1-0', 'image-2-0', 'image-3-0', 'text-4-0'],
+  })
+  assert.deepEqual(captureState([...reports, 'visible-1281', 'hidden-1280']), { ...state, hidden: 2 })
+  assert.equal(captureState([...reports, 'navigation-1500']).navigation.length, 2)
+  env.scrollY = 0
+  await paste([png], '')
+  assert(reports.includes('state-error'))
+})
 
 test('回环输入框可见后聚焦，蓝色截图、所选原文各一次，重复粘贴失败', async () => {
   const { paste, png, reports } = pasteProbe()

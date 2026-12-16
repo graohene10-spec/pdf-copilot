@@ -149,12 +149,30 @@ async function drag(selector, to) {
   await page.mouse.up()
   return checkBounds()
 }
-async function rightCrop(x, y) {
+async function captureDrag(x, y, button = 'right', cancel) {
+  const before = await calls()
+  const shown = await page.evaluate(() => window.webMock.shown)
   await page.mouse.move(x, y)
-  await page.mouse.down({ button: 'right' })
+  await page.mouse.down({ button })
   await page.mouse.move(x + 110, y + 48, { steps: 6 })
-  await visible(false)
-  await page.mouse.up({ button: 'right' })
+  await page.locator('.selection-box:visible').waitFor()
+  await frames()
+  assert.equal(await page.evaluate(() => window.webMock.shown), shown)
+  assert.deepEqual(await calls(), before)
+  if (cancel === 'Escape') {
+    await page.keyboard.press('Escape')
+    await page.locator('.selection-box:visible').waitFor({ state: 'hidden' })
+  } else if (cancel === 'outside') {
+    const slot = await page.locator('.web-slot').boundingBox()
+    await page.mouse.move(slot.x + 30, slot.y + 60)
+  } else if (cancel === 'small') await page.mouse.move(x + 3, y + 3)
+  await page.mouse.up({ button })
+  await frames()
+  assert.equal(await page.locator('.selection-box:visible, .context-menu, .capture-quick-overlay').count(), 0)
+  if (cancel) {
+    assert.equal(await page.locator('.selection-context').count(), 0)
+    assert.deepEqual(await calls(), before)
+  }
 }
 async function pdfPoint() {
   const paper = await page.locator('#page-surface.page-ready').boundingBox()
@@ -353,13 +371,10 @@ try {
   const pdfCrop = page.locator('.pdf-reader .crop-toggle')
   await pdfCrop.click({ button: 'right' })
   await page.getByRole('menuitem', { name: '开启右键拖动截图' }).click()
+  await checkBounds()
+  const beforeTool = (await calls()).length
   await pdfCrop.click()
-  const [x, y] = await pdfPoint()
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  await page.mouse.move(x + 110, y + 52, { steps: 5 })
-  await visible(false)
-  await page.mouse.up()
+  await captureDrag(...await pdfPoint(), 'left')
   const ask = page.locator('.selection-context').getByRole('button', { name: '问阅读助手' })
   await ask.waitFor()
   await checkBounds()
@@ -375,7 +390,8 @@ try {
   await ask.click()
   await expectPaste(1, 'png', 'tool')
   await checkBounds()
-  checks.push('工具框选让位，点问前零写入，复制失败保留截图，重试仅粘贴所选 PNG')
+  assert((await commands()).slice(beforeTool).every(op => ['move', 'paste'].includes(op)))
+  checks.push('工具框选不隐藏网页，点问前零写入，复制失败保留截图，重试仅粘贴所选 PNG')
 
   await page.mouse.click(...await pdfPoint(), { button: 'right' })
   await page.getByRole('menuitem', { name: '关闭右键拖动截图' }).waitFor()
@@ -386,7 +402,7 @@ try {
   await page.locator('.web-pane').waitFor({ state: 'detached' })
   await page.locator('#page-surface.page-ready').waitFor()
   await page.keyboard.down('Shift')
-  await rightCrop(...await pdfPoint())
+  await captureDrag(...await pdfPoint())
   await page.keyboard.up('Shift')
   await expectPaste(2, 'png', 'right')
   await checkBounds()
@@ -399,7 +415,7 @@ try {
       encode.call(this, blob => { window.finishCrop = () => done(blob) }, ...args)
     }
   })
-  await rightCrop(...await pdfPoint())
+  await captureDrag(...await pdfPoint())
   await page.waitForFunction(() => !!window.finishCrop)
   await md.click()
   await page.locator('.markdown-paper:visible').waitFor()
@@ -413,6 +429,24 @@ try {
   await button('清除选区').click()
   await checkBounds()
   checks.push('切书后完成的编码不写入剪贴板，切回不补发')
+
+  await page.evaluate(() => { window.webMock.state('loading'); window.webMock.state('content') })
+  await checkSite(1, 'Claude')
+  const beforeDrags = (await calls()).length
+  for (const end of ['Escape', 'outside', 'small']) await captureDrag(...await pdfPoint(), 'right', end)
+  assert.equal(await page.evaluate(() => window.webMock.writes.length), 3)
+  await captureDrag(...await pdfPoint())
+  await page.waitForFunction(() => window.webMock.writes.length === 4)
+  await frames()
+  assert.equal((await calls()).length, beforeDrags)
+  await page.evaluate(() => window.webMock.state('ready'))
+  await expectPaste(3, 'png', 'right')
+  await captureDrag(...await pdfPoint())
+  await expectPaste(4, 'png', 'right')
+  await checkSite(1, 'Claude')
+  assert.deepEqual((await calls()).slice(beforeDrags).map(c => [c.command, c.id]),
+    [['web_assistant_paste', 1], ['web_assistant_paste', 1]])
+  checks.push('Esc、拖出、过小不粘贴，正文可见时等待整页就绪，连续右划同页各粘贴一次，全程无显隐切换')
 
   const wider = await drag('.panel-resizer', x => x - 86)
   assert(wider.width > initial.width + 60)
@@ -448,10 +482,10 @@ try {
   })
   await frames()
   assert.equal(await page.evaluate(() => window.webMock.expectedText), '测试正文。')
-  assert.equal(await page.evaluate(() => window.webMock.writes.length), 3)
+  assert.equal(await page.evaluate(() => window.webMock.writes.length), 5)
   await paragraph.click({ button: 'right', position: { x: 8, y: 12 } })
   await page.getByRole('menuitem', { name: '问阅读助手' }).click()
-  await expectPaste(3, 'text')
+  await expectPaste(5, 'text')
   await page.locator('.markdown-reader .crop-toggle').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '开启右键拖动截图' }).click()
   await pdf.click({ button: 'right' })
@@ -459,8 +493,8 @@ try {
   await page.locator('.reader-pane.focused:not(.entering) #page-surface.page-ready').waitFor()
   await checkBounds()
   const region = await paragraph.boundingBox()
-  await rightCrop(region.x + 2, region.y + 1)
-  await expectPaste(4, 'png', 'right')
+  await captureDrag(region.x + 2, region.y + 1)
+  await expectPaste(6, 'png', 'right')
   assert.equal(await md.getAttribute('aria-selected'), 'true')
   await page.locator('.reader-pane:has(.pdf-reader) .pill-close').click()
   await page.locator('.reader-pane.focused').waitFor({ state: 'detached' })
@@ -479,7 +513,8 @@ try {
   // 用可控的位置逐组核对真实的浮层选择器，两个层反序退出，最后一层移出相交区。
   const layerCount = await page.evaluate(() => {
     const slot = document.querySelector('.web-slot').getBoundingClientRect()
-    window.layers = ['dialog-backdrop', 'context-menu', 'page-peek', 'history-menu', 'assistant-menu'].map(name => {
+    window.layers = ['dialog-backdrop', 'context-menu', 'page-peek', 'history-menu', 'assistant-menu',
+      'selection-box', 'selection-context', 'rubber-band-box', 'capture-quick-overlay'].map(name => {
       const node = document.createElement('div')
       node.className = name
       node.style.cssText = 'all:initial;position:fixed;display:block;width:50px;height:50px;top:' + (slot.top + 30) + 'px;left:' + (slot.left + 30) + 'px'
