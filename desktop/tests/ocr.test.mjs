@@ -64,11 +64,13 @@ test('扫描页要求不足 20 个非空白字符且页面有墨迹', async () =
   assert(needsScan(['\n\t', '字 '.repeat(18), '𠀀']))
   assert(!needsScan(['字 '.repeat(19), '\nA']))
   const white = new Uint8ClampedArray(800).fill(255)
-  assert.equal(grayPixels(white), null)
+  const gray = new Uint8Array(white.length / 4)
+  assert.equal(grayPixels(white, gray, 0), 0)
   white.fill(0, 0, 3)
-  assert.deepEqual(grayPixels(white).slice(0, 2), new Uint8Array([0, 255]))
+  assert.equal(grayPixels(white, gray, 0), 1)
+  assert.deepEqual(gray.slice(0, 2), new Uint8Array([0, 255]))
   const page = { pageNumber: 1, getViewport: () => viewport }
-  const blank = await scanPage(page, { maxImageDimension: 4096 }, 'zh', () => true, async () => null, assert.fail)
+  const blank = await scanPage(page, { maxImageDimension: 4096 }, 'zh', () => true, { raster: async () => null, recognize: assert.fail })
   assert.deepEqual(blank.items, [])
 })
 
@@ -79,12 +81,14 @@ test('按 300 和 200 DPI 识别，拉丁字母占优换英文，尺寸受限时
   const calls = []
   const page = { pageNumber: 1, getViewport: () => viewport }
   let valid = true
-  const read = () => scanPage(page, info, language, () => valid,
-    async (_, w, h) => new Uint8Array(w * h), async (bytes, w, h, lang) => {
+  const read = () => scanPage(page, info, language, () => valid, {
+    raster: async (_, w, h) => new Uint8Array(w * h),
+    async recognize(bytes, w, h, lang) {
       assert.equal(bytes.length, w * h)
       calls.push([w, h, lang])
       return record(w / viewport.width, [word('Introduction', 10, 50, 80)])
-    })
+    },
+  })
   assert.equal((await read()).lang, 'en-US')
   assert.deepEqual(calls, [[600, 900, language], [600, 900, 'en-US'], [400, 600, 'en-US']])
   calls.length = 0
@@ -139,20 +143,22 @@ test('可见页异步换层，关掉恢复自带文字，重开复用识别，�
     },
   } }
   globalThis.document = { createElement: () => ({ getContext: () => ({
-    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
   }) }) }
   const node = () => ({ style: {}, dataset: {}, cloneNode: node, replaceWith() {} })
   const native = node()
   const page = { pageNumber: 1, getViewport: () => viewport, render: () => ({ promise: Promise.resolve() }) }
   const view = { number: 1, ready: true, text: native, page, viewport, layer: { textContentItemsStr: ['1'] } }
   const viewer = {
-    views: new Map([[1, view]]), currentPage: 1, lastScroll: -1000,
+    pdf: { numPages: 2 }, views: new Map([[1, view]]), currentPage: 1, lastScroll: -1000,
     pdfjs: { TextLayer: class {
       constructor({ textContentSource }) { this.textContentItemsStr = textContentSource.items.map(it => it.str) }
       async render() {}
     } },
   }
-  const ocr = visibleOcr(viewer, 'doc', Promise.resolve('book'), () => true)
+  const ocr = visibleOcr(viewer, 'doc', Promise.resolve('book'), true, {
+    progress() {}, language: assert.fail, layer() { viewer.suspended = view.text !== native },
+  })
   t.after(() => { ocr.enable(false); delete globalThis.window; delete globalThis.document })
   for (let i = 0; i < 2; i++) {
     ocr.enable(true)
@@ -163,11 +169,13 @@ test('可见页异步换层，关掉恢复自带文字，重开复用识别，�
     assert.deepEqual(view.layer.textContentItemsStr, ['1'])
   }
   assert.deepEqual(calls, ['ocr_recognize', 'ocr_recognize'])
-  view.number = page.pageNumber = 2
+  view.number = page.pageNumber = viewer.currentPage = 2
+  viewer.views = new Map([[2, view]])
   ocr.enable(true)
   await started.promise
   view.disposed = true
   viewer.views.clear()
+  ocr.enable(false)
   pending.resolve(result)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(view.text, native)

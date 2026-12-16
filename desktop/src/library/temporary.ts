@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
-import { library, type Doc } from '../sdk'
+import { isDesktop, library, type Doc } from '../sdk'
+import { forgetOcr } from '../reader/ocr/cache.ts'
 import { sourceId } from '../document/workspace.ts'
 import { byRecent } from './sort.ts'
 
@@ -53,6 +54,7 @@ export function setTemporary(ids: Iterable<string>, value: boolean): Promise<voi
     if (!targets.size) return
     const docs = await library.setTemporary([...targets], value)
     for (const doc of docs) applyDocument(doc)
+    if (isDesktop && value) await Promise.all(docs.filter(doc => doc.kind === 'pdf').map(doc => forgetOcr(doc.id)))
     await workspace.refresh()
   })
 }

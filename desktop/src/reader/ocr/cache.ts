@@ -2,7 +2,7 @@ import type { PageContent } from '../page-text.mjs'
 
 export const OCR_FORMAT = 1
 type Key = [documentId: string, page: number]
-type Record = { identity: string, format: number, language: string, content?: PageContent }
+type Record = { identity: string, format: number, language: string, content?: PageContent, scanned?: number[] }
 type Storage = {
   get(key: Key): Promise<Record | undefined>
   put(key: Key, value: Record): Promise<void>
@@ -38,13 +38,28 @@ export const disk: Storage = {
   },
 }
 
+export async function forgetOcr(id: string) {
+  const db = await open()
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('pages', 'readwrite')
+    tx.objectStore('pages').delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]))
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+  })
+}
+
 export async function openCache(id: string, identity: string, languages: string[], initial: string, storage?: Storage) {
   const memory = new Map<number, PageContent>()
   const matches = (row: Record) => row.format === OCR_FORMAT && row.identity === identity
   const header = await storage?.get([id, 0])
-  let language = header && matches(header) && languages.includes(header.language) ? header.language : initial
+  const valid = header && matches(header) && languages.includes(header.language) ? header : undefined
+  let language = valid?.language ?? initial
   return {
     get language() { return language },
+    scanned: valid?.scanned,
+    async finish(scanned: number[]) {
+      await storage?.put([id, 0], { identity, format: OCR_FORMAT, language, scanned })
+    },
     async read(page: number) {
       if (memory.has(page)) return memory.get(page)
       const row = await storage?.get([id, page])

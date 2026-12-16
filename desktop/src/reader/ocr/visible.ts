@@ -1,6 +1,7 @@
-import type { PDFPageProxy, PageViewport, TextLayer } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy, PageViewport, TextLayer } from 'pdfjs-dist'
+import { providePageText, readPageText, type PageContent } from '../page-text.mjs'
 import { ocrLanguages } from './engine.ts'
-import { disk, openCache } from './cache.ts'
+import { disk, openCache, OCR_FORMAT } from './cache.ts'
 import { needsScan, preferredLanguage, scanPage } from './scan.ts'
 
 type View = {
@@ -10,38 +11,55 @@ type View = {
   page: PDFPageProxy
   viewport: PageViewport
   text: HTMLDivElement
+  slot: HTMLElement
+  links: HTMLElement
   layer: TextLayer
 }
 type Viewer = {
+  pdf: PDFDocumentProxy
   pdfjs: { TextLayer: typeof TextLayer }
   currentPage: number
   views: Map<number, View>
   suspended: boolean
   lastScroll: number
 }
+type Events = {
+  progress(done: number | null): void
+  layer(view: View): void
+  language(): void
+}
 
 // 并排阅读时也只让一页占用高清画布和引擎。
 let turn = Promise.resolve()
 
-export function visibleOcr(viewer: Viewer, id: string, identity: Promise<string | null>, temporary: () => boolean) {
+export function visibleOcr(viewer: Viewer, id: string, identity: Promise<string | null>, temporary: boolean, events: Events) {
+  const pdf = viewer.pdf
   const originals = new WeakMap<HTMLDivElement, Pick<View, 'text' | 'layer'>>()
-  let checked = new WeakSet<HTMLDivElement>()
-  let enabled = false, busy = false
+  const pending = new Set<number>()
+  const scanned = new Set<number>()
+  const requests = new Map<number, ((content?: PageContent) => void)[]>()
+  let enabled = false, busy = false, failed = false, generation = 0
   let timer: ReturnType<typeof setTimeout>
   let session: ReturnType<typeof start> | undefined
-  const rest = () => viewer.lastScroll + 200 - performance.now()
+  let state: Awaited<ReturnType<typeof start>>
+  let detach: (() => void) | undefined
+  let finish: () => void
+  let ready = Promise.resolve()
+  let lastAction = -Infinity
+  const rest = () => Math.max(lastAction, viewer.lastScroll) + 200 - performance.now()
 
   async function start() {
     const info = await ocrLanguages()
     if (!info.languages.length) return
     const book = await identity
     const cache = await openCache(id, book ?? '', info.languages, preferredLanguage(info.languages, navigator.language),
-      book && !temporary() ? disk : undefined)
+      book && !temporary ? disk : undefined)
+    if (cache.scanned) for (const page of cache.scanned) scanned.add(page)
+    else for (let page = 1; page <= pdf.numPages; page++) pending.add(page)
     return { info, cache }
   }
 
   function restore() {
-    checked = new WeakSet()
     for (const view of viewer.views.values()) {
       const original = originals.get(view.text)
       if (!original) continue
@@ -49,71 +67,161 @@ export function visibleOcr(viewer: Viewer, id: string, identity: Promise<string 
       original.text.style.visibility = view.text.style.visibility
       view.text.replaceWith(original.text)
       Object.assign(view, original)
+      events.layer(view)
     }
   }
 
-  async function process(view: View, native: HTMLDivElement) {
-    const current = () => enabled && !viewer.suspended && !view.disposed && view.ready && view.text === native && rest() <= 0
-    if (!current()) return
-    const state = await (session ??= start())
-    if (!current() || !state) return
-    const { cache, info } = state
-    let content = await cache.read(view.number)
-    if (!current()) return
-    if (!content) {
-      content = await scanPage(view.page, info, cache.language, current)
-      if (!content || !current()) return
-      if (content.lang !== cache.language) restore()
-      await cache.write(view.number, content)
-    }
-    if (!current() || !content.items.length) return
-
+  async function display(view: View, content: PageContent, current: () => boolean) {
+    const native = view.text
     const text = native.cloneNode(false) as HTMLDivElement
-    text.lang = cache.language
+    text.lang = content.lang!
     text.dataset.ocr = ''
     const layer = new viewer.pdfjs.TextLayer({ textContentSource: content, container: text, viewport: view.viewport })
     await layer.render()
-    if (!current()) return
+    if (!current() || view.disposed || !view.ready || view.text !== native) return
     text.id = native.id
     originals.set(text, { text: native, layer: view.layer })
     native.replaceWith(text)
     view.text = text
     view.layer = layer
+    events.layer(view)
+  }
+
+  // 搜索、助手等只等所需的一页，和阅读器共用同一个队列。
+  function read(number: number) {
+    if (!enabled) return
+    if (state && !pending.has(number)) return scanned.has(number) ? state.cache.read(number) : undefined
+    return new Promise<PageContent | undefined>(resolve => {
+      const waiting = requests.get(number) ?? []
+      waiting.push(resolve)
+      requests.set(number, waiting)
+      schedule()
+    })
+  }
+
+  function release(number: number, content?: PageContent) {
+    for (const resolve of requests.get(number) ?? []) resolve(content)
+    requests.delete(number)
+  }
+
+  function choose() {
+    const requested = requests.keys().next().value
+    if (viewer.suspended) return requested
+    const here = viewer.currentPage
+    for (const number of [here, here - 1, here + 1, ...viewer.views.keys()]) {
+      const view = viewer.views.get(number)
+      if (pending.has(number) || (scanned.has(number) && view?.ready && !originals.has(view.text))) return number
+    }
+    return requested ?? pending.values().next().value
+  }
+
+  function progress() { events.progress(pdf.numPages - pending.size) }
+
+  async function process(number: number, current: () => boolean) {
+    const { cache, info } = state!
+    if (!pending.has(number) && !scanned.has(number)) return
+    const view = viewer.views.get(number)
+    let content = await cache.read(number)
+    if (!current()) return
+    if (!content) {
+      const page = view?.page ?? await pdf.getPage(number)
+      try {
+        if (!current()) return
+        const native = view?.ready ? undefined : await readPageText(page)
+        if (!current()) return
+        const strings = native ? native.items.map(item => item.str) : view!.layer.textContentItemsStr
+        if (!needsScan(strings)) return native
+        content = await scanPage(page, info, cache.language, current, { onInk: progress })
+        if (!content || !current()) return
+        if (content.lang !== cache.language) {
+          // 开头几页确定改用英文后，之前用另一种语言认过的页也要重做。
+          for (const page of scanned) pending.add(page)
+          scanned.clear()
+          restore()
+          events.language()
+        }
+        await cache.write(number, content)
+      } finally {
+        if (!viewer.views.has(number)) page.cleanup()
+      }
+    }
+    if (!current() || !content.items.length) return
+    scanned.add(number)
+    if (view?.ready && !view.disposed && !viewer.suspended && !originals.has(view.text)) await display(view, content, current)
+    return content
   }
 
   function schedule() {
-    if (!enabled || viewer.suspended || busy) return
+    if (!enabled || !state || busy || (viewer.suspended && !requests.size)) return
     clearTimeout(timer)
     timer = setTimeout(next, Math.max(0, rest()))
   }
 
   function next() {
-    if (!enabled || viewer.suspended) return
+    if (!enabled || !state) return
     if (rest() > 0) return schedule()
-    const distance = (view: View) => Math.abs(view.number - viewer.currentPage)
-    const view = [...viewer.views.values()].filter(v => v.ready && !checked.has(v.text) && !originals.has(v.text))
-      .sort((a, b) => distance(a) - distance(b)).find(v => {
-        if (needsScan(v.layer.textContentItemsStr)) return true
-        checked.add(v.text)
-        return false
-      })
-    if (!view) return
-    const native = view.text
-    checked.add(native)
+    const number = choose()
+    if (number === undefined) return
+    const run = generation
+    const current = () => run === generation && (!viewer.suspended || requests.has(number)) && rest() <= 0
     busy = true
-    turn = turn.then(() => process(view, native)).catch(error => {
-      if (enabled && !view.disposed) console.warn(error)
-    }).finally(() => {
-      if (viewer.suspended || !view.ready || rest() > 0) checked.delete(native)
+    turn = turn.then(async () => {
+      if (!current()) return
+      let content
+      try {
+        content = await process(number, current)
+      } catch (error) {
+        if (!current()) return
+        console.warn(error)
+        failed = true
+        scanned.delete(number)
+      }
+      if (!current()) return
+      release(number, content)
+      if (!pending.delete(number)) return
+      if (!pending.size) {
+        events.progress(null)
+        finish()
+        if (!failed) await state!.cache.finish([...scanned])
+      } else if (scanned.size) progress()
+    }).catch(console.warn).finally(() => {
       busy = false
       schedule()
     })
   }
 
-  function enable(value: boolean) {
-    enabled = value
-    if (value) schedule()
-    else { clearTimeout(timer); restore() }
+  function dispose() {
+    if (!enabled) return
+    enabled = false
+    ++generation
+    clearTimeout(timer)
+    detach?.()
+    for (const number of requests.keys()) release(number)
+    finish()
+    events.progress(null)
   }
-  return { enable, schedule }
+
+  function enable(value: boolean) {
+    if (enabled === value) return
+    if (!value) { dispose(); restore(); return }
+    enabled = true
+    const run = ++generation
+    ready = new Promise(resolve => { finish = resolve })
+    detach = providePageText(pdf, id, identity, read)
+    void (session ??= start()).then(result => {
+      if (run !== generation) return
+      state = result
+      if (!state) return dispose()
+      if (!pending.size) finish()
+      schedule()
+    }).catch(error => {
+      if (run === generation) { console.warn(error); enable(false) }
+    })
+  }
+  return {
+    enable, schedule, dispose,
+    interact() { lastAction = performance.now() },
+    get ready() { return ready },
+    get signature() { return enabled && scanned.size ? `|ocr:${OCR_FORMAT}:${state!.cache.language}` : '' },
+  }
 }

@@ -4,7 +4,7 @@
  */
 import { aiErrorText } from './unreachable'
 import { createApp, reactive, shallowReactive, watch, type App } from 'vue'
-import { looksMathy, selectionImage } from '../reader/selection-image'
+import { selectionImage } from '../reader/selection-image'
 import { IMAGE_NOTE } from './translate'
 import { complete, completeNeedsConsent } from './complete'
 import { confirmAntigravity } from './antigravity-consent'
@@ -100,7 +100,7 @@ export function explainTarget(): ExplainTarget | undefined {
   }
   const slot = element.closest<HTMLElement>('.page-slot')
   const context = around((slot?.querySelector('.textLayer') || element).textContent || term, term)
-  return { term, context, doc: slot?.closest<HTMLElement>('.pdf-scroll')?.dataset.explainDoc, page: Number(slot?.dataset.page) || undefined, anchor: slot || undefined, image: slot && looksMathy(term + context) ? selectionImage(40, 60) : undefined }
+  return { term, context, doc: slot?.closest<HTMLElement>('.pdf-scroll')?.dataset.explainDoc, page: Number(slot?.dataset.page) || undefined, anchor: slot || undefined, image: selectionImage(term + context, 40, 60) }
 }
 
 // ---- PDF：鼠标旁的卡片 ----

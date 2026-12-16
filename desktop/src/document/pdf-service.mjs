@@ -24,7 +24,7 @@ export class DocumentService {
     if (!this.loading.has(page)) {
       const work = (async () => {
         const pdfPage = await this.pdf.getPage(page);
-        const content = await readPageText(pdfPage);
+        const content = await readPageText(pdfPage, 'page', this.pdf);
         if (this.closed) throw new Error('文档已切换。');
         const blocks = textBlocks(content, page, pdfPage.getViewport({ scale: 1 }).width);
         if (this.canCleanup(page)) pdfPage.cleanup?.();

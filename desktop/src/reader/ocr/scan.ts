@@ -22,16 +22,14 @@ function mostlyLatin(page: OcrPage) {
   return latin >= 12 && latin * 2 > letters.length
 }
 
-export function grayPixels(rgba: Uint8ClampedArray) {
-  const gray = new Uint8Array(rgba.length / 4)
+export function grayPixels(rgba: Uint8ClampedArray, gray: Uint8Array, offset: number) {
   let ink = 0
-  for (let i = 0, j = 0; i < rgba.length; i += 4, j++) {
+  for (let i = 0, j = offset; i < rgba.length; i += 4, j++) {
     const value = (77 * rgba[i] + 150 * rgba[i + 1] + 29 * rgba[i + 2]) >> 8
     gray[j] = value
     if (value < 235) ink++
   }
-  // 忽略纸面的少量孤立噪点。
-  return ink > gray.length * .00001 ? gray : null
+  return ink
 }
 
 async function render(page: PDFPageProxy, width: number, height: number, current: () => boolean) {
@@ -41,24 +39,41 @@ async function render(page: PDFPageProxy, width: number, height: number, current
   canvas.height = height
   const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
   try {
-    await page.render({
+    const task = page.render({
       canvas: null, canvasContext: context, viewport, background: 'white', annotationMode: 0,
       transform: [width / viewport.width, 0, 0, height / viewport.height, 0, 0],
-    }).promise
-    if (current()) return grayPixels(context.getImageData(0, 0, width, height).data)
+    })
+    task.onContinue = (resume: () => void) => current() ? resume() : task.cancel()
+    await task.promise
+    // 分段读像素，滚动、翻页可以在两段之间打断大图的灰度转换。
+    const gray = new Uint8Array(width * height)
+    let ink = 0, since = performance.now()
+    for (let y = 0; y < height; y += 256) {
+      if (!current()) return
+      ink += grayPixels(context.getImageData(0, y, width, Math.min(256, height - y)).data, gray, width * y)
+      if (performance.now() - since > 6) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        since = performance.now()
+      }
+    }
+    // 忽略纸面的少量孤立噪点。
+    return ink > gray.length * .00001 ? gray : null
   } finally {
     canvas.width = canvas.height = 0
   }
 }
 
 export async function scanPage(page: PDFPageProxy, info: OcrLanguages, language: string, current: () => boolean,
-  raster = render, recognize = recognizeGray) {
+  { raster = render, recognize = recognizeGray, onInk }: {
+    raster?: typeof render, recognize?: typeof recognizeGray, onInk?: () => void
+  } = {}) {
   const viewport = page.getViewport({ scale: 1 })
   const size = (dpi: number) => ocrImageSize(viewport.width * dpi / 72, viewport.height * dpi / 72, info.maxImageDimension)
   const high = size(300), low = size(200)
   const gray = await raster(page, high.width, high.height, current)
   if (!current()) return
   if (!gray) return { items: [], styles: {}, lang: language }
+  onInk?.()
   let main = await recognize(gray, high.width, high.height, language)
   if (!current()) return
   const english = info.languages.find(tag => /^en(-|$)/i.test(tag))
@@ -72,6 +87,7 @@ export async function scanPage(page: PDFPageProxy, info: OcrLanguages, language:
     const small = await raster(page, low.width, low.height, current)
     if (!current()) return
     if (small) other = await recognize(small, low.width, low.height, language)
+    if (!current()) return
   }
   return ocrContent(main, other, viewport, language)
 }

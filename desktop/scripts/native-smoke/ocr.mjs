@@ -26,11 +26,16 @@ export async function checkOcr(page, directory) {
   const hex = Buffer.from(jpeg, 'base64').toString('hex')
   const raw = `q 288 0 0 48 56 580 cm BI /W 1200 /H 200 /CS /RGB /BPC 8 /F [/AHx /DCT] ID\n${hex}>\nEI Q`
   const path = join(directory, 'ocr.pdf')
-  writeFileSync(path, writePdf([[{ raw }]]))
+  const total = 7
+  writeFileSync(path, writePdf(Array.from({ length: total }, () => [{ raw }])))
   const [doc] = await invoke(page, 'import_documents', { paths: [path] })
   await page.locator('.app-sidebar .brand').click()
   await page.getByRole('button', { name: '打开 ocr.pdf', exact: true }).click()
-  const spans = page.locator(`.reader-pane[data-pane-id="${doc.id}"] .page-ready[data-page="1"]:not(.pdf-preview) .textLayer[data-ocr] span`)
+  const reader = page.locator(`.reader-pane[data-pane-id="${doc.id}"]`)
+  const progress = reader.locator('.ocr-progress')
+  await progress.waitFor({ timeout: 30000 })
+  assert.match(await progress.textContent(), /^文字识别 \d+ \/ 7$/)
+  const spans = reader.locator('.page-ready[data-page="1"]:not(.pdf-preview) .textLayer[data-ocr] span')
   await spans.first().waitFor({ timeout: 30000 })
   await page.locator('html[data-view-switch]').waitFor({ state: 'detached' })
   if (await page.locator('.tour.mini .tour-dismiss').isVisible()) await page.locator('.tour.mini .tour-dismiss').click()
@@ -61,5 +66,13 @@ export async function checkOcr(page, directory) {
     return expected.every(word => pasted.split(/\s+/).includes(word))
   }, words)
   await page.locator('#ocr-paste').evaluate(box => box.remove())
-  return `图片页选中并复制 ${words.join(' ')}`
+  await progress.waitFor({ state: 'detached', timeout: 60000 })
+  const search = reader.locator('.reader-search')
+  await search.locator('input').fill(words[0])
+  await search.locator('.reader-search-count').filter({ hasText: `1 / ${total}` }).waitFor()
+  await reader.locator('.document-search-current').first().waitFor()
+  // 反向跳到最后一处，验证首次打开时不在渲染窗口内的页也能高亮。
+  await search.locator('input').press('Shift+Enter')
+  await reader.locator(`.page-ready[data-page="${total}"] .document-search-current`).first().waitFor()
+  return `图片页选中并复制 ${words.join(' ')}，搜索 ${words[0]} 命中 ${total} 页`
 }

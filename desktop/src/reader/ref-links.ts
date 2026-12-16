@@ -2,8 +2,8 @@
 // 页面画好后在引用处铺一层透明按钮，带一条淡淡的下划线。原书自带的链接在同一处时让给原书。
 import { pacer } from './pace.mjs'
 import { readPageText } from './page-text.mjs'
-import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition } from './references'
-import { createOutlineDetector } from './outline-detect'
+import { createReferenceIndex, layout, type PageText, type RefLink, type RefDefinition } from './references.ts'
+import { createOutlineDetector } from './outline-detect.ts'
 
 export type { RefLink, RefDefinition }
 
@@ -27,7 +27,7 @@ export async function buildReferenceIndex(pdf: any, outline: { title: string; pa
   let page = await pdf.getPage(1), previous: PageText | undefined
   for (let number = 1; number <= pdf.numPages; number++) {
     const [content, next] = await Promise.all([
-      readPageText(page),
+      readPageText(page, 'page', pdf),
       number < pdf.numPages ? pdf.getPage(number + 1) : undefined,
       previous && addPage(previous),
     ])

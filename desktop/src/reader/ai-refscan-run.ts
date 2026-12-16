@@ -25,7 +25,7 @@ function wait(ms: number, signal: AbortSignal) {
 const stop = (error: any) => Object.assign(error, { fatal: true })
 
 /** identity：书的身份（referenceIdentity），存下的结果认它；changed：扫到的链接有变化，阅读器重铺下划线；error：要告诉读者的错误（提示条）。 */
-export function createRefScan(o: { pdf: PDFDocumentProxy; documentId: string; identity: string; pdfjs: string; changed: () => void; error: (message: string) => void }) {
+export function createRefScan(o: { pdf: PDFDocumentProxy; documentId: string; identity: string; pdfjs: string; temporary: boolean; changed: () => void; error: (message: string) => void }) {
   const book = o.identity, records = new Map<number, ScanRecord>()
   let manifest: ScanManifest = { pdfjs: o.pdfjs, textPages: null, chunks: [] }
   let run: AbortController | undefined, counting: Promise<void> | undefined, saving: Promise<unknown> = Promise.resolve(), disposed = false
@@ -41,7 +41,7 @@ export function createRefScan(o: { pdf: PDFDocumentProxy; documentId: string; id
   const changed = () => { frame ||= requestAnimationFrame(() => { frame = 0; if (!disposed) o.changed() }) }
   async function textOf(n: number): Promise<PageText> {
     const page = await o.pdf.getPage(n)
-    const content = await readPageText(page)
+    const content = await readPageText(page, 'page', o.pdf)
     return { page: n, items: content.items, styles: content.styles, view: page.view }
   }
   const left = () => (manifest.textPages || []).filter(([page]) => !records.has(page))
@@ -55,19 +55,20 @@ export function createRefScan(o: { pdf: PDFDocumentProxy; documentId: string; id
   const writeManifest = () => library.setSetting(scanKey(o.documentId), serializeManifest(book, manifest))
   const writeChunk = (k: number) => library.setSetting(scanKey(o.documentId, k), serializeChunk(book, [...records].filter(([page]) => chunkOf(page) === k)))
   /** 一页回来就存它所在的那一块；按次序写，后写的总是最新的。存不进去这次阅读照样用。 */
-  function save(task: () => Promise<unknown>) { saving = saving.then(task).catch(() => {}) }
+  function save(task: () => Promise<unknown>) { if (!o.temporary) saving = saving.then(task).catch(() => {}) }
   const saveChunk = (k: number) => save(async () => {
     await writeChunk(k)
     if (!manifest.chunks.includes(k)) { manifest.chunks.push(k); await writeManifest() }
   })
 
   async function restore() {
-    const saved = deserializeManifest(await library.getSetting(scanKey(o.documentId)).catch(() => null), book)
+    const saved = !o.temporary && deserializeManifest(await library.getSetting(scanKey(o.documentId)).catch(() => null), book)
     if (saved) {
       manifest = saved
       const chunks = await Promise.all(saved.chunks.map(k => library.getSetting(scanKey(o.documentId, k)).then(raw => deserializeChunk(raw, book)).catch(() => null)))
       for (const chunk of chunks) for (const [page, record] of chunk || []) records.set(page, record)
       stale = saved.pdfjs !== o.pdfjs
+      if (saved.pdfjs.split('|ocr:')[1] !== o.pdfjs.split('|ocr:')[1]) manifest.textPages = null
     }
     if (disposed) return
     settle(); state.ready = true

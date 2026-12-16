@@ -59,7 +59,7 @@ watch(() => frame.value?.scale, () => { clearTimeout(sharpTimer); sharpTimer = w
 
 /** 一页正文的范围（页面坐标）：span 是最左、最右的字，top 是最上面一行字的顶。没有字的页是 null。 */
 async function textExtent(page: pdfjs.PDFPageProxy): Promise<{ span: [number, number]; top: number } | null> {
-  const { columns, h } = layout({ page: page.pageNumber, items: (await readPageText(page)).items })
+  const { columns, h } = layout({ page: page.pageNumber, items: (await readPageText(page, 'page', props.pdf)).items })
   if (!columns.length) return null
   return { span: [columns[0]!.span[0], columns.at(-1)!.span[1]], top: Math.max(...columns.map(column => column.lines[0]!.y)) + h }
 }

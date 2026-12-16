@@ -18,6 +18,8 @@ type ReferenceView = {
 type ReferenceHost = {
   readonly pdf: PDFDocumentProxy | null | undefined
   readonly pdfjsVersion: string
+  readonly textReady: Promise<void> | undefined
+  readonly temporary: boolean
   readonly documentId: string | undefined
   readonly data: Uint8Array
   readonly epoch: number
@@ -57,15 +59,18 @@ export function usePdfReferences(host: ReferenceHost) {
     outlineReady = new Promise(resolve => { outlineDone = resolve })
     return outlineDone
   }
-  function restore(current: number) {
-    const cacheKey = host.documentId && referenceCacheKey(host.documentId)
-    identityReady = cacheKey ? restoreReferences(current, cacheKey).catch(() => null) : Promise.resolve(null)
+  function identify() {
+    identityReady = host.documentId ? referenceIdentity(host.pdf!, host.data).catch(() => null) : Promise.resolve(null)
+    return identityReady
   }
-  async function restoreReferences(current: number, key: string) {
+  async function restore() {
+    const current = host.epoch, ready = host.textReady
     const [identity, raw] = await Promise.all([
-      referenceIdentity(host.pdf!, host.data), library.getSetting(key).then(unpackReferences).catch(() => null),
+      identityReady, host.documentId && !host.temporary ? library.getSetting(referenceCacheKey(host.documentId)).then(unpackReferences).catch(() => null) : null,
+      ready,
     ])
-    if (current === host.epoch && refState.value.phase === 'none') {
+    if (!identity || current !== host.epoch || ready !== host.textReady) return
+    if (refState.value.phase === 'none') {
       const stored = deserializeReferences(raw, identity, host.pdfjsVersion, host.pdf!.numPages)
       if (stored) {
         showReferences(stored.links); refState.value = restoredState(stored)
@@ -73,11 +78,16 @@ export function usePdfReferences(host: ReferenceHost) {
         if (stored.outline || stored.textless) void host.showDetected({ items: stored.outline ?? [], textless: stored.textless })
       }
     }
-    if (current === host.epoch) {
-      refScan.value = createRefScan({ pdf: host.pdf!, documentId: host.documentId!, identity, pdfjs: host.pdfjsVersion, changed: () => { if (current === host.epoch) refreshReferences() }, error: host.error })
-      void refScan.value.restore()
-    }
-    return identity
+    refScan.value = createRefScan({ pdf: host.pdf!, documentId: host.documentId!, identity, pdfjs: host.pdfjsVersion, temporary: host.temporary, changed: () => { if (current === host.epoch) refreshReferences() }, error: host.error })
+    void refScan.value.restore()
+  }
+  function textChanged() {
+    ++refRun
+    refScan.value?.dispose()
+    refScan.value = undefined
+    refState.value = refIdle
+    showReferences(new Map())
+    void restore()
   }
   /** 识别（或重新识别）：读完整本书才换上新结果并存起来；中途停止或换了文档就丢掉，回到之前的状态，旧链接一直留着。 */
   async function startReferences() {
@@ -86,7 +96,7 @@ export function usePdfReferences(host: ReferenceHost) {
     refBefore = refState.value
     refState.value = indexingState(refBefore)
     const identity = await identityReady
-    await outlineReady
+    await Promise.all([outlineReady, host.textReady])
     const stale = () => run !== refRun || current !== host.epoch
     if (stale()) return
     const outlineSpots = host.outline.map(item => ({ title: item.title, page: item.page ?? null, depth: item.depth }))
@@ -96,10 +106,10 @@ export function usePdfReferences(host: ReferenceHost) {
     showReferences(result.links)
     refState.value = finishedState(result.links, result.textless)
     if (result.outline) void host.showDetected({ items: result.outline, textless: result.textless })
-    if (key && identity) {
+    if (key && identity && !host.temporary) {
       try {
         const value = await packReferences(serializeReferences(result.links, identity, host.pdfjsVersion, result.textless, result.outline))
-        if (value && current === host.epoch) await library.setSetting(key, value)
+        if (value && !stale()) await library.setSetting(key, value)
       } catch { /* 本次阅读继续使用刚建好的索引。 */ }
     }
   }
@@ -118,6 +128,6 @@ export function usePdfReferences(host: ReferenceHost) {
 
   return {
     refState, linkCount, refScan, aiScanState, startReferences, stopReferences,
-    reset, restore, get identityReady() { return identityReady }, onPageReady, dispose,
+    reset, identify, restore, textChanged, onPageReady, dispose,
   }
 }

@@ -55,7 +55,8 @@ import { useRubberBand } from './ui/rubber-band'
 import { translator, translate, stopTranslation, type Translation } from './ai/translate'
 import { loadTour } from './tour/lessons'
 import { explainCards, closeCard, closeLooseCards, explainTarget, runExplain, rerunExplain, shownNotes, type Explain } from './ai/explain'
-import { looksMathy, selectionImage } from './reader/selection-image'
+import { selectionImage } from './reader/selection-image'
+import { forgetOcr } from './reader/ocr/cache'
 import { currentHint, dismissHint, hintLearned, offerHint, offerSpaced } from './ui/hints'
 // 说的是某一处的提醒（见 Hint.above）：出现那一刻量一下那一处，放在它正上方。
 const hintPlace = computed(() => {
@@ -532,7 +533,10 @@ function reallyRemove(id: string) {
   if (!entry) return
   clearTimeout(entry.timer)
   leaving.delete(id)
-  if (entry.kind === 'pdf') void library.setSetting(referenceCacheKey(id), '').catch(() => {})
+  if (entry.kind === 'pdf') {
+    void library.setSetting(referenceCacheKey(id), '').catch(() => {})
+    if (isDesktop) void forgetOcr(id)
+  }
   void library.remove(id).catch(() => { /* 下次打开它还在，不算丢 */ })
 }
 window.addEventListener('pagehide', () => { for (const id of [...leaving.keys()]) reallyRemove(id) })
@@ -655,7 +659,7 @@ watch(() => translator.open, () => { endTranslateDrag(); panelMotion.scheduleTra
 function toggleTranslate() { translator.open = !translator.open; if (translator.open) void nextTick(() => translatePane.value?.focus()) }
 /** 选中的文字（阅读区、Markdown、阅读助手的回答）：有就翻译它，没有就开关翻译栏。 */
 function translateSelection(text = window.getSelection()?.toString() || '') {
-  if (text.trim()) { void translate(text, undefined, false, { image: looksMathy(text) ? selectionImage() : undefined }); return }
+  if (text.trim()) { void translate(text, undefined, false, { image: selectionImage(text) }); return }
   toggleTranslate()
 }
 // 文档库可以收起，只留桌面上的底板（铅笔草稿风格下是慢慢自转的流形）。「文档库」再点一次就打开 / 收起。
@@ -806,7 +810,7 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
     onSelection: value => {
       if (focused() && (!value.captureSource || captureSequence === webSequence)) selectedContext(value)
     },
-    onText: value => { if (shown()) indexText(entry.id, value) },
+    onText: value => { if (shown()) indexText(entry.id, value, doc.kind) },
     onError: message => {
       if (present() && externalPdf.settle(entry.id, false)) return
       if (shown()) { if (focused()) opening.value = false; notify(message) }
@@ -1039,7 +1043,7 @@ function autoTranslate(event: MouseEvent) {
     if (!text || text.length > 3000) { hoverSource = ''; return }
     if (text === hoverSource && hoverTranslation.value) return
     hoverSource = text
-    void translate(text, translator.target, false, { quiet: true, image: looksMathy(text) ? selectionImage() : undefined, onItem: item => { closeLooseCards(); hoverTranslation.value = { item, x, y } } })
+    void translate(text, translator.target, false, { quiet: true, image: selectionImage(text), onItem: item => { closeLooseCards(); hoverTranslation.value = { item, x, y } } })
   }, 0)
 }
 function closeHoverTranslation() { hoverTranslation.value = undefined; hoverSource = '' }
@@ -1765,7 +1769,7 @@ function appContextMenu(event: MouseEvent) {
     items.push(...captureMenuItems(target))
   } else if (text.trim()) {
     items.push({ label: '复制', icon: 'copy', hint: 'Ctrl+C', action: () => { void navigator.clipboard.writeText(text).catch(() => document.execCommand('copy')) } })
-    const shot = looksMathy(text) ? selectionImage() : undefined
+    const shot = selectionImage(text)
     items.push({ label: '翻译', icon: 'translate', hint: shortcut('translate'), action: () => { void translate(text, undefined, false, { image: shot }) } })
     const explainAt = target.closest('.reader-pane') ? explainTarget() : undefined
     if (explainAt) items.push({ label: '解释', icon: 'book', hint: '鼠标中键', action: () => runExplain(explainAt, event.clientX, event.clientY) })
@@ -2108,10 +2112,14 @@ function readingProgress(id: string, value: { page: number; pageCount: number; p
   if (local) Object.assign(local, patch)
   queueProgress(id, patch)
 }
-function indexText(id: string, text: string) {
+function indexText(id: string, text: string, kind: Doc['kind']) {
   if (isCopy(id)) return
   clearTimeout(indexTimers.get(id))
-  indexTimers.set(id, setTimeout(() => { indexTimers.delete(id); void library.index(id, text.slice(0, 2000000)).catch(error => notify(`正文搜索更新失败：${reason(error)}`)) }, 1200))
+  indexTimers.set(id, setTimeout(() => {
+    indexTimers.delete(id)
+    if (kind === 'pdf' && isTemporary(id)) return
+    void library.index(id, text.slice(0, 2000000)).catch(error => notify(`正文搜索更新失败：${reason(error)}`))
+  }, 1200))
 }
 function clearSelection() { dismissCaptureQuick(); selection.value = undefined; selectionAction.value = undefined; if (currentTab.value) currentTab.value.selection = undefined; window.getSelection()?.removeAllRanges(); reader.value?.clearSelection?.() }
 /** 清掉某一栏自己的选区或截图（阅读助手里换掉、留住、删掉截图时）。并排时那一栏不一定是焦点：只动它自己，不碰焦点那一栏。 */

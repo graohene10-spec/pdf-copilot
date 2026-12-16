@@ -26,11 +26,13 @@ export async function unpackReferences(value: string | null) {
 }
 
 /** The book itself. A different identity means a different file, and its index no longer applies. */
-export async function referenceIdentity(pdf: { fingerprints: (string | null)[]; numPages: number }, data: Uint8Array) {
+type Book = { fingerprints: (string | null)[]; numPages: number }
+export async function referenceIdentity(pdf: Book | Promise<Book>, data: Uint8Array) {
   // Some PDFs keep their trailer ID across edits. Hash the bytes already read by the library.
-  const digest = await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>)
+  const size = data.byteLength
+  const [book, digest] = await Promise.all([pdf, crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>)])
   const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-  return JSON.stringify([pdf.fingerprints, pdf.numPages, data.byteLength, hash])
+  return JSON.stringify([book.fingerprints, book.numPages, size, hash])
 }
 
 // Stored as [format, signature, definitions, pages, textless?, outline?]. The signature keeps the old shape
@@ -62,6 +64,8 @@ export function deserializeReferences(raw: string | null, identity: string, vers
     if (!Number.isSafeInteger(format) || format < 1 || format > FORMAT || typeof signature !== 'string' || !Array.isArray(definitions) || !Array.isArray(pages)) return null
     const [built, ...book] = JSON.parse(signature)
     if (JSON.stringify(book) !== identity) return null
+    // 文字项的下标随识别语言和格式变化，旧落点不能画在另一种文字层上。
+    if (built.split('|ocr:')[1] !== version.split('|ocr:')[1]) return null
     const targets: RefDefinition[] = []
     for (const row of definitions) {
       if (!Array.isArray(row) || row.length !== 8) return null
