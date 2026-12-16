@@ -13,6 +13,9 @@ export function hasWebContent(phase: WebState['phase']) {
 // Map 按最近选用顺序排列。只有正在显示的页有 bounds，恢复时总要重新定位。
 export function createWebSession(api: Bridge, background: () => Background) {
   const phase = ref<WebState['phase']>('loading')
+  // 当前这一站的网页是否还在加载（看它真实的阶段：正文已显示但没加载完、站内跳转都算），顶栏的进度条用。
+  const busy = ref(false)
+  const loading = (state: WebState['phase']) => state === 'loading' || state === 'content'
   const hostLabel = ref('')
   const uncovered = ref(false)
   const clearing = ref(false)
@@ -45,6 +48,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
     if (page.site === target && hasWebContent(page.phase) && !hasWebContent(state.phase)) ++navigation.value
     page.phase = state.phase
     page.host = state.host
+    if (page.site === target) busy.value = !failed && loading(state.phase)
     if (page.site === target || !page.sleeping) schedule()
   }
 
@@ -71,7 +75,10 @@ export function createWebSession(api: Bridge, background: () => Background) {
       if (turn !== revision) return
     }
     replace = undefined
-    if (!target || failed) return
+    if (!target || failed) {
+      busy.value = false
+      return
+    }
     let page = pages.get(target)
     if (page) {
       pages.delete(target)
@@ -91,6 +98,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
       opening = undefined
       if (turn !== revision) return
     }
+    busy.value = loading(page.phase)
     // 附件导航只保留显示状态，粘贴仍检查 page.phase。
     const keepReady = page.phase === 'loading' && page.bounds && phase.value === 'ready'
     if (!keepReady) {
@@ -122,6 +130,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
       if (clearing.value || target !== requested || (target === 'custom' && url !== entry)) return
       failed = true
       phase.value = 'failed'
+      busy.value = false
       if ([...pages.values()].some(p => p.bounds)) schedule()
     })
     return queue
@@ -132,6 +141,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
       failed = false
       hostLabel.value = ''
       if (site) phase.value = 'loading'
+      busy.value = !!site
     }
     target = site
     url = customUrl
@@ -148,6 +158,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
     replace = target ? pages.get(target) : undefined
     hostLabel.value = ''
     phase.value = 'loading'
+    busy.value = !!target
     return schedule()
   }
   // 只等本次开栏、菜单退场和定位。导航、遮挡超时或原生拒绝时不重派。
@@ -167,6 +178,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
   }
   async function clear() {
     clearing.value = true
+    busy.value = false
     ++revision
     await queue
     pages.clear()
@@ -189,5 +201,5 @@ export function createWebSession(api: Bridge, background: () => Background) {
     await schedule()
     unlisten?.()
   }
-  return { phase, hostLabel, uncovered, clearing, navigation, warm, select, layout, retry, paste, clear, dispose }
+  return { phase, busy, hostLabel, uncovered, clearing, navigation, warm, select, layout, retry, paste, clear, dispose }
 }
