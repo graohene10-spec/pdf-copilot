@@ -48,6 +48,21 @@ test('跨章前置在目标章共用底行影子，三维路线连原节点，�
   checkDirections(after)
 })
 
+test('60 个命题、15 条边的章把孤立节点按阅读顺序折行放在分层图下面', () => {
+  const nodes = Array.from({ length: 60 }, (_, i) => node(i))
+  const edges = Array.from({ length: 15 }, (_, i) => edge(i, i + 15))
+  const result = layoutGraph({ nodes, edges, options: { nodeGap: 100, levelGap: 60, slabGap: 24 } })
+  const [left, bottom, right, top] = result.slabs[0].box
+  assert.ok((right - left) / (top - bottom) <= 3)
+  checkDirections(result)
+  const grid = nodes.slice(30).map(n => result.nodes[n.id].p)
+  assert.ok(grid[0][1] < result.nodes.n0.p[1] - 60)
+  assert.equal(grid.at(-1)[1], bottom)
+  for (const [i, [x, y]] of grid.entries()) {
+    if (i) assert.ok(y < grid[i - 1][1] || (y === grid[i - 1][1] && x > grid[i - 1][0]))
+  }
+})
+
 test('2400 个节点、27000 条边的合成图按章布局', t => {
   const nodes = Array.from({ length: 2400 }, (_, i) => node(i, Math.floor(i / 120)))
   const edges = []

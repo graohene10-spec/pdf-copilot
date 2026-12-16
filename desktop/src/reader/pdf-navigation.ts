@@ -1,8 +1,17 @@
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { PeekDock } from './peek-follow'
 import type { RefDefinition } from './ref-links'
 
 /** kind、column：认出来的引用目标是哪一类、在哪一栏（式子编号落点时亮这一栏里的整行式子）。 */
 export type Spot = { page: number; x?: number; y?: number; label?: string; kind?: RefDefinition['kind']; column?: [number, number] }
+
+/** PDF 坐标转为页内比例，跳转和切图共用。 */
+export async function spotFraction(pdf: PDFDocumentProxy, spot: Spot) {
+  if (spot.y === undefined) return 0
+  const viewport = (await pdf.getPage(spot.page)).getViewport({ scale: 1 })
+  const [, top] = viewport.convertToViewportPoint(spot.x ?? 0, spot.y)
+  return Math.max(0, Math.min(1, top / viewport.height))
+}
 
 /** at：这一条在页里的高度比例（0 是页顶），和 land 的落点同一个算法；不知道页内位置的条目没有。 */
 export type OutlineEntry = { title: string; depth: number; page?: number; dest?: any; spot?: Spot; at?: number }

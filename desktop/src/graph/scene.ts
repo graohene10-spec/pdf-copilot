@@ -3,11 +3,12 @@ import type { NodeKind } from './types.ts'
 
 export type SceneTheme = { ink: string; muted: string; accent: string; paper: string; style: string; dark: boolean }
 export type Projected = { x: number; y: number; depth: number; visible: boolean; size: number }
+export const denseChapter = 40
 export type SceneEvents = {
   hover(id: string | null, at?: Projected): void
   activate(id: string): void
   frame(project: (id: string) => Projected | null): void
-  settled(): void
+  settled(pointer?: { x: number; y: number }): void
 }
 type SceneNode = { id: string; kind: NodeKind; weight?: number; main?: boolean }
 type Highlight = 'none' | 'one-hop' | 'ancestors'
@@ -271,7 +272,7 @@ export function createGraphScene(canvas: HTMLCanvasElement, events: SceneEvents)
     }
     events.frame(id => positions.get(id) ?? null)
     if (transition || vx || vy) invalidate()
-    else if (!drag) events.settled()
+    else if (!drag) events.settled(pointer)
   }
 
   function moveTo(next: View) {
@@ -300,6 +301,7 @@ export function createGraphScene(canvas: HTMLCanvasElement, events: SceneEvents)
   }
 
   let space = false
+  let pointer: { x: number; y: number } | undefined
   let drag: { pointer: number; x: number; y: number; time: number; pan: boolean; moved: boolean; dx: number; dy: number } | null = null
   window.addEventListener('keydown', e => { if (e.code === 'Space') space = true }, { signal })
   window.addEventListener('keyup', e => { if (e.code === 'Space') space = false }, { signal })
@@ -312,7 +314,15 @@ export function createGraphScene(canvas: HTMLCanvasElement, events: SceneEvents)
     drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, pan: space || e.button === 1, moved: false, dx: 0, dy: 0 }
   }, { signal })
   canvas.addEventListener('pointermove', e => {
-    if (!drag) return hover(pick(e.offsetX, e.offsetY))
+    if (!drag) {
+      const x = e.offsetX, y = e.offsetY
+      if (!pointer || Math.hypot(x - pointer.x, y - pointer.y) >= 16) {
+        pointer = { x, y }
+        if (view.chapter.nodes.length + view.chapter.ghosts.length > denseChapter) invalidate()
+      }
+      return hover(pick(x, y))
+    }
+    pointer = undefined
     if (e.pointerId !== drag.pointer) return
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y
     if (!drag.moved && dx * dx + dy * dy < 9) return
@@ -347,7 +357,11 @@ export function createGraphScene(canvas: HTMLCanvasElement, events: SceneEvents)
   canvas.addEventListener('lostpointercapture', e => {
     if (drag?.pointer === e.pointerId) { drag = null; invalidate() }
   }, { signal })
-  canvas.addEventListener('pointerleave', () => hover(), { signal })
+  canvas.addEventListener('pointerleave', () => {
+    if (pointer) invalidate()
+    pointer = undefined
+    hover()
+  }, { signal })
   canvas.addEventListener('dblclick', e => {
     if (view && !pick(e.offsetX, e.offsetY)) moveTo(home(view.chapter))
   }, { signal })

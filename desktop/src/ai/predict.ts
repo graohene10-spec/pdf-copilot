@@ -4,6 +4,7 @@
  * 结果按上下文缓存；任何新输入、发送或上下文变化都会取消在途请求。
  */
 import { loadAiSettings, loadApiKey, predictSettings } from './settings.mjs'
+import { borrowSource } from '../document/shared-source.ts'
 import { inventoryOf, isNative } from './native-models.ts'
 
 type PredictContext = {
@@ -40,23 +41,15 @@ export function fastModel(settings: any): { model: string; effort: string } {
   return { model: settings.model || '', effort: ['none', 'minimal', 'low'].find(item => efforts.includes(item)) || '' }
 }
 
-// 阅读位置的原文：同一份文档只打开一次，空闲 90 秒后释放。
-let source: { id: string; pdf?: any; text?: string; close: () => Promise<void> | void; timer?: ReturnType<typeof setTimeout> } | undefined
 async function pageText(document: PredictContext['document'], page: number) {
-  if (source?.id !== document.id) {
-    const previous = source; source = undefined
-    void previous?.close()
-    const { openAiContext } = await import('../document/ai-context.mjs')
-    const resource = await openAiContext(document, { page }, new AbortController().signal)
-    source = { id: document.id, pdf: resource.context.pdf, text: resource.context.text, close: resource.close }
-  }
-  const current = source!
-  clearTimeout(current.timer)
-  current.timer = setTimeout(() => { if (source === current) { source = undefined; void current.close() } }, 90_000)
-  if (current.text !== undefined) return current.text.split('\n').slice(Math.max(0, page - 1), page + 80).join('\n').slice(0, 1800)
-  const proxy = await current.pdf.getPage(Math.min(Math.max(1, page), current.pdf.numPages))
-  const content = await proxy.getTextContent()
-  return content.items.map((item: any) => item.str || '').join(' ').replace(/\s+/g, ' ').trim().slice(0, 1800)
+  const current = await borrowSource(document.id, document.kind)
+  try {
+    if (current.text !== undefined) return current.text.split('\n').slice(Math.max(0, page - 1), page + 80).join('\n').slice(0, 1800)
+    const pdf = current.pdf!
+    const proxy = await pdf.getPage(Math.min(Math.max(1, page), pdf.numPages))
+    const content = await proxy.getTextContent()
+    return content.items.map(item => 'str' in item ? item.str : '').join(' ').replace(/\s+/g, ' ').trim().slice(0, 1800)
+  } finally { current.release() }
 }
 
 /** Keeps the first line of the reply as a single question; drops quotes, numbering and labels. */

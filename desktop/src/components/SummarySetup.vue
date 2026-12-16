@@ -12,9 +12,9 @@ import { SUMMARY_FIELDS, UI_AMOUNTS, UI_LEANS, COMPLETE, chapterLabel, chosenFro
 import { pagesOf, useChapterSelection } from '../ai/chapter-selection'
 
 type Field = typeof SUMMARY_FIELDS[number]
-const props = defineProps<{ title: string; options: SummaryOptions; hasSelection?: boolean; /** 这份文档的目录：范围那一行里列出来让读者勾。没有目录就是空的。 */ outline?: Chapter[]
+const props = defineProps<{ title: string; pdf?: boolean; graph?: boolean; options: SummaryOptions; hasSelection?: boolean; /** 这份文档的目录：范围那一行里列出来让读者勾。没有目录就是空的。 */ outline?: Chapter[]
   /** 在改已经发出去的那张表。 */ editing?: boolean; /** 改的时候：表格之外另写的要求。 */ extra?: string }>()
-const emit = defineEmits<{ start: []; cancel: []; 'update:extra': [value: string] }>()
+const emit = defineEmits<{ start: []; graph: [open: boolean]; cancel: []; 'update:extra': [value: string] }>()
 // 表格直接改这段对话自己的设置（options 是对话状态里的那个对象；改的时候是它的一份副本）。
 const options = props.options
 // 说的是助手的输入框：显示在输入框正上方（这一栏的空白处），不压在书页底部的正文和页码上。
@@ -86,8 +86,13 @@ function toggleMulti() { if (!options.complete) options.multi = !options.multi }
 
 <template>
   <section ref="card" class="sum-card" :class="{ editing }" :aria-label="editing ? '修改总结设置' : '总结设置'">
-    <header class="sum-head"><h3>总结</h3><p :title="title">{{ title }}</p></header>
-    <div class="sum-list">
+    <header class="sum-head"><h3>总结</h3><p :title="title">{{ title }}</p>
+      <div v-if="!editing" v-liquid-selection="SLIDER" class="sum-track sum-format" role="radiogroup" aria-label="总结" @keydown="radioKeys">
+        <button type="button" role="radio" :aria-checked="!graph" :tabindex="graph ? -1 : 0" @click="emit('graph', false)">文字总结</button>
+        <button type="button" role="radio" :disabled="!pdf" :title="pdf ? undefined : '只支持 PDF'" :aria-checked="!!graph" :tabindex="graph ? 0 : -1" @click="emit('graph', true)">命题关系图</button>
+      </div>
+    </header>
+    <div v-show="!graph" class="sum-list">
       <div v-for="field in SUMMARY_FIELDS" :key="field.key" class="sum-row" :class="{ open: open.has(field.key) }">
         <button type="button" class="sum-line" :aria-expanded="open.has(field.key)" @click="toggleRow(field.key)">
           <span class="sum-label">{{ field.label }}</span>
@@ -138,7 +143,7 @@ function toggleMulti() { if (!options.complete) options.multi = !options.multi }
       </div>
       <label v-if="editing" class="sum-row sum-extra"><span class="sum-label wide">其他要求</span><textarea :value="extra" rows="2" maxlength="2000" placeholder="表里没有的，写在这里" @input="emit('update:extra', ($event.target as HTMLTextAreaElement).value)"></textarea></label>
     </div>
-    <footer class="sum-foot"><button type="button" class="sum-cancel" @click="emit('cancel')">取消</button><button type="button" class="sum-start" @click="emit('start')">{{ editing ? '重新总结' : '开始总结' }}</button></footer>
+    <footer class="sum-foot"><button type="button" class="sum-cancel" @click="emit('cancel')">取消</button><button v-if="!graph" type="button" class="sum-start" @click="emit('start')">{{ editing ? '重新总结' : '开始总结' }}</button></footer>
   </section>
 </template>
 
@@ -211,6 +216,8 @@ button.sum-unfold:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);
 /* 滑轨：一条浅槽，里面三格；滑块是指示器（liquid-selection 放进来的那个元素）。 */
 .sum-track{position:relative;display:flex;flex:1;min-width:0;padding:3px;border-radius:11px;background:color-mix(in srgb,var(--ink) 8%,transparent);box-shadow:inset 0 1px 2px rgb(0 0 0 / .06)}
 .sum-track button{position:relative;z-index:1;flex:1;min-width:0;height:26px;padding:0 6px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--secondary);font:inherit;font-size:13px;white-space:nowrap;transition:color var(--dur-1) var(--ease-soft)}
+.sum-format{margin-top:9px}
+.sum-format button:disabled{opacity:.4}
 .sum-track button:hover{color:var(--ink)}
 .sum-track button[aria-checked='true']{color:var(--ink);font-weight:600}
 .sum-track :deep(.liquid-indicator){border:0;background-color:var(--surface,#fff);background-image:none;box-shadow:0 1px 3px rgb(0 0 0 / .2),0 0 0 .5px rgb(0 0 0 / .06);filter:none}

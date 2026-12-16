@@ -20,6 +20,7 @@ export const CHECKS = [
   { name: 'temporary-group', file: 'temporary-group-ui-check.mjs', what: '临时组折叠、筛选、重开、同书副签、标签与组内加入文档库、直接删除' },
   { name: 'temporary-import', file: 'temporary-import-ui-check.mjs', what: '导入方式、选取与拖入、批量提示、八秒计时、双向切换与应用外送' },
   // ---- 新的检查（各自有逐项的报告） ------------------------------------------------------------------
+  { name: 'graph', file: 'graph-ui-check.mjs', what: '命题关系图：总结、切图、跳转前、文档库重开与并排跳转，铅笔草稿和构成主义', result: 'report' },
   { name: 'graph-perf', file: 'graph-perf-check.mjs', what: '命题关系图：聚焦章 200 节点、其余 2400 点，转动五秒的帧间隔和长任务', result: 'report' },
   { name: 'group-fold', file: 'group-fold-ui-check.mjs', what: '文档库分组折叠：五种风格、深浅、卡片与列表、键盘焦点、筛选、重载、框选和拖排', args: c => [c.out, String(c.port)], result: 'report' },
   { name: 'group-grid', file: 'group-grid-ui-check.mjs', what: '分组后卡片换行、键盘排序、跨行拖排与框选、窄窗、减少动效、高对比度', args: c => [c.out, String(c.port)], result: 'report' },

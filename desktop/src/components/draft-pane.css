@@ -1,0 +1,15 @@
+.draft-pane{position:absolute;top:0;bottom:0;z-index:9;display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--hairline);border-radius:var(--r-xl);background:var(--surface,var(--canvas));box-shadow:0 1px 2px rgb(0 0 0 / .05),0 18px 44px -24px rgb(0 0 0 / .3);color:var(--ink);animation:draft-in var(--dur-3) var(--ease-out) both}
+@keyframes draft-in{from{opacity:0;translate:0 8px}}
+.draft-save{flex:none;height:32px;padding:0 16px;border:0;border-radius:9px;background:var(--accent);box-shadow:none;color:var(--accent-on,#fff);font:inherit;font-size:13px;font-weight:600}
+.draft-save:hover:not(:disabled){filter:brightness(1.06)}
+.draft-save:disabled{opacity:.4}
+.draft-link{flex:none;height:30px;padding:0 4px;border:0;background:none;box-shadow:none;color:var(--secondary);font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--hairline)}
+.draft-link:hover{color:var(--ink)}
+.draft-icon{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--secondary)}
+.draft-icon:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+.draft-icon:disabled{opacity:.35}
+:root[data-style='sketch'] .draft-pane{border:1.5px solid var(--pencil);border-radius:var(--r-bar);background:var(--paper);box-shadow:3px 4px 0 color-mix(in srgb,var(--pencil) 15%,transparent);font-family:var(--font-formal)}
+:root[data-style='sketch'] .draft-save{height:34px;padding:0 18px;border:1.5px solid var(--pencil);border-radius:var(--r-control);background:var(--pencil);box-shadow:2px 3px 0 color-mix(in srgb,var(--pencil) 26%,transparent);color:var(--paper);font-family:var(--font);font-size:17.5px;font-weight:400;letter-spacing:.05em}
+:root[data-style='sketch'] .draft-icon{border-radius:var(--r-control)}
+:root[data-style='sketch'][data-theme='dark'] .draft-save{background:var(--surface-3);border-color:var(--pencil-soft);color:var(--pencil);box-shadow:2px 3px 0 rgb(0 0 0 / .35)}
+@media (prefers-reduced-motion:reduce){.draft-pane{animation:none}}

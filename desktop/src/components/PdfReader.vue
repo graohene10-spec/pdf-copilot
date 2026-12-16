@@ -28,7 +28,7 @@ import PagePeek from './PagePeek.vue'
 import { centerInPanel } from '../reader/panel-geometry'
 import PresentRail from './PresentRail.vue'
 import { createRailSource } from '../reader/rail-source'
-import { LAND, tidy, type OutlineEntry, type Peek, type Spot } from '../reader/pdf-navigation'
+import { LAND, tidy, spotFraction as pageFraction, type OutlineEntry, type Peek, type Spot } from '../reader/pdf-navigation'
 import GeoLoader from './GeoLoader.vue'
 import { usePdfReferences } from '../reader/pdf-references'
 import { refStatusText } from '../reader/reference-status'
@@ -401,12 +401,7 @@ async function spotOf(dest: any): Promise<Spot | null> {
   return { page, x: typeof x === 'number' ? x : undefined, y: typeof y === 'number' ? y : undefined }
 }
 /** 这一处在页面里的高度比例（0 是页顶）。 */
-async function spotFraction(spot: Spot) {
-  if (spot.y === undefined || !pdf) return 0
-  const viewport = (await pdf.getPage(spot.page)).getViewport({ scale: 1 })
-  const [, top] = viewport.convertToViewportPoint(spot.x ?? 0, spot.y)
-  return Math.max(0, Math.min(1, top / viewport.height))
-}
+async function spotFraction(spot: Spot) { return pdf ? pageFraction(pdf, spot) : 0 }
 /** 远跳才留「跳转前」：给了高度就看那一处在不在视口里，只给页码就看那一页露没露出来。返回留没留。 */
 function leaveFor(number: number, fraction?: number) {
   const view = container.value, index = number - 1
@@ -432,7 +427,7 @@ function topSpot() {
   return { page: index + 1, fraction: Math.max(-0.5, Math.min(1.5, (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]))) }
 }
 /** 跳到书里的一处：那一行停在视口上方，亮一下。 */
-async function land(spot: Spot) {
+async function land(spot: Spot, fromGraph = false) {
   if (!active || !viewer?.pdf || !container.value) return
   const document = viewer.pdf, fraction = await spotFraction(spot)
   // 没画过的页是按第 1 页的尺寸估着排的：页面大小不一样的书（封面小一号之类），目标页画好、量出真高度后，页内的落点就偏开了。
@@ -440,7 +435,10 @@ async function land(spot: Spot) {
   const target = await document.getPage(spot.page).catch(() => null)
   if (!active || !container.value || viewer.pdf !== document) return
   if (target) viewer.measure(spot.page, target)
-  leaveFor(spot.page, fraction)
+  if (fromGraph) {
+    const here = topSpot()
+    if (here) emitLeave(emit, here)
+  } else leaveFor(spot.page, fraction)
   const going = viewer.goToPage(spot.page), index = spot.page - 1
   if (spot.y !== undefined && viewer.offsets?.[index] !== undefined) {
     container.value.scrollTop = viewer.stack.offsetTop + viewer.offsets[index] + fraction * viewer.heights[index] - LAND
@@ -1130,7 +1128,7 @@ onDeactivated(suspend)
 const { jump, watchCapture } = createPdfPort({ goToPage, getCaptureElements })
 const readerPort = {
   suspend, resume, isSuspended: () => !active, getViewState,
-  jump, getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })),
+  jump, goToSpot: spot => land(spot, true), getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })),
   focusSearch, toggleOutline, nextPage, previousPage, zoomIn, zoomOut,
   getBookmarkPosition, bookmarkRatio, goToBookmark, bookmarkPlace, bookmarkAt,
   toggleCapture, cancelCapture, clearSelection: () => viewer?.clearOverlays(), dismissPeek, pickInk: ink.pick,

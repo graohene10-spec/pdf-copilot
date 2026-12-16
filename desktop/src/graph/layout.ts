@@ -79,7 +79,11 @@ export function layoutGraph({ nodes, edges, options }: LayoutInput): LayoutResul
   const ordered = [...nodes].sort((a, b) => a.order - b.order)
   const index = new Map(ordered.map((node, i) => [node.id, i]))
   const incoming: Incoming[][] = ordered.map(() => [])
+  const connected = new Set<string>()
   edges.forEach(({ from, to, dag }, edge) => {
+    // 跨章边只在目标章的正视图里出现，新增后续章节不重排前章。
+    connected.add(to)
+    if (ordered[index.get(from)!].slab === ordered[index.get(to)!].slab) connected.add(from)
     if (dag) incoming[index.get(to)!].push({ source: index.get(from)!, edge })
   })
   const redundant = reduction(incoming, edges.length)
@@ -94,10 +98,15 @@ export function layoutGraph({ nodes, edges, options }: LayoutInput): LayoutResul
   const vertices = ordered.map(node => vertex(node, 0))
   for (const [slab, members] of chapters) {
     const rows: Vertex[][] = [], shadows = new Map<number, Vertex>()
+    const isolated: Vertex[] = []
     const z = slab * slabGap
     let base = 0
     for (const i of members) {
       const v = vertices[i]
+      if (!connected.has(v.id)) {
+        isolated.push(v)
+        continue
+      }
       for (const { source } of incoming[i]) {
         const node = ordered[source]
         let from = vertices[source]
@@ -116,7 +125,7 @@ export function layoutGraph({ nodes, edges, options }: LayoutInput): LayoutResul
       rows[v.row] ??= []
       rows[v.row].push(v)
     }
-    const top = (rows.length - 1) * levelGap
+    const top = Math.max(0, rows.length - 1) * levelGap
     if (shadows.size) rows.unshift([...shadows.values()].sort((a, b) => a.order - b.order))
     orderRows(rows)
     let half = 0
@@ -134,7 +143,22 @@ export function layoutGraph({ nodes, edges, options }: LayoutInput): LayoutResul
         }
       })
     }
-    result.slabs.push({ slab, z, box: [-half, shadows.size ? -levelGap : 0, half, top] })
+    let bottom = shadows.size ? -levelGap : 0
+    const compact = Math.ceil(Math.sqrt(isolated.length * levelGap * 1.5 / nodeGap))
+    // 网格首行与分层图隔两层，n 行共增加 n + 1 层高度。
+    const minRows = Math.ceil((2 * half / 3 - top + bottom) / levelGap) - 1
+    const columns = minRows > 1 ? Math.min(compact, Math.max(1, Math.floor(isolated.length / minRows))) : compact
+    for (let i = 0; i < isolated.length; i += columns) {
+      const line = isolated.slice(i, i + columns)
+      if (i) bottom -= levelGap
+      else if (rows.length) bottom -= 2 * levelGap
+      centerRow(line)
+      half = Math.max(half, (line.length - 1) * nodeGap / 2)
+      line.forEach(({ id, x }, slot) => {
+        result.nodes[id] = { slab, p: [x * nodeGap, bottom, z], level: base, slot }
+      })
+    }
+    result.slabs.push({ slab, z, box: [-half, bottom, half, top] })
   }
   result.edges = edges.map(({ from, to, dag }, i) => {
     const a = result.nodes[from], b = result.nodes[to]

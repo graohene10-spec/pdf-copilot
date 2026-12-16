@@ -28,6 +28,7 @@ type PdfPeekHost = {
 }
 
 export function usePdfPeek(reader: PdfPeekHost) {
+  const dismissGraphPeek = inject<() => boolean | undefined>('dismissGraphPeek', () => false)
   const session = createPeekSession<Pick<Peek, 'page' | 'fraction' | 'label' | 'spot'>>(reader.land)
   // 小窗挂在工作区的 .peek-layer，压在书页、面板上面，工作区里的下拉、弹出层下面。
   const layer = inject(peekHostKey, null)
@@ -64,6 +65,6 @@ export function usePdfPeek(reader: PdfPeekHost) {
   const { peeks, peekScroll, dismissPeek, peekGo, peekPin, peekClose, peekEnter, peekLeave, scrolledAway, suspendHover, forgetHover, dispose } = session
   return {
     peekLayer, linkOver, linkOut, referenceClick, scrolledAway, suspendHover, forgetHover, dispose,
-    peeks, peekScroll, dismissPeek, peekGo, peekPin, peekClose, peekEnter, peekLeave,
+    peeks, peekScroll, dismissPeek: () => dismissGraphPeek() || dismissPeek(), peekGo, peekPin, peekClose, peekEnter, peekLeave,
   }
 }
