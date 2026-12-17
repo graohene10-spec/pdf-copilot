@@ -1,5 +1,6 @@
 import { nextTick, ref } from 'vue'
 import { clampPdfScale } from './layout.mjs'
+import { stopGlide } from './glide.mjs'
 
 type PresentHost = {
   readonly active: boolean
@@ -98,6 +99,7 @@ export function usePdfPresent(host: PresentHost) {
       // 一页没翻：回到进放映之前的确切位置；刚点过的目录条目照旧亮着（和点目录时一样，记下这个落点，读者滚开才放开）。
       const view = host.container, index = number - 1
       if (back && !back.moved && back.page === number && host.active && !presenting.value && view && host.viewer.offsets?.[index] !== undefined) {
+        stopGlide(view)
         view.scrollTop = stack.offsetTop + host.viewer.offsets[index] + back.fraction * host.viewer.heights[index]
         view.scrollLeft = back.left
         host.restorePosition(number, view.scrollTop, back.pinned)
@@ -123,6 +125,7 @@ export function usePdfPresent(host: PresentHost) {
   function turnPage(step: number) {
     const view = host.container
     if (!presenting.value || !view || !host.viewer?.offsets || !host.total) return
+    stopGlide(view)
     const from = presentAim || host.viewer.currentPage
     const to = Math.max(1, Math.min(host.total, step === Infinity ? host.total : step === -Infinity ? 1 : from + step))
     presentAim = to

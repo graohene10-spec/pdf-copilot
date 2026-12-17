@@ -7,6 +7,7 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { ContinuousPdfViewer, SPREAD_GAP } from '../reader/continuous.mjs'
+import { glideTo, stopGlide } from '../reader/glide.mjs'
 import { cropImageAsync } from '../reader/crop'
 import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reader/layout.mjs'
 import AppIcon from './AppIcon.vue'
@@ -209,6 +210,7 @@ function clearSearch() {
 function focusSearch() { searchControl.value?.focus() }
 function scrollToMatch(page: number, marker: HTMLElement) {
   if (!container.value) return
+  stopBookmark()
   const hit = marker.getBoundingClientRect(), surface = container.value.getBoundingClientRect()
   container.value.scrollTop += hit.top - surface.top - container.value.clientHeight * .35
   const left = hit.left - surface.left, right = hit.right - surface.right
@@ -420,6 +422,7 @@ async function refreshLayout() {
 
 async function destination(dest: any, source: JumpSource) {
   if (!active || !pdf) return
+  stopBookmark()
   const spot = await spotOf(dest)
   if (spot) await land(spot, source)
 }
@@ -464,6 +467,7 @@ function topSpot() {
 /** 跳到书里的一处：那一行停在视口上方，亮一下。 */
 async function land(spot: Spot, source: JumpSource) {
   if (!active || !viewer?.pdf || !container.value) return
+  stopBookmark()
   const document = viewer.pdf, fraction = await spotFraction(spot)
   // 没画过的页是按第 1 页的尺寸估着排的：页面大小不一样的书（封面小一号之类），目标页画好、量出真高度后，页内的落点就偏开了。
   // 先把目标页量准再定位，第一次跳和第二次跳落在同一处；之后量到的前后几页由 measure 按当前页对齐，不再挪落点。
@@ -836,6 +840,7 @@ async function load() {
     }
     if (epoch !== current) return
     if (props.initialView && container.value && active) {
+      stopBookmark()
       const number = viewer.currentPage
       container.value.scrollTop = viewer.stack.offsetTop + viewer.offsets[number - 1] + props.initialView.fraction * viewer.heights[number - 1]
       viewer.explicitPosition = { page: number, top: container.value.scrollTop }
@@ -1038,11 +1043,20 @@ function bookmarkAt(top: number, left?: number, dock?: 'right' | 'left' | 'free'
   }
   return { page: index + 1, fraction: Math.max(-0.5, Math.min(1.5, (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]))) }
 }
+function stopBookmark() { stopGlide(container.value) }
+function glideKey(event: KeyboardEvent) {
+  if (!event.ctrlKey && !event.metaKey && !event.altKey) stopBookmark()
+}
 function goToBookmark(position: { page?: number; fraction?: number }) {
   if (!active || !viewer?.pdf || !container.value) return
   const index = Math.max(0, Math.min((total.value || 1) - 1, (position.page || 1) - 1))
   if (viewer.offsets?.[index] === undefined) { void goToPage(index + 1); return }
-  container.value.scrollTo({ top: viewer.stack.offsetTop + viewer.offsets[index] + (position.fraction || 0) * viewer.heights[index], behavior: 'smooth' })
+  const run = glideTo(container.value, () => viewer.stack.offsetTop + viewer.offsets[index] + (position.fraction || 0) * viewer.heights[index])
+  // 不等绘制队列排到目标页，途中就量准页内比例用的高度。
+  if (!viewer.sizes.has(index + 1)) void viewer.pdf.getPage(index + 1).then((page: pdfjs.PDFPageProxy) => {
+    if (run.moving) viewer.measure(index + 1, page)
+  }).catch(() => { /* 绘制该页时再报错。 */ })
+  return run
 }
 
 function indexPage(number: number, strings: string[], scanned: boolean) {
@@ -1140,6 +1154,7 @@ async function resume() {
   if (!pdf) return
   if (presenting.value) { await stopPresenting(); if (!active || visible !== activation) return }
   if (cachedView && container.value && viewer.heights) {
+    stopBookmark()
     const number = Math.max(1, Math.min(total.value, cachedView.page))
     viewer.currentPage = number
     container.value.scrollTop = viewer.stack.offsetTop + viewer.offsets[number - 1] + cachedView.fraction * viewer.heights[number - 1]
@@ -1225,7 +1240,7 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
           </template>
         </aside>
       </Transition>
-      <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" :class="{ presenting, 'snap-held': snapHeld }" tabindex="0" aria-label="PDF 阅读区域" @mouseup="selectedText" @keyup="selectedText"></div>
+      <div ref="viewportHost" class="pdf-viewport"><div ref="container" class="pdf-scroll" :class="{ presenting, 'snap-held': snapHeld }" tabindex="0" aria-label="PDF 阅读区域" @wheel.passive="stopBookmark" @pointerdown="stopBookmark" @keydown="glideKey" @mouseup="selectedText" @keyup="selectedText"></div>
         <div v-show="hscroll.bar.visible && !presenting" class="pdf-hscroll" :class="{ dragging: hscroll.bar.dragging }" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-label="左右滚动页面" :aria-valuenow="Math.round(hscroll.bar.left / Math.max(1, 100 - hscroll.bar.width) * 100)" aria-valuemin="0" aria-valuemax="100" @pointerdown="hscroll.down" @pointermove="hscroll.move" @pointerup="hscroll.up" @pointercancel="hscroll.up" @keydown="hscrollKey"><span class="pdf-hscroll-thumb" :style="{ left: `${hscroll.bar.left}%`, width: `${hscroll.bar.width}%` }" /></div>
         <InkPalette v-if="ink.state.enabled" :mode="ink.state.mode" :colors="ink.state.colors" :last-tool="ink.state.lastTool" :can-undo="ink.state.canUndo" :page-has-ink="ink.state.pageHasInk" :selected="ink.state.selected" :status="ink.state.status" @mode="ink.setMode" @color="ink.setColor" @delete-selected="ink.deleteSelection" @undo="ink.undo" @clear="ink.clearPage" @close="ink.exit" />
       </div>
@@ -1274,7 +1289,7 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
 .pdf-reader.presenting > .reader-tools { position: absolute; top: 0; left: 0; right: 0; z-index: 30; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .4); transform: translateY(calc(-100% - 12px)); transition: transform var(--dur-2) var(--ease-soft); }
 .pdf-reader.presenting > .reader-tools.shown, .pdf-reader.presenting > .reader-tools:has(:focus-visible), .pdf-reader.presenting > .reader-tools.pinned { transform: none; }
 .pdf-viewport > .pdf-scroll.presenting { padding: 0; scroll-snap-type: y mandatory; scrollbar-width: none; scrollbar-gutter: auto; }
-.pdf-viewport > .pdf-scroll.presenting.snap-held { scroll-snap-type: none; }
+.pdf-viewport > .pdf-scroll.presenting:is(.snap-held, [data-gliding]) { scroll-snap-type: none; }
 :deep(.page-stack.present) { display: grid; width: 100%; grid-template-columns: 100%; grid-auto-rows: var(--present-row, 100%); align-items: center; justify-items: center; }
 :deep(.page-stack.present > .page-slot) { margin: 0; scroll-snap-align: center; scroll-snap-stop: always; }
 .pdf-viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

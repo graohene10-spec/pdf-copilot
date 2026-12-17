@@ -100,7 +100,7 @@ export interface ReaderPort {
 
   getBookmarkPosition(): Mark | undefined
   bookmarkRatio(at: Mark): number
-  goToBookmark(at: Mark): void
+  goToBookmark(at: Mark): { readonly moving: boolean } | undefined
   bookmarkPlace(at: Mark): Place | null
   bookmarkAt(top: number, left?: number, dock?: 'left' | 'right' | 'free'): Mark | undefined
 

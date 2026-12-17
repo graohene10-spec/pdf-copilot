@@ -1174,14 +1174,13 @@ function addBookmarkHere(id = active.value?.id) {
   bookmarkTick.value++
 }
 // 平滑滚动还没停下时再按 Ctrl + ↑ / ↓：以正在去的那个书签为当前位置，接着往下一个跳，不必等上一次滚完。
-let bookmarkTarget: { id: string; ratio: number; until: number } | undefined
+let bookmarkTarget: { id: string; position: BookmarkPosition; run: { readonly moving: boolean } } | undefined
 function jumpBookmark(id: string, markId: string) {
   const mark = bookmarks.get(sourceId(id))?.find(item => item.id === markId)
   if (!mark) return
-  const instance = readerInstances.get(id)
-  bookmarkTarget = instance?.bookmarkRatio ? { id, ratio: instance.bookmarkRatio(mark.position), until: performance.now() + 900 } : undefined
   if (active.value?.id !== id && paneVisible(id)) focusPane(id)
-  readerInstances.get(id)?.goToBookmark?.(mark.position)
+  const run = readerInstances.get(id)?.goToBookmark(mark.position)
+  bookmarkTarget = run && { id, position: mark.position, run }
   if (mark.kind === 'return') { hintLearned('jump-back'); removeBookmark(sourceId(id), markId); bookmarkTick.value++ }
 }
 /** Alt + ←：回到最近一次远距离跳转之前的地方。 */
@@ -1194,9 +1193,9 @@ function stepBookmark(direction: 1 | -1) {
   if (!id || !instance?.getBookmarkPosition) return
   const here = instance.getBookmarkPosition()
   if (!here) return
-  const list = (bookmarks.get(sourceId(id)) || []).filter(mark => mark.kind !== 'return').map(mark => ({ id: mark.id, ratio: instance.bookmarkRatio(mark.position) }))
-  const moving = bookmarkTarget && bookmarkTarget.id === id && performance.now() < bookmarkTarget.until
-  const next = neighbour(list, moving ? bookmarkTarget!.ratio : instance.bookmarkRatio(here), direction)
+  const list = (bookmarks.get(sourceId(id)) || []).map(mark => ({ id: mark.id, ratio: instance.bookmarkRatio(mark.position) }))
+  const from = bookmarkTarget?.id === id && bookmarkTarget.run.moving ? bookmarkTarget.position : here
+  const next = neighbour(list, instance.bookmarkRatio(from), direction)
   if (next) jumpBookmark(id, next.id)
 }
 function bookmarkMenu(id: string, markId: string, event: MouseEvent) {

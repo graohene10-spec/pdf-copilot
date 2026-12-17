@@ -1,4 +1,5 @@
 import { PageWindow } from './page-window.mjs';
+import { stopGlide } from './glide.mjs';
 import { readPageText } from './page-text.mjs';
 import { clamp, renderPixelRatio, snapToDevice } from './geometry.mjs';
 import { PAGE_GAP, visiblePage } from './scroll-layout.mjs';
@@ -105,6 +106,7 @@ export class ContinuousPdfViewer extends PageWindow {
     const next = { enabled: !!enabled, coverAlone: !!enabled && !!coverAlone };
     if (next.enabled === this.spread.enabled && next.coverAlone === this.spread.coverAlone) return false;
     this.spread = next;
+    stopGlide(this.container);
     this.stack.classList.toggle('spread', next.enabled);
     this.stack.style.rowGap = next.enabled ? `${PAGE_GAP}px` : '';
     this.stack.style.columnGap = next.enabled ? `${SPREAD_GAP}px` : '';
@@ -132,6 +134,7 @@ export class ContinuousPdfViewer extends PageWindow {
   /** 一屏的高度变了（进出全屏、改窗口大小）：按新高度重排，仍停在当前页。 */
   refreshPresent(force = false) {
     if ((!this.present && !force) || !this.pdf || !this.slots?.length) return;
+    stopGlide(this.container);
     const number = this.currentPage;
     this.layout();
     this.container.scrollTop = this.stack.offsetTop + this.offsets[number - 1];
@@ -159,6 +162,7 @@ export class ContinuousPdfViewer extends PageWindow {
 
   // 双页时跳到右页：滚到这一行，当前页记为左页，但仍返回目标页本身（引用高亮、书签要定位到它）。
   async goToPage(number, options = {}) {
+    stopGlide(this.container);
     if (!this.spread.enabled || !this.pdf) return super.goToPage(number, options);
     const pdf = this.pdf, epoch = this.epoch;
     const navigation = this.navigation = (this.navigation || 0) + 1;
@@ -226,6 +230,7 @@ export class ContinuousPdfViewer extends PageWindow {
 
   suspend() {
     if (this.suspended) return;
+    stopGlide(this.container);
     this.suspended = true;
     ++this.activity; ++this.selection; this.navigation = (this.navigation || 0) + 1;
     cancelAnimationFrame(this.frame); this.frame = 0;
@@ -543,6 +548,7 @@ export class ContinuousPdfViewer extends PageWindow {
 
   async zoom(scale, { deferLayout = false, beforeCommit, waitBeforeCommit } = {}) {
     if (this.suspended || !this.pdf) return;
+    stopGlide(this.container);
     const next = scale === null ? this.getFitScale() : scale;
     if (!Number.isFinite(next) || next <= 0) return;
     if (this.pendingZoom?.scale === next && this.pendingZoom.view === this.active) return this.pendingZoom.view.promise;
@@ -565,6 +571,7 @@ export class ContinuousPdfViewer extends PageWindow {
       view.promise = this.paint(view, next, () => {
         if (this.pendingZoom !== pending) return false;
         if (beforeCommit?.() === false) return false;
+        stopGlide(this.container);
         this.commitScale(next);
         this.pendingZoom = null;
         committed = true;

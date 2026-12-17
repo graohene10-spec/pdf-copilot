@@ -64,6 +64,7 @@ CHECKS.push(
   { name: 'outline', file: 'outline-check.mjs', what: '大纲栏的本地操作：拖动换次序、右键安排、减号删除' },
   { name: 'pdf-hscroll-dark', file: 'pdf-hscroll-dark-ui-check.mjs', what: 'PDF 放大后横向滚动、点滚动条轨道跳过去，深色模式的色调映射' },
   { name: 'pdf-ink', file: 'pdf-ink-ui-check.mjs', what: 'PDF 手写标记：画、擦、撤销，适应宽度后位置不偏，刷新后还在' },
+  { name: 'pdf-bookmark', file: 'pdf-bookmark-ui-check.mjs', what: '页高不同的 PDF 首次跨页跳书签，页码和页内位置准确' },
   { name: 'pdf-search', file: 'pdf-search-ui-check.mjs', what: 'PDF 搜索：PDF.js 文字层上的高亮、跳转，Esc 两下清空' },
   { name: 'reader-fit', file: 'reader-fit-check.mjs', what: '面板开合时 PDF 缩到放得下、收起后回到读者自己的比例，最小窗口' },
   { name: 'reader-render', file: 'reader-render-check.mjs', what: 'PDF 重画：面板开合时画面不断不黑、快速连点、交错开合、缩放的像素预算、重画失败保留内容（只跑浏览器模式）' },

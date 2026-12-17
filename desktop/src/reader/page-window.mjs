@@ -1,6 +1,7 @@
 import { clamp, renderPixelRatio, snapToDevice, MAX_CANVAS_PIXELS } from './geometry.mjs';
 import { rectangleSelector } from './selection.mjs';
 import { readPageText } from './page-text.mjs';
+import { stopGlide } from './glide.mjs';
 import { pageOffsets, visiblePage, renderWindow, PAGE_GAP, MAX_RENDERED_PAGES } from './scroll-layout.mjs';
 
 // Lightweight page shells keep the browser's native scroll behavior. Only a
@@ -64,6 +65,7 @@ export class PageWindow {
   }
 
   reset() {
+    stopGlide(this.container);
     ++this.epoch;
     cancelAnimationFrame(this.frame); this.frame = 0;
     for (const view of this.views.values()) this.release(view);

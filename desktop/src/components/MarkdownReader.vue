@@ -7,6 +7,7 @@ import { createMarkdownAnchor, MARK_LINE, type MarkdownMark } from '../reader/ma
 import { rememberBlockHeights } from '../reader/markdown-blocks'
 import { documentMarkdown } from '../reader/markdown-document'
 import { pacer } from '../reader/pace.mjs'
+import { glideTo as glideView, stopGlide as stopViewGlide } from '../reader/glide.mjs'
 import { mountIntelligentUi } from '../ai/intelligent-ui'
 import { clampMarkdownFontSize, clampMarkdownContentWidth, clampMarkdownZoom, readingScrollTarget } from '../reader/layout.mjs'
 import { createMarkdownFind } from '../reader/markdown-find'
@@ -259,37 +260,16 @@ function leaveFor(top?: number) {
   return here ? emitLeave(emit, here) : false
 }
 // ---- 跳转：每一帧按当时的排版重新瞄准 ----
-// 屏外的块滚到眼前才按现在的宽度排版，路上每排一块，目标就挪一点：一次 scrollTo 会停在出发时算的旧位置。
-// 所以自己一帧帧滚：每帧重新量这一个目标，剩下的路按缓动走一段；走完再对几帧，差不到 1px 才停。新的跳转会接替旧的。
-let glide = 0
 let pendingJump: (() => void) | undefined
-function stopGlide() { glide++; pendingJump = undefined }
-// 滚轮、按住滚动条、方向键翻页：读者自己在滚，别跟他抢。带修饰键的是快捷键（Alt + ← 回跳等），会自己开始新的跳转。
+function stopGlide() {
+  stopViewGlide(scroll.value)
+  pendingJump = undefined
+  holding = undefined
+}
 function glideKey(event: KeyboardEvent) { if (!event.altKey && !event.ctrlKey && !event.metaKey) stopGlide() }
-/** 滚到 goal()（一个 scrollTop，每帧重新量）。smooth 为 false 时先一下跳到，再对准几帧。 */
 function glideTo(goal: () => number, smooth = true) {
-  const view = scroll.value!, run = ++glide, current = epoch, visible = activation
-  const target = () => Math.max(0, Math.min(view.scrollHeight - view.clientHeight, goal()))
-  // 时长照浏览器自己的平滑滚动：距离开方 / 60 秒，最多 1.5 秒。
-  const duration = smooth ? Math.min(1500, Math.sqrt(Math.abs(target() - view.scrollTop)) * 1000 / 60) : 0
-  let begin = 0, done = duration ? 0 : 1, still = 0, fixes = 0
-  if (!duration) view.scrollTop = target()
-  const step = (now: number) => {
-    if (run !== glide || current !== epoch || visible !== activation) return
-    const rest = target() - view.scrollTop
-    begin ||= now
-    if (done < 1) {
-      const t = Math.min(1, (now - begin) / duration), eased = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
-      view.scrollTop += rest * (eased - done) / (1 - done)
-      done = eased
-    } else if (Math.abs(rest) > 1) {
-      // 落地后眼前几组才真正排版：再对准，几帧就稳。
-      if (++fixes > 6) return
-      still = 0; view.scrollTop += rest
-    } else if (++still === 2) return
-    requestAnimationFrame(step)
-  }
-  requestAnimationFrame(step)
+  holding = undefined
+  return glideView(scroll.value!, goal, smooth)
 }
 /** 视口坐标里的一个高度换成 scrollTop：让它停在视口上沿往下 margin 处。 */
 function topAt(y: number, margin: number) { const view = scroll.value!; return y - view.getBoundingClientRect().top - view.clientTop + view.scrollTop - margin }
@@ -444,16 +424,16 @@ function measureBlocks() {
   requestIdleCallback(step, { timeout: 120 })
 }
 // ---- 落位后守住那一行：长文的块高度还在一批批地量，屏外的估高换成真高时，眼前这一行会被挤走 ----
-// 再开一份、按行号回到原处时用：每量完一批就对回去，量完为止；读者自己滚、跳（glide 变了）就不再管。
-let holding: { goal: () => number; run: number; since: number } | undefined
+// 再开一份、按行号回到原处时用：每量完一批就对回去，量完为止；读者自己滚、跳就不再管。
+let holding: { goal: () => number; since: number } | undefined
 function holdAt(goal: () => number) {
   glideTo(goal, false)
-  holding = { goal, run: glide, since: performance.now() }
+  holding = { goal, since: performance.now() }
 }
 function keepHolding() {
   const view = scroll.value
   if (!holding) return
-  if (holding.run !== glide || !active || !view) { holding = undefined; return }
+  if (!active || !view) { holding = undefined; return }
   const target = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, holding.goal()))
   if (Math.abs(target - view.scrollTop) > .5) view.scrollTop = target
 }
@@ -520,7 +500,7 @@ function goToBookmark(position: MarkdownMark) {
   if (!active || !view) return
   if (!rendered) { pendingJump = () => goToBookmark(position); return }
   if (raw.value) raw.value = false
-  glideTo(() => markTop(position))
+  return glideTo(() => markTop(position))
 }
 
 async function focusSearch() { if (active) { await nextTick(); searchControl.value?.focus() } }
@@ -841,6 +821,7 @@ function openPeek(link: HTMLElement, x: number, y: number) {
 // 换了内容：引用的块号、标题都对不上了，小窗全收掉（和 PDF 换书时一样）。查看源码时悬停的收掉，钉住的藏起来，切回来原样回来。
 watch(() => props.data, () => { forgetHover(); peeks.value = [] })
 watch(raw, forgetHover)
+onBeforeUnmount(stopGlide)
 onBeforeUnmount(peek.dispose)
 watch([() => props.data, raw], render)
 watch(searchQuery, () => find.scheduleSearch())
@@ -884,7 +865,7 @@ function getViewState() {
 }
 function suspend() {
   if (!active) return
-  pendingJump = undefined
+  stopGlide()
   widthDragging = false; widthAnchor = undefined
   if (streaming || (rendered && measurePending && !raw.value)) {
     // 全文高度还在变，切走时直接量当前行（滚动事件可能还没到），连段间留白一起记。
