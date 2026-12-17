@@ -1,6 +1,6 @@
 [package]
 name = "phydog"
-version = "0.10.191"
+version = "0.10.192"
 description = "A lightweight PDF and Markdown reading workspace"
 authors = ["开智"]
 edition = "2021"
