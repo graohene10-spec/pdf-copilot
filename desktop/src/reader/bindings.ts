@@ -54,6 +54,7 @@ export function createReaderBindings(doc: Doc, bytes: Uint8Array, view: Start | 
       data: bindings.data,
       'document-id': bindings.documentId,
       ...(doc.kind === 'pdf' && { ocr: settings.preferences.pdf.ocr }),
+      ...(doc.kind === 'pdf' && settings.preferences.pdf.referenceMode === 'mathlink' && { 'reference-mode': 'mathlink' }),
       ...(doc.kind === 'pdf' && bindings.externalPending && { 'external-pending': true }),
       'initial-page': bindings.initialPage,
       'initial-progress': bindings.initialProgress,

@@ -2,7 +2,7 @@
 /*
  * 书内链接一小节的示意，只按状态画（脚本在 lesson-links.ts）：
  * button 工具条上的书内链接按钮（空心框 / 进度环加百分比 / 实心框）和它的小菜单；
- * page 点链接跳过去以后的那一页；float 预览卡片、钉住的小窗和「用 AI 识别」确认框。
+ * page 点链接跳过去以后的那一页；float 预览卡片、钉住的小窗和「LLM识别」确认框。
  * 按钮、那一页的外框借 TourWorld 的样式（作为子组件的根元素，它们吃得到父组件的 scoped 样式）。
  */
 import { computed } from 'vue'
@@ -43,7 +43,8 @@ const COLUMN: Record<RefId, { head: string; hit: string; rest: string[]; next: s
     <Transition name="tk-pop"><span v-if="links?.menu" class="tk-menu">
       <b>{{ status }}</b>
       <span class="tk-scan"><AppIcon :name="phase === 'none' ? 'search' : 'retry'" :size="14" />{{ phase === 'none' ? '识别' : '重新识别' }}</span>
-      <span class="tk-ai"><AppIcon name="sparkle" :size="14" />用 AI 识别…（耗 token）</span>
+      <span><AppIcon name="mathlink" :size="14" />识别模型 v4.2</span>
+      <span class="tk-ai"><AppIcon name="sparkle" :size="14" />LLM识别</span>
     </span></Transition>
   </span>
 
@@ -74,7 +75,7 @@ const COLUMN: Record<RefId, { head: string; hit: string; rest: string[]; next: s
     <Transition name="tk-fade"><div v-if="links?.confirm" class="tk-dim"></div></Transition>
     <Transition name="tk-dialog"><section v-if="links?.confirm" class="tk-confirm">
       <i class="tk-badge"><AppIcon name="refscan" :size="22" /></i>
-      <h2>用 AI 识别书内引用？</h2>
+      <h2>用 LLM 识别书内引用？</h2>
       <p>还有 {{ SCAN.pages }} 页 · {{ SCAN.model }} · 同时 {{ SCAN.concurrency }} 个请求</p>
       <p>预计约 {{ SCAN.tokens }} token，消耗较大。</p>
       <div class="tk-actions"><span>取消</span><b>开始</b></div>

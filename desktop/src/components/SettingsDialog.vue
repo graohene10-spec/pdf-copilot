@@ -531,6 +531,13 @@ function failureText(item: RenderFailure) {
             <label class="setting-check"><input v-model="draft.pdf.fitOnPanelOverflow" type="checkbox" aria-label="侧栏打开后页面超宽时适应宽度" /><span>侧栏打开后，仅在页面超宽时适应宽度</span></label>
             <label class="setting-check"><input v-model="draft.pdf.openAssistantOnCapture" type="checkbox" aria-label="PDF 框选后自动打开阅读助手" /><span>PDF 框选后自动打开阅读助手</span></label>
             <label class="setting-check"><input v-model="draft.pdf.ocr" type="checkbox" :disabled="saving || !hasOcr" aria-label="扫描版文字识别" /><span>扫描版文字识别<small v-if="hasOcr === false">　系统未安装识别语言</small></span></label>
+            <label class="setting-row">
+              <span>书内链接默认识别方式</span>
+              <select v-model="draft.pdf.referenceMode" :disabled="saving" aria-label="书内链接默认识别方式">
+                <option value="rules">现有规则</option>
+                <option value="mathlink">规则 + 模型 v4.2</option>
+              </select>
+            </label>
             <div class="setting-row bridge-row">
               <label for="pdf-bridge">浏览器 PDF 跳转</label>
               <span class="row-controls">

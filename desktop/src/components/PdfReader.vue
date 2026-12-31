@@ -47,6 +47,7 @@ const props = withDefaults(defineProps<{
   data: Uint8Array
   documentId?: string
   ocr?: boolean
+  referenceMode?: 'rules' | 'mathlink'
   externalPending?: boolean
   initialPage?: number
   sidebarFitEnabled?: boolean
@@ -547,6 +548,7 @@ function markLine(view: any, fraction: number, spot: Spot) {
 }
 // ---- 书内超链接：认出来的编号引用画下划线；指着原书链接或引用 0.3 秒弹出预览，可以钉住成小窗 ----
 const references = usePdfReferences({
+  get modelDefault() { return props.referenceMode === 'mathlink' },
   get pdf() { return pdf },
   get pdfjsVersion() { return pdfjs.version + (recognition?.signature ?? '') },
   get textReady() { return props.ocr ? recognition?.ready : undefined },
@@ -558,7 +560,7 @@ const references = usePdfReferences({
   get outline() { return outline.value },
   showDetected, error: message => emit('error', message),
 })
-const { refState, linkCount, refScan, aiScanState, startReferences, stopReferences } = references
+const { refState, linkCount, modelCount, usingModel, refScan, aiScanState, startReferences, stopReferences } = references
 /** 换上认出来的目录。目录栏开着、还没滚过：像打开目录时那样把当前章节摆到正中。 */
 async function showDetected(value: { items: DetectedHeading[]; textless: boolean }) {
   detected.value = value; pinned.value = undefined
@@ -1222,7 +1224,9 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
       </div>
       <button v-if="presenting" type="button" class="quiet-button" :class="{ active: assistantOpen }" :aria-expanded="assistantOpen" :data-tip="assistantOpen ? '关闭阅读助手' : '打开阅读助手'" :data-tip-key="shortcuts?.ai" @click="emit('assistant')"><AppIcon name="sparkle" :size="17" />阅读助手</button>
       <span v-if="ocrDone !== null" class="ocr-progress">文字识别 {{ ocrDone }} / {{ total }}</span>
-      <ReferenceButton :state="{ ...refState, count: linkCount }" :ai="aiScanState" :disabled="loading" @start="startReferences" @stop="stopReferences" @ai="refScan?.open()" @pause="refScan?.pause()" />
+      <ReferenceButton :state="{ ...refState, count: linkCount }" :ai="aiScanState" :disabled="loading"
+        :model-default="referenceMode === 'mathlink'" :model-count="modelCount" :using-model="usingModel"
+        @start="startReferences" @stop="stopReferences" @ai="refScan?.open()" @pause="refScan?.pause()" />
       <RefScanDialog v-if="refScan" :scan="refScan" />
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCount" :total="searchMatches.length" :status="searchStatus" :shortcut="findShortcut" @next="nextSearch" @previous="previousSearch" @clear="clearSearch" />
     </div>
@@ -1235,7 +1239,7 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
             <!-- 没有自带目录、还没认过：识别目录就是工具条上书内链接的「识别」，同一遍；识别中这里写进度（和那个菜单的第一行同一句话）。 -->
             <template v-if="outlineKnown">
               <p v-if="refState.phase === 'indexing'" class="subtle outline-progress">{{ refStatusText({ ...refState, count: linkCount }, aiScanState) }}</p>
-              <button v-else-if="!detected" type="button" class="outline-detect" :disabled="loading || aiScanState?.status === 'scanning'" @click="startReferences"><AppIcon name="search" :size="15" />识别目录</button>
+              <button v-else-if="!detected" type="button" class="outline-detect" :disabled="loading || aiScanState?.status === 'scanning'" @click="startReferences()"><AppIcon name="search" :size="15" />识别目录</button>
             </template>
           </template>
         </aside>

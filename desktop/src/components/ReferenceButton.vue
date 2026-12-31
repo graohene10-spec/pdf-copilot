@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // 书内链接：工具条上的按钮兼状态灯。空心框是未识别，进度环加百分比是识别中，实心框是已识别，置灰是没有文字层；
 // 右上角的小点是识别规则更新了（旧链接照常用）。点开一个小菜单：第一行是状态，下面是识别 / 重新识别（识别中是停止），
-// 以及「用 AI 识别」：ai 是 AI 识别的进度（用得上才给）。AI 正在扫时按钮上的进度环跟着它走，菜单里这一项换成「暂停」；扫完了这一项收起，状态下面一行小字写明 AI 扫过几页。
+// 以及「LLM识别」：ai 是 AI 识别的进度（用得上才给）。LLM 正在扫时按钮上的进度环跟着它走，菜单里这一项换成「暂停」；扫完了这一项收起，状态下面一行小字写明 LLM 扫过几页。
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { refAiNote, refLook, refStatusText, refTip, type AiScanState, type RefState } from '../reader/reference-status'
 
-const props = defineProps<{ state: RefState; ai?: AiScanState | null; disabled?: boolean }>()
-const emit = defineEmits<{ start: []; stop: []; ai: []; pause: [] }>()
+const props = defineProps<{ state: RefState; ai?: AiScanState | null; disabled?: boolean; modelDefault?: boolean; modelCount?: number | null; usingModel?: boolean }>()
+const emit = defineEmits<{ start: [model?: boolean]; stop: []; ai: []; pause: [] }>()
+// Markdown 只有原有的识别项。PDF 默认方式排在最前并获得键盘焦点。
+const methods = computed(() => props.modelCount === undefined ? [false] : props.modelDefault ? [true, false] : [false, true])
 const open = ref(false)
 const host = ref<HTMLElement>(), panel = ref<HTMLElement>(), button = ref<HTMLButtonElement>()
 const at = ref({ left: 0, top: 0 })
@@ -59,13 +61,23 @@ onBeforeUnmount(unlisten)
     <Teleport to="body"><Transition name="history-pop">
       <div v-if="open" ref="panel" class="ref-menu" role="dialog" aria-label="书内链接" :style="{ left: `${at.left}px`, top: `${at.top}px` }">
         <p class="ref-menu-status">{{ refStatusText(state, ai) }}</p>
+        <p v-if="usingModel" class="ref-menu-note">规则 + 本地机器学习 v4.2</p>
+        <p v-else-if="!indexing && modelCount != null" class="ref-menu-note">本地模型 v4.2 补充了 {{ modelCount }} 处</p>
         <p v-if="refAiNote(ai)" class="ref-menu-note">{{ refAiNote(ai) }}</p>
         <p v-if="stale" class="ref-menu-note">识别规则已更新，可以重新识别</p>
         <button v-if="state.phase === 'indexing'" type="button" @click="open = false; emit('stop')"><AppIcon name="stop" :size="15" />停止</button>
-        <button v-else type="button" :disabled="scanning" @click="open = false; emit('start')"><AppIcon :name="state.phase === 'none' ? 'search' : 'retry'" :size="15" />{{ state.phase === 'none' ? '识别' : '重新识别' }}</button>
+        <template v-else>
+          <button v-for="model in methods" :key="String(model)" type="button" :disabled="scanning"
+            :title="model ? '在现有规则上用本地机器学习补充引用' : '使用现有规则'"
+            @click="open = false; emit('start', model)">
+            <AppIcon :name="model ? 'mathlink' : state.phase === 'none' ? 'search' : 'retry'" :size="15" />
+            {{ model ? '识别模型 v4.2' : state.phase === 'none' ? '识别' : '重新识别' }}
+            <small v-if="methods.length > 1 && model === modelDefault" class="ref-default">默认</small>
+          </button>
+        </template>
         <button v-if="scanning" type="button" @click="open = false; emit('pause')"><AppIcon name="pause" :size="15" />暂停</button>
         <!-- 确认框关上后焦点回到按钮上。 -->
-        <button v-else-if="ai && ai.status !== 'done' && state.phase !== 'textless'" type="button" :disabled="indexing" @click="open = false; button?.focus({ preventScroll: true }); emit('ai')"><AppIcon name="sparkle" :size="15" />用 AI 识别…（耗 token）</button>
+        <button v-else-if="ai && ai.status !== 'done' && state.phase !== 'textless'" type="button" :disabled="indexing" @click="open = false; button?.focus({ preventScroll: true }); emit('ai')"><AppIcon name="sparkle" :size="15" />LLM识别</button>
       </div>
     </Transition></Teleport>
   </div>
@@ -73,6 +85,7 @@ onBeforeUnmount(unlisten)
 
 <style scoped>
 .ref-button-host { position: relative; display: flex; }
+.ref-default { margin-left: auto; font-size: 11px; color: var(--surface-muted); }
 .ref-button { position: relative; gap: 5px; padding-inline: 9px; }
 .ref-button svg { flex: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .ref-button.textless svg { opacity: .4; }
