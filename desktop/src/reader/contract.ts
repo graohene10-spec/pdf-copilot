@@ -24,6 +24,7 @@ type CommonProps = {
 export type PdfProps = CommonProps & {
   documentId?: string
   ocr?: boolean
+  referenceMode?: 'rules' | 'mathlink'
   externalPending?: boolean
   sidebarFitEnabled?: boolean
   initialZoom?: 'fit' | number

@@ -444,7 +444,7 @@ const files = computed(() => {
             </div>
             <div v-for="slot in FOLLOWS" :key="slot.id" class="tw-slot"><p class="tw-slot-name"><b>{{ slot.label }}</b><small>{{ slot.note }}</small></p><label>服务<span class="tw-select">跟阅读助手一样<AppIcon name="down" :size="12" /></span></label></div>
             <!-- 引用识别没选过服务时，应用按阅读助手的服务补上（只用 API Key 的服务）。 -->
-            <div class="tw-slot"><p class="tw-slot-name"><b>引用识别</b><small>书内链接菜单里的 AI 识别</small></p><label>服务<span class="tw-select">{{ providerLabel(scene.slots.assistant.provider) }}<AppIcon name="down" :size="12" /></span></label><label>同时请求<span class="tw-select">4<AppIcon name="down" :size="12" /></span></label></div>
+            <div class="tw-slot"><p class="tw-slot-name"><b>引用识别</b><small>书内链接菜单里的「LLM识别」</small></p><label>服务<span class="tw-select">{{ providerLabel(scene.slots.assistant.provider) }}<AppIcon name="down" :size="12" /></span></label><label>同时请求<span class="tw-select">4<AppIcon name="down" :size="12" /></span></label></div>
           </div>
         </div></div>
         <div v-else class="tw-pane">

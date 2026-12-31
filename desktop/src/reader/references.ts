@@ -1,7 +1,7 @@
 import { nodeKinds, type Anchor } from '../graph/types.ts'
 
 export type PdfTextItem = { str: string; dir?: string; transform: number[]; width: number; height: number; fontName?: string; hasEOL?: boolean }
-export type PageText = { page: number; items: PdfTextItem[]; styles?: Record<string, { fontFamily?: string }>; view?: number[] }
+export type PageText = { page: number; items: PdfTextItem[]; styles?: Record<string, { fontFamily?: string; ascent?: number; descent?: number }>; view?: number[] }
 export type Segment = { item: number; start: number; end: number }
 export type RefKind = 'theorem' | 'lemma' | 'proposition' | 'corollary' | 'definition' | 'example' | 'exercise' | 'remark' | 'axiom' | 'property' | 'equation' | 'figure' | 'table' | 'algorithm'
 /** column：目标所在那一栏的横向范围（页面坐标），双栏页以栏缝为界。 */

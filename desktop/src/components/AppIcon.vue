@@ -1,6 +1,7 @@
 <script setup lang="ts">
 withDefaults(defineProps<{ name: string; size?: number }>(), { size: 20 })
 const paths: Record<string, string> = {
+  mathlink: 'M8 3h8v5H8z M12 8v4 M5 16v-4h14v4 M2 16h6v5H2z M16 16h6v5h-6z',
   book: 'M4 4h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H4z M20 4h-5a2 2 0 0 0-2 2v14a3 3 0 0 1 3-3h4z',
   library: 'M4 4v16 M9 4v16 M14 4v16 M18 4l3 16',
   translate: 'M4 5h9 M8.5 3v2 M11 5c-.8 3.6-3.2 6.4-6.5 8 M6.6 8.4c1.3 2 3 3.4 5 4.2 M12 21l4-9 4 9 M13.4 18h5.2',

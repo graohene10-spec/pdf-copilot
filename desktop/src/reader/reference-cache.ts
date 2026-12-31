@@ -5,6 +5,7 @@ import type { DetectedHeading } from './outline-detect'
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
 // 6 保存全部定义、阅读顺序、引用矩形和归属。旧版下划线仍可用，重建前标为过期。
 export const FORMAT = 6
+const MODEL_VERSION = 'mathlink-4.2.1'
 const VALUE_LIMIT = 1024 * 1024
 
 /** Small indexes are JSON. Compress only when the JSON would exceed the setting limit. */
@@ -35,11 +36,12 @@ export async function referenceIdentity(pdf: Book | Promise<Book>, data: Uint8Ar
   return JSON.stringify([book.fingerprints, book.numPages, size, hash])
 }
 
-// Stored as [format, signature, definitions, pages, textless?, outline?]. The signature keeps the old shape
+// Stored as [format, signature, definitions, pages, textless?, outline?, model?]. The signature keeps the old shape
 // [pdf.js version, ...identity], so indexes built since 0.10.165 still read.
 // outline: the table of contents recognised for a book without bookmarks, rows [title, page, y, depth]. Left out when
 // nothing was recognised for this book (it has bookmarks); then textless is only written when set, as before.
-export function serializeReferences(index: BookIndex | Map<number, RefLink[]>, identity: string, version: string, textless = false, outline?: DetectedHeading[]) {
+export function serializeReferences(index: BookIndex | Map<number, RefLink[]>, identity: string, version: string, textless = false,
+    outline?: DetectedHeading[], model?: Map<number, RefLink[]>) {
   const targets = new Map<RefDefinition, number>()
   // 旧入口只传下划线，缺了未被引的定义，不能按全书下标写 owner。
   const full = !(index instanceof Map)
@@ -60,21 +62,27 @@ export function serializeReferences(index: BookIndex | Map<number, RefLink[]>, i
     const { order, scope, owner, inferred } = t as BookDefinition
     return [...row, order, scope, owner ?? -1, inferred ? 1 : 0]
   })
-  const tail = outline ? [textless ? 1 : 0, outline.map(({ title, page, y, depth }) => [title, page, y, depth])] : textless ? [1] : []
+  // 扩展只放在末尾。图谱和旧阅读器仍能读取同一份规则索引，不把推测的落点当成定义。
+  const tail: unknown[] = outline ? [textless ? 1 : 0, outline.map(({ title, page, y, depth }) => [title, page, y, depth])] : textless ? [1] : []
+  if (model) {
+    tail[0] ??= textless ? 1 : 0
+    tail[1] ??= null
+    tail[2] = [MODEL_VERSION, serializeReferences(model, identity, version)]
+  }
   return JSON.stringify([FORMAT, JSON.stringify([version, ...JSON.parse(identity)]), definitions, pages, ...tail])
 }
 
 /** outline: the recognised table of contents, possibly empty. Absent when it was never recognised. */
-type StoredReferences = { stale: boolean; textless: boolean; outline?: DetectedHeading[] } &
+type StoredReferences = { stale: boolean; textless: boolean; outline?: DetectedHeading[]; model?: Map<number, RefLink[]> } &
   (BookIndex | { links: Map<number, RefLink[]>; definitions?: undefined })
 
 /** Null when the index belongs to another file or is damaged. Older rules or another pdf.js still load, marked stale. */
-export function deserializeReferences(raw: string | null, identity: string, version: string, pageCount: number): StoredReferences | null {
+export function deserializeReferences(raw: string | null, identity: string, version: string, pageCount: number, readModel = false): StoredReferences | null {
   if (!raw) return null
   const validPage = (n: number) => Number.isSafeInteger(n) && n >= 1 && n <= pageCount
   const offset = (n: number) => Number.isSafeInteger(n) && n >= 0
   try {
-    const [format, signature, definitions, pages, textless, outline] = JSON.parse(raw)
+    const [format, signature, definitions, pages, textless, outline, supplement] = JSON.parse(raw)
     if (!Number.isSafeInteger(format) || format < 1 || format > FORMAT || typeof signature !== 'string' || !Array.isArray(definitions) || !Array.isArray(pages)) return null
     const [built, ...book] = JSON.parse(signature)
     if (JSON.stringify(book) !== identity) return null
@@ -127,7 +135,15 @@ export function deserializeReferences(raw: string | null, identity: string, vers
     }
     const headings = readOutline(outline, validPage)
     const index = full ? { links, definitions: targets } as BookIndex : { links }
-    return { ...index, stale: format !== FORMAT || built !== version, textless: textless === 1, ...(headings ? { outline: headings } : {}) }
+    const stale = format !== FORMAT || built !== version
+    const stored: StoredReferences = { ...index, stale, textless: textless === 1, ...(headings ? { outline: headings } : {}) }
+    if (readModel && !stale && supplement != null) {
+      const extra = Array.isArray(supplement) && supplement[0] === MODEL_VERSION && typeof supplement[1] === 'string'
+        ? deserializeReferences(supplement[1], identity, version, pageCount) : null
+      if (extra && !extra.stale) stored.model = extra.links
+      else stored.stale = true
+    }
+    return stored
   } catch { return null }
 }
 

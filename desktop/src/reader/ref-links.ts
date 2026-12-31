@@ -41,7 +41,8 @@ async function pageText(page: PDFPageProxy, number: number, pdf: PDFDocumentProx
  *  textless：整本书一个字也没取到（扫描版没有文字层）。
  *  bookmarks 是书自带的目录；它是空的时候同一遍顺带认出一份目录（outline-detect.ts），每页只排版一次，两边共用。
  *  返回的 outline 是认出来的目录（可能一条也没有）；书自带目录时是 undefined。 */
-export async function buildReferenceIndex(pdf: PDFDocumentProxy, resolved: ReaderOutline | undefined, stale: () => boolean, progress: (pages: number) => void) {
+export async function buildReferenceIndex(pdf: PDFDocumentProxy, resolved: ReaderOutline | undefined, stale: () => boolean,
+    progress: (pages: number) => void, observe?: (page: PageText, arranged: ReturnType<typeof layout>) => void) {
   const bookmarks = await referenceOutline(pdf, resolved)
   const index = createReferenceIndex({ outline: bookmarks }), detector = bookmarks.length ? null : createOutlineDetector(), pause = pacer(12)
   let textless = true
@@ -49,6 +50,7 @@ export async function buildReferenceIndex(pdf: PDFDocumentProxy, resolved: Reade
     globalThis.ocrTrial?.text(text.page, text.items)
     if (textless) textless = !text.items.some(item => item.str?.trim())
     const arranged = layout(text)
+    observe?.(text, arranged)
     index.addPage(text, arranged)
     detector?.addPage(text, arranged)
     progress(text.page)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 「用 AI 识别书内引用？」确认框：还要扫的页数、模型、并发和估算的 token。由书内链接按钮的菜单项打开（scan.open()）。
+// 「用 LLM 识别书内引用？」确认框：还要扫的页数、模型、并发和估算的 token。由书内链接按钮的菜单项打开（scan.open()）。
 import { nextTick, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { tokenText } from '../reader/ai-refscan'
@@ -36,7 +36,7 @@ function keydown(event: KeyboardEvent) {
       <div v-if="scan.state.dialog" class="dialog-backdrop" @click.self="scan.cancel()">
         <section ref="box" class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="ref-scan-title" aria-describedby="ref-scan-text" tabindex="-1" @keydown="keydown">
           <div class="dialog-icon ref-scan-badge"><AppIcon name="refscan" :size="24" /></div>
-          <h2 id="ref-scan-title">用 AI 识别书内引用？</h2>
+          <h2 id="ref-scan-title">用 LLM 识别书内引用？</h2>
           <div id="ref-scan-text">
             <p v-if="scan.state.counting">统计中…</p>
             <p v-else>还有 {{ scan.state.remaining }} 页 · {{ scan.state.model ? `${scan.state.model} · ` : '' }}同时 {{ scan.state.concurrency }} 个请求</p>

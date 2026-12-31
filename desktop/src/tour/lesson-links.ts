@@ -3,7 +3,7 @@ import type { Play } from './lessons'
 
 /*
  * 书内链接一小节：工具条上的按钮识别书内引用；正文里的编号引用带一道下划线，停上去弹出预览，
- * 卡片可以钉成能拖的小窗；点链接跳过去，原处留一枚「跳转前」书签，Alt + ← 回来；菜单里还有「用 AI 识别…」。
+ * 卡片可以钉成能拖的小窗；点链接跳过去，原处留一枚「跳转前」书签，Alt + ← 回来；菜单里还有「LLM识别」。
  * 画面在 TourLinks.vue（按钮、预览卡片、跳过去的那一页、确认框），正文里的下划线在 TourWorld.vue。
  */
 export type RefId = 'thm' | 'eq'
@@ -20,7 +20,7 @@ export type LinksScene = {
   /** 跳到了引用的那一页；原处留着「跳转前」书签。 */
   away: boolean
   back: boolean
-  /** 「用 AI 识别书内引用？」确认框。 */
+  /** 「用 LLM 识别书内引用？」确认框。 */
   confirm: boolean
 }
 const freshLinks = (): LinksScene => ({ phase: 'none', percent: 0, menu: false, hover: '', peeks: [], away: false, back: false, confirm: false })
@@ -113,7 +113,7 @@ export const links: Play = async (stage, scene, say) => {
   state.away = false; state.back = false
   await stage.wait(1500)
 
-  say('菜单里还能「用 AI 识别…」，补上漏掉的')
+  say('菜单里还能「LLM识别」，补上漏掉的')
   stage.look('.tw-refbtn', 1.5, [.5, 3.5])
   await click(stage, '.tw-refbtn')
   state.menu = true

@@ -126,7 +126,7 @@ export interface AppPreferences {
   version: 4
   importMode: ImportMode
   appearance: { theme: ThemePreference; style: UiStyle; sketchAnswerFont: string; manifold: ManifoldPreferences; libraryView: 'grid' | 'list'; glassTransparency: number; glassBlur: number; glassHighlight: number; glassRefraction: boolean; glassLegibility: GlassLegibility; glassCompensation: number; glassTint: GlassTint; backdrop: BackdropPreset; background: BackgroundImage | null; gallery: BackgroundImage[]; uiFont: string; readingFont: string; customFonts: CustomFont[] }
-  pdf: { initialZoom: 'fit-width' | number; zoomStep: number; fitOnPanelOverflow: boolean; openAssistantOnCapture: boolean; quickAskOnCapture: boolean; ocr: boolean; pageLayout: 'single' | 'spread'; coverAlone: boolean }
+  pdf: { initialZoom: 'fit-width' | number; zoomStep: number; fitOnPanelOverflow: boolean; openAssistantOnCapture: boolean; quickAskOnCapture: boolean; ocr: boolean; referenceMode: 'rules' | 'mathlink'; pageLayout: 'single' | 'spread'; coverAlone: boolean }
   markdown: { fontSize: number; contentWidth: number }
   assistant: { defaultAssistant: Mode; customUrl: string; quickPrompts: QuickPrompts; captureQuestions: QuickPrompt[]; avatar: AssistantAvatar; greeting: AssistantGreeting; predictQuestions: boolean; predictLevel: PredictLevel; explainVisual: boolean; /** 对话到多少千 token 自动压缩。 */ compactK: number; /** 读者已在「使用 Antigravity」的确认里选了继续使用：不再问。 */ antigravityAccepted: boolean }
   updates: UpdatePreferences
@@ -167,7 +167,7 @@ const LEGACY_GLASS: Record<string, number> = { clear: 85, balanced: 70, rich: 30
 export const MAX_GALLERY = 6
 export function defaultPreferences(): AppPreferences {
   return { version: 4, importMode: 'library', appearance: { theme: 'system', style: 'sketch', sketchAnswerFont: 'mashanzheng', manifold: defaultManifold(), libraryView: 'grid', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] },
-    pdf: { initialZoom: 'fit-width', zoomStep: 15, fitOnPanelOverflow: true, openAssistantOnCapture: true, quickAskOnCapture: true, ocr: true, pageLayout: 'single', coverAlone: false },
+    pdf: { initialZoom: 'fit-width', zoomStep: 15, fitOnPanelOverflow: true, openAssistantOnCapture: true, quickAskOnCapture: true, ocr: true, referenceMode: 'rules', pageLayout: 'single', coverAlone: false },
     markdown: { fontSize: 17, contentWidth: 840 }, assistant: { defaultAssistant: 'builtin', customUrl: '', quickPrompts: defaultQuickPrompts(), captureQuestions: defaultCaptureQuestions(), avatar: { kind: 'crab', image: null }, greeting: { style: 'mixed', custom: '' }, predictQuestions: true, predictLevel: 'deep', explainVisual: false, compactK: 200, antigravityAccepted: false }, updates: { autoCheck: true, prerelease: false }, shortcuts: { ...DEFAULT_SHORTCUTS } }
 }
 const modifierOrder = ['Ctrl', 'Alt', 'Shift', 'Meta']
@@ -284,6 +284,7 @@ export function normalizePreferences(value: unknown, legacyTheme?: string | null
   defaults.pdf.fitOnPanelOverflow = typeof pdf.fitOnPanelOverflow === 'boolean' ? pdf.fitOnPanelOverflow : defaults.pdf.fitOnPanelOverflow
   defaults.pdf.openAssistantOnCapture = typeof pdf.openAssistantOnCapture === 'boolean' ? pdf.openAssistantOnCapture : true
   defaults.pdf.ocr = pdf.ocr !== false
+  defaults.pdf.referenceMode = pdf.referenceMode === 'mathlink' ? 'mathlink' : 'rules'
   // 页面视图：单页连续滚动，或像打开的书一样左右两页；双页时可让封面单独占一页。
   defaults.pdf.pageLayout = pdf.pageLayout === 'spread' ? 'spread' : 'single'
   defaults.pdf.coverAlone = pdf.coverAlone === true
@@ -350,6 +351,7 @@ export function preferenceErrors(value: AppPreferences): string[] {
   check('缩放步长', value.pdf.zoomStep, 5, 50)
   check('Markdown 字号', value.markdown.fontSize, 13, 28)
   check('Markdown 内容宽度', value.markdown.contentWidth, 600, 1400)
+  if (!['rules', 'mathlink'].includes(value.pdf.referenceMode)) errors.push('书内链接默认识别方式无效。')
   if (typeof value.pdf.fitOnPanelOverflow !== 'boolean') errors.push('适应宽度选项无效。')
   if (typeof value.pdf.openAssistantOnCapture !== 'boolean') errors.push('框选后打开阅读助手的选项无效。')
   if (typeof value.pdf.quickAskOnCapture !== 'boolean') errors.push('框选快捷提问选项无效。')
