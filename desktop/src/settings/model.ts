@@ -13,7 +13,7 @@ export const PREDICT_LEVELS: { id: PredictLevel; label: string; note: string }[]
   { id: 'deep', label: '深入', note: '追问条件、反例和前后联系' },
   { id: 'expert', label: '拓展', note: '推广、质疑假设、联系别的领域' },
 ]
-export type ShortcutAction = 'import' | 'search' | 'find' | 'fullscreen' | 'settings' | 'sidebar' | 'chrome' | 'ai' | 'outline' | 'capture' | 'fitWidth' | 'zoomOut' | 'zoomIn' | 'previousPage' | 'nextPage' | 'aiSend' | 'aiStop' | 'nextTab' | 'previousTab' | 'closeTab' | 'split' | 'inkPen' | 'inkHighlighter' | 'inkUnderline' | 'bookmark' | 'bookmarkPrev' | 'bookmarkNext' | 'jumpBack' | 'translate'
+export type ShortcutAction = 'import' | 'search' | 'find' | 'fullscreen' | 'settings' | 'sidebar' | 'chrome' | 'ai' | 'outline' | 'capture' | 'fitWidth' | 'zoomOut' | 'zoomIn' | 'previousPage' | 'nextPage' | 'autoRead' | 'aiSend' | 'aiStop' | 'nextTab' | 'previousTab' | 'closeTab' | 'split' | 'inkPen' | 'inkHighlighter' | 'inkUnderline' | 'bookmark' | 'bookmarkPrev' | 'bookmarkNext' | 'jumpBack' | 'translate'
 /** The assistant's mark on its empty screen: a built-in glyph or the user's own image (GIF/APNG/WebP animate). */
 type AssistantAvatar = { kind: AvatarKind; image: string | null }
 type AvatarKind = 'crab' | 'claude' | 'chatgpt' | 'deepseek' | 'custom'
@@ -125,6 +125,7 @@ export const BACKDROPS: { id: BackdropPreset; label: string }[] = [
 export interface AppPreferences {
   version: 4
   importMode: ImportMode
+  html: { mode: 'reader' | 'original'; ask: boolean }
   appearance: { theme: ThemePreference; style: UiStyle; sketchAnswerFont: string; manifold: ManifoldPreferences; libraryView: 'grid' | 'list'; glassTransparency: number; glassBlur: number; glassHighlight: number; glassRefraction: boolean; glassLegibility: GlassLegibility; glassCompensation: number; glassTint: GlassTint; backdrop: BackdropPreset; background: BackgroundImage | null; gallery: BackgroundImage[]; uiFont: string; readingFont: string; customFonts: CustomFont[] }
   pdf: { initialZoom: 'fit-width' | number; zoomStep: number; fitOnPanelOverflow: boolean; openAssistantOnCapture: boolean; quickAskOnCapture: boolean; ocr: boolean; referenceMode: 'rules' | 'mathlink'; pageLayout: 'single' | 'spread'; coverAlone: boolean }
   markdown: { fontSize: number; contentWidth: number }
@@ -143,7 +144,7 @@ export const SHORTCUTS: { action: ShortcutAction; label: string }[] = [
   { action: 'capture', label: '框选 PDF 区域' },
   { action: 'fitWidth', label: '适应宽度' }, { action: 'zoomOut', label: '缩小' },
   { action: 'zoomIn', label: '放大' }, { action: 'previousPage', label: '上一页' },
-  { action: 'nextPage', label: '下一页' }, { action: 'aiSend', label: '发送 AI 问题' },
+  { action: 'nextPage', label: '下一页' }, { action: 'autoRead', label: '自动翻页 / 滑动' }, { action: 'aiSend', label: '发送 AI 问题' },
   { action: 'aiStop', label: '停止 AI 回答' },
   { action: 'nextTab', label: '下一个文件标签' }, { action: 'previousTab', label: '上一个文件标签' }, { action: 'closeTab', label: '关闭当前文件标签' },
   { action: 'split', label: '并排阅读' },
@@ -156,7 +157,7 @@ export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = Objec
   import: 'Ctrl+KeyO', search: 'Ctrl+KeyK', settings: 'Ctrl+Comma', sidebar: 'Ctrl+KeyB', chrome: 'Ctrl+Shift+KeyH',
   find: 'Ctrl+KeyF', fullscreen: 'F11',
   ai: 'Ctrl+Shift+Digit7', outline: 'Ctrl+Shift+KeyO', capture: 'Alt+Shift+KeyS', fitWidth: 'Ctrl+Digit0',
-  zoomOut: 'Ctrl+WheelDown', zoomIn: 'Ctrl+WheelUp', previousPage: 'Alt+ArrowUp', nextPage: 'Alt+ArrowDown',
+  zoomOut: 'Ctrl+WheelDown', zoomIn: 'Ctrl+WheelUp', previousPage: 'Alt+ArrowUp', nextPage: 'Alt+ArrowDown', autoRead: 'Alt+KeyS',
   aiSend: '', aiStop: 'Ctrl+Shift+Enter',
   nextTab: 'Ctrl+Tab', previousTab: 'Ctrl+Shift+Tab', closeTab: 'Ctrl+KeyW', split: 'Ctrl+Backslash',
   inkPen: 'Alt+Digit1', inkHighlighter: 'Alt+Digit2', inkUnderline: 'Alt+Digit3',
@@ -166,7 +167,7 @@ export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = Objec
 const LEGACY_GLASS: Record<string, number> = { clear: 85, balanced: 70, rich: 30, solid: 0 }
 export const MAX_GALLERY = 6
 export function defaultPreferences(): AppPreferences {
-  return { version: 4, importMode: 'library', appearance: { theme: 'system', style: 'sketch', sketchAnswerFont: 'mashanzheng', manifold: defaultManifold(), libraryView: 'grid', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] },
+  return { version: 4, importMode: 'library', html: { mode: 'reader', ask: true }, appearance: { theme: 'system', style: 'sketch', sketchAnswerFont: 'mashanzheng', manifold: defaultManifold(), libraryView: 'grid', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] },
     pdf: { initialZoom: 'fit-width', zoomStep: 15, fitOnPanelOverflow: true, openAssistantOnCapture: true, quickAskOnCapture: true, ocr: true, referenceMode: 'rules', pageLayout: 'single', coverAlone: false },
     markdown: { fontSize: 17, contentWidth: 840 }, assistant: { defaultAssistant: 'builtin', customUrl: '', quickPrompts: defaultQuickPrompts(), captureQuestions: defaultCaptureQuestions(), avatar: { kind: 'crab', image: null }, greeting: { style: 'mixed', custom: '' }, predictQuestions: true, predictLevel: 'deep', explainVisual: false, compactK: 200, antigravityAccepted: false }, updates: { autoCheck: true, prerelease: false }, shortcuts: { ...DEFAULT_SHORTCUTS } }
 }
@@ -220,6 +221,8 @@ function record(value: unknown): Record<string, any> { return value && typeof va
 export function normalizePreferences(value: unknown, legacyTheme?: string | null): AppPreferences {
   const defaults = defaultPreferences(), input = record(value)
   if (input.importMode === 'temporary') defaults.importMode = 'temporary'
+  if (input.html?.mode === 'original') defaults.html.mode = 'original'
+  if (input.html?.ask === false) defaults.html.ask = false
   const appearance = record(input.appearance), pdf = record(input.pdf), markdown = record(input.markdown), shortcuts = record(input.shortcuts)
   const assistant = record(input.assistant)
   defaults.assistant.customUrl = customAssistantUrl(assistant.customUrl) ?? ''
@@ -302,6 +305,8 @@ export function normalizePreferences(value: unknown, legacyTheme?: string | null
   // 回车直接发送、Ctrl + Enter 换行成了默认：旧默认的 Ctrl + Enter 发送随之取消。
   if (defaults.shortcuts.aiSend === 'Ctrl+Enter') defaults.shortcuts.aiSend = ''
   for (const { action } of SHORTCUTS) if (!['zoomIn', 'zoomOut'].includes(action) && /Wheel(?:Up|Down)$/.test(defaults.shortcuts[action])) defaults.shortcuts[action] = DEFAULT_SHORTCUTS[action]
+  // 旧设置里 Alt+S 可能已被读者分配，新增动作不能冲掉整组自定义键位。
+  if (shortcuts.autoRead === undefined && SHORTCUTS.some(({ action }) => action !== 'autoRead' && defaults.shortcuts[action] === defaults.shortcuts.autoRead)) defaults.shortcuts.autoRead = ''
   if (shortcutConflicts(defaults.shortcuts).length) defaults.shortcuts = { ...DEFAULT_SHORTCUTS }
   return defaults
 }

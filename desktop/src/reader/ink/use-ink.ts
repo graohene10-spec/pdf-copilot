@@ -121,5 +121,5 @@ export function usePdfInk(options: PdfInkOptions) {
     if (store) releaseInkStore(store)
     store = undefined
   })
-  return { state, toggle, exit, pick, setMode, setColor, undo, clearPage, deleteSelection, schedule: () => layers?.schedule(), hasInk: (page: number) => !!store?.strokes(page).length }
+  return { state, toggle, exit, pick, setMode, setColor, undo, clearPage, deleteSelection, schedule: () => layers?.schedule(), markedPages: () => store?.document.pages.keys() ?? [] }
 }

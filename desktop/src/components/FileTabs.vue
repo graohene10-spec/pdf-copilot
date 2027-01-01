@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { documentIcon } from '../library/document-display'
 import AppIcon from './AppIcon.vue'
 import { vLiquidSelection } from '../ui/liquid-selection'
-import { hold } from '../ui/webview-occlusion'
 import { isConstructivist, attachTabSlider } from '../ui/constructivist'
 const props = defineProps<{ tabs: { id: string; name: string; kind: string; temporary: boolean; phase: string }[]; activeId?: string; group?: string[]; visible?: string[]; libraryOpen?: boolean }>()
 const emit = defineEmits<{
@@ -50,7 +50,7 @@ let resizeObserver: ResizeObserver | undefined
 onMounted(() => { measureFrame(); resizeObserver = new ResizeObserver(measureFrame); const element = stripElement(); if (element) resizeObserver.observe(element) })
 
 /* 拖动标签：在标签条里左右拖动排序；向下拖出标签条，可以放到某一栏的左边或右边并排。 */
-let drag: { id: string; startX: number; startY: number; pointer: number; element: HTMLElement; detached: boolean; ghost?: HTMLElement; release?: () => void } | undefined
+let drag: { id: string; startX: number; startY: number; pointer: number; element: HTMLElement; detached: boolean; ghost?: HTMLElement; moving?: boolean } | undefined
 let suppressClick = false
 function down(event: PointerEvent, id: string) {
   if (drag || event.button !== 0 || (event.target as Element).closest('.close-tab')) return
@@ -64,9 +64,11 @@ function down(event: PointerEvent, id: string) {
 function move(event: PointerEvent) {
   if (!drag || event.pointerId !== drag.pointer) return
   const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY
-  if (!drag.release) {
+  if (!drag.moving) {
     if (Math.hypot(dx, dy) < 6) return
-    drag.release = hold()
+    drag.moving = true
+    if (event.isTrusted) drag.element.setPointerCapture(event.pointerId)
+    drag.element.addEventListener('lostpointercapture', cancel)
     drag.element.classList.add('dragging')
   }
   const bounds = stripElement()?.getBoundingClientRect()
@@ -93,8 +95,8 @@ function finish(event: PointerEvent, cancelled: boolean) {
   window.removeEventListener('pointermove', move)
   window.removeEventListener('pointerup', up)
   window.removeEventListener('pointercancel', cancel)
-  if (!current.release) return
-  current.release()
+  if (!current.moving) return
+  current.element.removeEventListener('lostpointercapture', cancel)
   suppressClick = true; setTimeout(() => { suppressClick = false }, 0)
   current.element.classList.remove('dragging')
   current.ghost?.remove()
@@ -116,7 +118,7 @@ function finish(event: PointerEvent, cancelled: boolean) {
 function up(event: PointerEvent) { finish(event, false) }
 function cancel(event: PointerEvent) { finish(event, true) }
 function click(id: string) { if (!suppressClick) emit('select', id) }
-onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); drag?.ghost?.remove(); drag?.release?.() })
+onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); drag?.ghost?.remove(); drag?.element.removeEventListener('lostpointercapture', cancel) })
 </script>
 
 <template>
@@ -127,8 +129,8 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); window.removeEventListener
       <div v-for="(tab, index) in tabs" :key="tab.id" :data-id="tab.id" class="file-tab" data-glass-interactive="tab" :class="{ selected: tab.id === activeId, grouped: inGroup(tab.id), 'on-screen': (visible || []).includes(tab.id) && tab.id !== activeId }" @mousedown.middle.prevent @auxclick.prevent="$event.button === 1 && emit('close', tab.id)" @contextmenu.prevent="emit('menu', { id: tab.id, x: $event.clientX, y: $event.clientY })" @pointerdown="down($event, tab.id)">
         <button role="tab" :aria-label="tab.name" :aria-description="[tab.temporary ? '临时' : '', inGroup(tab.id) ? '并排组' : '', tab.phase ? (tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中') : ''].filter(Boolean).join('，') || undefined" :aria-selected="tab.id === activeId" :tabindex="tab.id === activeId || (!activeId && index === 0) ? 0 : -1" :data-tip="tab.temporary ? `${tab.name} · 临时` : tab.name" @click="click(tab.id)" @keydown="navigate($event, index)">
           <Transition name="promote">
-            <AppIcon v-if="tab.temporary" :name="tab.kind === 'pdf' ? 'file-temp' : 'markdown-temp'" :size="14" />
-            <AppIcon v-else class="permanent" :name="tab.kind === 'pdf' ? 'file' : 'markdown'" :size="14" />
+            <AppIcon v-if="tab.temporary" :name="documentIcon(tab.kind, true)" :size="14" />
+            <AppIcon v-else class="permanent" :name="documentIcon(tab.kind)" :size="14" />
           </Transition>
           <span>{{ tab.name }}</span><i v-if="tab.phase" class="tab-task" :class="tab.phase" :data-tip="tab.phase === 'queued' ? '阅读助手排队中' : '阅读助手回答中'" aria-hidden="true"></i></button>
         <button class="close-tab" :aria-label="`关闭 ${tab.name} 标签`" :data-tip="`关闭 ${tab.name}`" @click="emit('close', tab.id)"><AppIcon name="close" :size="12" /></button>

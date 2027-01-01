@@ -3,6 +3,7 @@
 // 旧书签只记了整篇的滚动比例：宽度一变，同一个比例就落到别的段落上；它们在 App 里第一次排好版时补上行号。
 // 长段落换宽度后高度不按比例变，part 会差一两行：书签另记那一行第一个字是块里第几个字（offset）和标记线在那一行里往下几像素（dy）。
 // 排版没变就回到原来的像素；变了就停在那个字那一行的上沿。
+import { groupAtY } from './markdown-blocks.ts'
 export type MarkdownMark = { progress?: number; line?: number; part?: number; offset?: number; dy?: number }
 export const MARK_LINE = 20
 
@@ -71,6 +72,17 @@ export function createMarkdownAnchor(reader: AnchorReader) {
     return blocks[high]
   }
   function blockAtTop(top: number) {
+    const groups = reader.heavy && reader.body?.children
+    if (groups && groups.length) {
+      for (let i = groupAtY(groups, top); i >= 0; i--) {
+        const local = groups[i]!.querySelectorAll<HTMLElement>('[data-source-line]')
+        for (let j = local.length - 1; j >= 0; j--) {
+          const block = local[j]!
+          if (Number(block.dataset.sourceLine) > 0 && block.getBoundingClientRect().top <= top) return block
+        }
+      }
+      return reader.sourceBlocks()[0]
+    }
     const blocks = reader.sourceBlocks()
     let low = 0, high = blocks.length - 1
     while (low <= high) {

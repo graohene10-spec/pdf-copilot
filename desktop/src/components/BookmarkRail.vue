@@ -8,7 +8,6 @@
 // 按住书页上的小书签（长按，或者按着拖开）可以挪位置：竖向挪到哪儿它就标记哪儿；横向靠近书页右边会吸上去，
 // 靠近左边也会吸上去并且掉头（燕尾朝左），这也是给书签掉头的办法；两边都不靠就停在松手的地方。
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { hold } from '../ui/webview-occlusion'
 import type { FunctionalComponent } from 'vue'
 import type { BookmarkArt } from '../library/bookmark-art'
 import { isBookmarkBlankTarget } from '../reader/hit-test'
@@ -145,11 +144,32 @@ PageTab.props = ['id']
 
 // ---- 按住书页上的小书签挪位置 ----
 const lift = ref<{ id: string; top: number; left: number; flip: boolean; dock: Dock } | null>(null)
-watch(() => !!lift.value || !!band.value, (moving, _, cleanup) => { if (moving) cleanup(hold()) }, { flush: 'sync' })
+// 捕获指针，让拖动在跨过原生网页时继续。取消、失焦和卸载都清掉选框。
+let cancelDrag: (() => void) | undefined
+function track(event: PointerEvent, move: (next: PointerEvent) => void, finish: (cancelled: boolean) => void) {
+  const target = event.currentTarget as HTMLElement, id = event.pointerId
+  const controller = new AbortController()
+  const options = { capture: true, signal: controller.signal }
+  function end(cancelled: boolean) {
+    controller.abort()
+    cancelDrag = undefined
+    if (target.hasPointerCapture(id)) target.releasePointerCapture(id)
+    finish(cancelled)
+  }
+  const cancel = cancelDrag = () => end(true)
+  window.addEventListener('pointermove', next => { if (next.pointerId === id) move(next) }, options)
+  window.addEventListener('pointerup', next => { if (next.pointerId === id) end(false) }, options)
+  for (const name of ['pointercancel', 'lostpointercapture'] as const) {
+    window.addEventListener(name, next => { if (next.pointerId === id) cancel() }, options)
+  }
+  window.addEventListener('blur', cancel, { signal: controller.signal })
+  window.addEventListener('keydown', key => { if (key.key === 'Escape') cancel() }, options)
+  if (event.isTrusted) target.setPointerCapture(id)
+}
 const SNAP = 26
 let skipClick = false
 function tabDown(mark: Mark, event: PointerEvent) {
-  if (event.button !== 0 || props.editing === mark.id || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (cancelDrag || event.button !== 0 || props.editing === mark.id || event.ctrlKey || event.metaKey || event.shiftKey) return
   const spot = spots.get(mark.id), at = props.place?.(mark.id), paper = (event.currentTarget as HTMLElement).closest<HTMLElement>('.bookmark-sheet')
   if (!spot || !at || !paper) return
   const node = (event.currentTarget as HTMLElement).closest<HTMLElement>('.bookmark')!
@@ -182,19 +202,18 @@ function tabDown(mark: Mark, event: PointerEvent) {
     now.preventDefault()
     if (!pending) pending = requestAnimationFrame(update)
   }
-  const up = () => {
+  const up = (cancelled: boolean) => {
     clearTimeout(hold)
-    if (pending) { cancelAnimationFrame(pending); update() }
-    window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true)
+    if (pending) { cancelAnimationFrame(pending); if (!cancelled) update() }
     const state = lift.value
     lift.value = null
-    if (!active || !state) return
+    if (cancelled || !active || !state) return
     // 松手后紧跟着的那一下 click 不算「跳过去」。
     skipClick = true; setTimeout(() => { skipClick = false }, 0)
     spots.set(mark.id, { top: state.top, left: state.left, inward: false, flip: state.flip, dock: state.dock })
     emit('move', mark.id, { top: state.top - DROP, left: state.left, dock: state.dock, flip: state.flip })
   }
-  window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true)
+  track(event, move, up)
 }
 
 // ---- 选中与框选 ----
@@ -221,7 +240,7 @@ function layerKey(event: KeyboardEvent) {
 let swallow = false
 function paneDown(event: PointerEvent) {
   const box = layer.value?.getBoundingClientRect(), target = event.target as HTMLElement | null
-  if (!box || event.button !== 0 || !target) return
+  if (cancelDrag || !box || event.button !== 0 || !target) return
   if (target.closest('.bookmark')) return
   // 书签旁边的空白：阅读区右缘一条，让开滚动条；底下是书页或别的控件时不算。
   const blank = props.marks.length > 0 && event.clientX >= box.right - 140 && event.clientX <= box.right - 12 && event.clientY >= box.top + 56
@@ -243,13 +262,12 @@ function paneDown(event: PointerEvent) {
       if (rect.left < left + width && rect.right > left && rect.top < top + height && rect.bottom > top) picked.add(node.dataset.mark!)
     }
   }
-  const up = () => {
-    document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', up, true)
+  const up = (cancelled: boolean) => {
     band.value = null; swallow = false
-    if (!moved) picked.clear()
+    if (cancelled || !moved) picked.clear()
     else if (picked.size) layer.value?.focus({ preventScroll: true })
   }
-  document.addEventListener('pointermove', move, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true)
+  track(event, move, up)
 }
 // 框选开始的那一下不让书页开始选字。
 function paneMouseDown(event: MouseEvent) { if (swallow) { event.preventDefault(); event.stopPropagation() } }
@@ -266,6 +284,7 @@ onMounted(() => {
   relayout()
 })
 onBeforeUnmount(() => {
+  cancelDrag?.()
   pane?.removeEventListener('pointerdown', paneDown, true); pane?.removeEventListener('mousedown', paneMouseDown, true)
   resize?.disconnect(); clearInterval(timer)
 })

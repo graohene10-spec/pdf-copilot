@@ -1,8 +1,8 @@
-# 开智 0.10.193
+# 开智 0.10.194
 
-开智是一款 Windows PDF / Markdown 阅读与管理工具，支持并排阅读、同书多开、本机手写标记和 AI 文档问答。界面采用可调节的液态玻璃材质，文档库、阅读进度、设置和对话记录保存在本机。
+开智是一款 Windows PDF / Markdown / HTML 阅读与管理工具，支持并排阅读、同书多开、本机手写标记和 AI 文档问答。界面采用可调节的液态玻璃材质，文档库、阅读进度、设置和对话记录保存在本机。
 
-[下载 0.10.193](https://github.com/graohene10-spec/pdf-copilot/releases/tag/desktop-v0.10.193) · [本版更新](RELEASE_NOTES_0.10.193.md) · [0.7.0 更新](RELEASE_NOTES_0.7.0.md) · [升级指南](docs/UPDATING.md) · [隐私与数据](docs/PRIVACY.md) · [构建与发布](docs/RELEASING.md)
+[下载 0.10.194](https://github.com/graohene10-spec/pdf-copilot/releases/tag/desktop-v0.10.194) · [本版更新](RELEASE_NOTES_0.10.194.md) · [0.7.0 更新](RELEASE_NOTES_0.7.0.md) · [升级指南](docs/UPDATING.md) · [隐私与数据](docs/PRIVACY.md) · [构建与发布](docs/RELEASING.md)
 
 ## 0.7.1 更新
 
@@ -17,13 +17,13 @@
 
 | GitHub 附件 | 用途 |
 | --- | --- |
-| [kaizhi_0.10.193_x64-setup.exe](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.193/kaizhi_0.10.193_x64-setup.exe) | Windows x64 安装版 |
-| [kaizhi_0.10.193_x64-portable.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.193/kaizhi_0.10.193_x64-portable.zip) | 免安装版；解压后运行 `OpenIntelligence-portable/OpenIntelligence.exe` |
-| [kaizhi_0.10.193_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.193/kaizhi_0.10.193_source.zip) | 完整源码，供开发者构建 |
+| [kaizhi_0.10.194_x64-setup.exe](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.194/kaizhi_0.10.194_x64-setup.exe) | Windows x64 安装版 |
+| [kaizhi_0.10.194_x64-portable.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.194/kaizhi_0.10.194_x64-portable.zip) | 免安装版；解压后运行 `OpenIntelligence-portable/OpenIntelligence.exe` |
+| [kaizhi_0.10.194_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.194/kaizhi_0.10.194_source.zip) | 完整源码，供开发者构建 |
 | manifest.json / SHA256SUMS.txt | 文件清单、源码提交和附件校验值 |
 
 1. 安装程序，或将免安装 ZIP 全部解压，保留 `OpenIntelligence.exe` 旁的 `native-host/` 和 `browser-extension/` 文件夹。
-2. 点击左栏「加入文档」、按 `Ctrl + O`，或把多个 PDF / MD / Markdown 文件拖入窗口。也可先打开包内 `samples/` 中的示例。
+2. 点击左栏「加入文档」、按 `Ctrl + O`，或把多个 PDF、Markdown 或 HTML 文件拖入窗口。也可先打开包内 `samples/` 中的示例。
 3. 在「设置 → AI」选择服务商并填写配置；API 服务使用自己的密钥，Codex 使用本机登录。可用服务与协议见下方说明。
 4. 打开文档，点击「阅读助手」，输入问题并发送。需要结合当前页和原文检索时，开启输入区的文档上下文选项。
 5. 设置 → 阅读 → 浏览器 PDF 跳转。点安装扩展，在 Chrome 或 Edge 的开发者模式加载该文件夹。
@@ -40,6 +40,8 @@
 - 页面放大到比阅读区宽时，阅读区底部出现一条玻璃横向滚动条，可拖动或点轨道跳转，范围覆盖整页；`Shift + 滚轮` 和触控板横滑同样可用。
 - 深色主题下，PDF 的文字与线条映射为深灰底、柔白字；识别到的彩色图片和照片保留原色并适度压暗。图片识别延后到滚动停止、浏览器空闲时进行，并缓存结果。
 - Markdown 支持目录、公式、图片、表格、任务列表、源码视图和按原文件行号定位。`Ctrl + 滚轮`、`Ctrl + = / -` 或工具栏 − / ＋ 可缩放整篇文档，文字、图片、公式与表格一起变化；点击百分比恢复 100%。默认字号和内容宽度在「设置 → 阅读」调整。
+- 打开本地 `.html` 或 `.htm` 文件时，默认选中阅读模式，可使用目录、搜索、书签、手写和 AI 问答。选「直接打开」可保留本地样式和图片。两种模式均禁用网页脚本和联网，默认方式和打开提示可在「设置 → 阅读 → HTML」更改。
+- 左键点击右下角进度环或按 `Alt + S` 启停自动阅读。右键选择「连续滑动」或「定时翻页」，预览速度或间隔。普通阅读与 PDF 放映分别记住模式。手动滚动默认会停止自动阅读，可取消勾选「手动滚动时停止」。
 - `Ctrl + F` 聚焦阅读工具栏的搜索框；`Enter / Shift + Enter` 切换下一个 / 上一个结果。PDF 逐页搜索可取消，纯扫描 PDF 需要文字层才能搜索正文。
 - `F11` 进入或退出全屏。普通窗口与全屏均可使用「收起顶栏与侧栏」，左上角保留展开标签；点标签或按 `Ctrl + B` 展开。
 - 开关左栏、顶栏或阅读助手时，阅读区连续跟随面板尺寸变化。适应宽度时拖动助手边缘，页面实时缩放，松手后重新渲染。
@@ -48,7 +50,7 @@
 
 ### 并排阅读与同书多开
 
-点击顶栏「并排阅读」或按 `Ctrl + \`，从已打开标签或文档库选择文档，最多同时显示三栏。PDF 和 Markdown 可混合并排，每栏独立保留工具栏、缩放与阅读位置；也可通过标签右键菜单选择在左侧或右侧并排打开。
+点击顶栏「并排阅读」或按 `Ctrl + \`，从已打开标签或文档库选择文档，最多同时显示三栏。PDF、Markdown 和 HTML 可混合并排，每栏独立保留工具栏、缩放与阅读位置；也可通过标签右键菜单选择在左侧或右侧并排打开。
 
 右键文件标签，选择「在右侧再开一份」，可同时查看同一本书的不同位置。副本共用原文档、AI 对话和手写标记，但各自保留当前工作区内的位置；副本位置不写回文档库。整个并排布局及副本位置不跨重启恢复。
 
@@ -136,7 +138,8 @@ PDF 和 Markdown 的工具栏均提供框选与标记。Markdown 框选会同时
 | 并排阅读 | Ctrl + \ |
 | 下一个 / 上一个标签 | Ctrl + Tab / Ctrl + Shift + Tab |
 | 关闭当前标签 | Ctrl + W |
-| 框选 PDF / Markdown | Alt + Shift + S |
+| 启停自动阅读 | Alt + S |
+| 框选 PDF / Markdown / HTML 阅读模式 | Alt + Shift + S |
 | 标记：钢笔 / 荧光笔 / 下划线 | Alt + 1 / Alt + 2 / Alt + 3 |
 | 添加书签 / 上一个、下一个书签 | Alt + B / Ctrl + ↑、Ctrl + ↓ |
 | 适应宽度 / 缩放 | Ctrl + 0 / Ctrl + 鼠标滚轮 |
@@ -173,7 +176,7 @@ npm test
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 npm run desktop:build
 npm run package:desktop
-node scripts/release-assets.mjs --tag desktop-v0.10.193
+node scripts/release-assets.mjs --tag desktop-v0.10.194
 ```
 
 本机测试使用 release 配置可复用正式构建缓存；CI 当前使用默认测试配置。工具不在 PATH 时可使用 `scripts/build-windows.ps1`。本机构建产物在 `release/` 中使用中文名称；`release/github/` 中整理为上方表格的英文附件名。程序运行时可加 `package:desktop -- --staging` 先输出至 `artifacts/package-staging/`。

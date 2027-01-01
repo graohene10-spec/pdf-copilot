@@ -19,6 +19,21 @@ test('文首留白不需要建全文行号索引，滚动后没有行号也要�
   assert.equal(group.style.containIntrinsicBlockSize, 'auto 842px')
 })
 
+test('长文定位只在命中的分组内读段落，段前空隙仍能找到上一组末段', () => {
+  const measured = []
+  const groups = Array.from({ length: 1000 }, (_, i) => ({
+    getBoundingClientRect: () => ({ top: i * 100 }),
+    querySelectorAll: () => [10, 55].map(y => ({
+      dataset: { sourceLine: String(i * 2 + (y === 10 ? 1 : 2)) },
+      getBoundingClientRect() { measured.push(i); return { top: i * 100 + y } },
+    })),
+  }))
+  const { blockAtTop } = createMarkdownAnchor({ heavy: true, body: { children: groups }, sourceBlocks() { throw Error('全文遍历') } })
+  assert.equal(blockAtTop(75030).dataset.sourceLine, '1501')
+  assert.equal(blockAtTop(75005).dataset.sourceLine, '1500')
+  assert.deepEqual([...new Set(measured)], [750, 749])
+})
+
 test('切走只读到视口底部，测高覆盖整批，按缩放换算并保留小数像素', () => {
   const events = []
   const groups = [450, 600.75, 300].map((height, i) => ({

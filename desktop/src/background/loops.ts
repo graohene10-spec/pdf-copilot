@@ -5,6 +5,10 @@ export const CX_LOOPS = [
   { id: 'diagonal', name: '斜轴透镜' },
   { id: 'subdivide', name: '分割' },
   { id: 'machine', name: '机器造机器' },
+  { id: 'register', name: '套色印刷' },
+  { id: 'balance', name: '悬臂天平' },
+  { id: 'sunrise', name: '百叶日出' },
+  { id: 'weave', name: '纸带织机' },
 ] as const
 export type LoopId = typeof CX_LOOPS[number]['id']
 export const CX_LOOP_IDS: LoopId[] = CX_LOOPS.map(item => item.id)

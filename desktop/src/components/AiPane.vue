@@ -162,7 +162,7 @@ const historyOpen = ref(false)
 const historyScope = ref<'document' | 'all'>('document')
 const everything = ref<ChatState[]>([])
 const loadingAll = ref(false)
-const titles = computed(() => new Map((props.library || []).map(item => [item.id, item.title.replace(/\.(pdf|md|markdown)$/i, '')])))
+const titles = computed(() => new Map((props.library || []).map(item => [item.id, item.title.replace(/\.(pdf|md|markdown|mdown|html?)$/i, '')])))
 async function showAll() {
   historyScope.value = 'all'
   loadingAll.value = true

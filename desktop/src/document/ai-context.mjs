@@ -1,5 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
+import { htmlArticle, decodeHtml } from './html.ts';
 import { isDesktop, library } from '../sdk';
 import { isTemporary } from '../library/temporary';
 import { useSettings } from '../settings';
@@ -15,6 +16,10 @@ export async function openAiContext(descriptor, snapshot, signal) {
   signal.throwIfAborted();
   const bytes = await library.read(descriptor.id);
   signal.throwIfAborted();
+  if (descriptor.kind === 'html') {
+    const { text, headings } = htmlArticle(decodeHtml(bytes), false);
+    return { context: { ...snapshot, text, headings }, close() {} };
+  }
   if (descriptor.kind === 'markdown') return { context: { ...snapshot, text: new TextDecoder().decode(bytes) }, close() {} };
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
   const task = pdfjs.getDocument({ data: bytes, password: documentPassword(descriptor.id), cMapUrl: '/vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/vendor/pdfjs/standard_fonts/', wasmUrl: '/vendor/pdfjs/wasm/' });

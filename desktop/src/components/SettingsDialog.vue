@@ -363,7 +363,7 @@ function restoreAll() { draft.value.shortcuts = { ...DEFAULT_SHORTCUTS }; record
 function resetTab() {
   const defaults = defaultPreferences()
   if (tab.value === 'appearance') { restoreBackground(); draft.value.appearance = defaults.appearance }
-  if (tab.value === 'reading') { draft.value.importMode = defaults.importMode; draft.value.pdf = defaults.pdf; draft.value.markdown = defaults.markdown; bridge.enabled = false }
+  if (tab.value === 'reading') { draft.value.importMode = defaults.importMode; draft.value.html = defaults.html; draft.value.pdf = defaults.pdf; draft.value.markdown = defaults.markdown; bridge.enabled = false }
   if (tab.value === 'shortcuts') restoreAll()
   if (tab.value === 'updates') draft.value.updates = defaults.updates
   status.value = ''
@@ -557,7 +557,13 @@ function failureText(item: RenderFailure) {
             </ol>
             </div>
             <HelpTip>开启 AI 页的「框选快捷提问」时，先显示选区旁的提问气泡。</HelpTip>
-            <h3 class="section-heading">Markdown</h3>
+            <h3 class="section-heading">HTML</h3>
+            <div class="settings-group">
+              <label class="setting-row"><span>默认打开方式</span><select v-model="draft.html.mode" aria-label="HTML 默认打开方式"><option value="reader">阅读模式</option><option value="original">直接打开原网页</option></select></label>
+              <label class="setting-row"><span>打开 HTML 时询问</span><input type="checkbox" v-model="draft.html.ask" /></label>
+            </div>
+            <HelpTip>原网页保留本地样式和图片，禁用脚本和联网。切回阅读模式可使用书签、手写和搜索。</HelpTip>
+            <h3 class="section-heading">Markdown 和 HTML 阅读模式</h3>
             <div class="settings-group">
             <label class="setting-row"><span>默认字号</span><span class="number-control"><input v-model.number="draft.markdown.fontSize" type="number" min="13" max="28" step="1" aria-label="Markdown 默认字号" /><span>px</span></span></label>
             <label class="setting-row"><span>内容宽度</span><span class="number-control"><input v-model.number="draft.markdown.contentWidth" type="number" min="600" max="1400" step="20" aria-label="Markdown 内容宽度" /><span>px</span></span></label>

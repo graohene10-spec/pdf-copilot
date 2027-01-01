@@ -15,6 +15,8 @@ const paths: Record<string, string> = {
   folder: 'M3 6h6l2 2.5h10V19H3z',
   file: 'M14 3H5v18h14V8z M14 3v5h5 M8 13h8 M8 17h6',
   'file-temp': 'M5 9V3h2.5 M12 3h2l5 5v3 M19 17v4h-5 M8.5 21H5v-6 M14 3v5h5 M8 13h8 M8 17h6',
+  html: 'M3 5h18v14H3z M9 9l-3 3 3 3 M15 9l3 3-3 3 M13 8l-2 8',
+  'html-temp': 'M3 9V5h5 M16 5h5v4 M21 15v4h-5 M8 19H3v-4 M9 9l-3 3 3 3 M15 9l3 3-3 3 M13 8l-2 8',
   'markdown-temp': 'M3 9V5h5 M16 5h5v4 M21 15v4h-5 M8 19H3v-4 M6 15V9l3 3 3-3v6 M15 12l2 3 2-3 M17 9v6',
   markdown: 'M3 5h18v14H3z M6 15V9l3 3 3-3v6 M15 12l2 3 2-3 M17 9v6',
   sparkle: 'm12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3z M20 3v4 M18 5h4',

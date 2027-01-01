@@ -147,6 +147,7 @@ export function useReorder(options: ReorderOptions) {
     state.x = event.clientX; state.y = event.clientY
     if (!state.moved) {
       if (Math.hypot(state.x - state.startX, state.y - state.startY) < (options.threshold ?? 6)) return
+      if (event.isTrusted) state.element.setPointerCapture(event.pointerId)
       lift()
     }
     event.preventDefault()

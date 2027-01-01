@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { documentIcon, formatName } from '../library/document-display'
 import AppIcon from './AppIcon.vue'
 
 type Candidate = { id: string; name: string; kind: string; open: boolean }
@@ -52,7 +53,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside, true)
     <div class="split-picker-list" role="listbox" aria-label="可并排的文档">
       <template v-for="group in groups" :key="group.label">
         <p class="split-picker-group">{{ group.label }}</p>
-        <button v-for="item in group.items" :key="item.id" role="option" :aria-selected="flat[cursor]?.id === item.id" :data-active="flat[cursor]?.id === item.id" :disabled="full" @pointerenter="cursor = flat.indexOf(item)" @click="pick(item.id)"><AppIcon :name="item.kind === 'pdf' ? 'file' : 'markdown'" :size="15" /><span>{{ item.name }}</span><em>{{ item.kind === 'pdf' ? 'PDF' : 'MD' }}</em></button>
+        <button v-for="item in group.items" :key="item.id" role="option" :aria-selected="flat[cursor]?.id === item.id" :data-active="flat[cursor]?.id === item.id" :disabled="full" @pointerenter="cursor = flat.indexOf(item)" @click="pick(item.id)"><AppIcon :name="documentIcon(item.kind)" :size="15" /><span>{{ item.name }}</span><em>{{ formatName(item.kind, true) }}</em></button>
       </template>
       <p v-if="!flat.length" class="split-picker-empty">{{ query ? '没有匹配的文档' : '文档库里没有其他文档' }}</p>
     </div>

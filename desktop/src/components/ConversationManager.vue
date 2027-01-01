@@ -597,7 +597,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey, true); clea
         <div v-if="finding" class="cm-hits">
           <button v-for="hit in hits" :key="hit.item.id" type="button" class="cm-hit" :class="{ gone: hit.root.gone }" @click="openHit(hit)">
             <span class="cm-hit-title"><AppIcon v-if="hit.item.branchOf" name="branch" :size="12" /><i v-if="hit.item.learning" class="kind-tag">学习</i><i v-else-if="hit.item.summary" class="kind-tag">总结</i><template v-if="hit.title">{{ hit.title.before }}<mark>{{ hit.title.hit }}</mark>{{ hit.title.after }}</template><template v-else>{{ hit.item.title || '新对话' }}</template></span>
-            <small>{{ hit.root.title.replace(/\.(pdf|md|markdown)$/i, '') }} · {{ Math.ceil(hit.item.messages.length / 2) }} 问 · {{ relative(hit.item.updatedAt) }}</small>
+            <small>{{ hit.root.title.replace(/\.(pdf|md|markdown|mdown|html?)$/i, '') }} · {{ Math.ceil(hit.item.messages.length / 2) }} 问 · {{ relative(hit.item.updatedAt) }}</small>
             <em v-if="hit.snippet">{{ hit.snippet.before }}<mark>{{ hit.snippet.hit }}</mark>{{ hit.snippet.after }}</em>
           </button>
           <p v-if="ready && !hits.length" class="cm-empty">没有找到。</p>

@@ -6,7 +6,7 @@ export type CaptureFrame = { left: number; top: number; width: number; height: n
 export type CaptureSource = 'right' | 'tool'
 export type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame; captureSource?: CaptureSource }
 export type SelectionPayload = { documentId: string; selection: DocumentSelection }
-export type OpenTab = { doc: Doc; view?: View; selection?: DocumentSelection }
+export type OpenTab = { doc: Doc; view?: View; selection?: DocumentSelection; htmlMode?: 'reader' | 'original' }
 export type ReaderEntry = { id: string; doc: Doc; size: number; graph?: import('../graph/document').GraphPointer; bindings: ReturnType<typeof createReaderBindings> }
 export type AiPanel = { key: string; doc: string | null; conversation?: string; width: number; side?: number }
 

@@ -2,7 +2,7 @@
 // GPU 进程仍与界面共享，不能仅靠 Worker 隔离合成开销，所以每帧提交给显卡的东西要少。
 // 界面只在换画面、尺寸或颜色变了、需要暂停 / 继续时发消息过来；每一帧由这里自己的 requestAnimationFrame 驱动。
 import { sketchById, resetSprites, type Painter } from './scenes'
-import { createRacksGL, racksGLAvailable, type RacksGL } from './racks-gl'
+import { createRacksGL, type RacksGL } from './racks-gl'
 
 const scope = self as any
 let canvas: any, context: any, painter: Painter | undefined
@@ -45,14 +45,19 @@ function halt() { if (frame) scope.cancelAnimationFrame(frame); frame = 0; nextF
 scope.onmessage = ({ data }: MessageEvent) => {
   if (data.type === 'init') {
     canvas = data.canvas
-    // 一张画布只能要一种上下文，要了 WebGL 就换不回二维：先在别的小画布上试过着色器能编，才在这张上要。
-    // plain：界面那边说这次只用二维（上一次 WebGL 出过错）。software：没有显卡加速时也用 WebGL（只在自测时开）。
-    if (!data.plain && racksGLAvailable(Boolean(data.software))) {
-      gl = createRacksGL(canvas, Boolean(data.software))
-      if (!gl) { scope.postMessage({ type: 'plain' }); return }
-      canvas.addEventListener?.('webglcontextrestored', () => { resetSprites(); draw(performance.now()); loop() })
+    // 直接在目标画布上编译一次。无法创建 WebGL 时原画布可以改用二维；
+    // 已占用 WebGL 上下文但编译失败时，沿用原来的换画布恢复流程。
+    if (!data.plain) {
+      try { gl = createRacksGL(canvas, Boolean(data.software)) } catch { gl = null }
+    }
+    if (gl) {
+      canvas.addEventListener?.('webglcontextrestored', () => {
+        if (gl?.lost()) { halt(); scope.postMessage({ type: 'plain' }); return }
+        resetSprites(); draw(performance.now()); loop()
+      })
     } else {
       context = canvas.getContext('2d')
+      if (!context) { scope.postMessage({ type: 'plain' }); return }
       canvas.addEventListener?.('contextrestored', () => { resetSprites(); draw(performance.now()) })
     }
   } else if (data.type === 'scene') {

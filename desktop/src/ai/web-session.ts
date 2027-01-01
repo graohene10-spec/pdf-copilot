@@ -63,10 +63,10 @@ export function createWebSession(api: Bridge, background: () => Background) {
     return api.destroy(current.id)
   }
 
-  async function hide(page: Page) {
-    await api.visible(page.id, false, page.background)
+  async function hide(page: Page, temporary = false) {
+    await api.visible(page.id, false, page.background, temporary)
     page.bounds = undefined
-    page.sleeping = page.phase !== 'loading'
+    page.sleeping = !temporary && page.phase !== 'loading'
   }
 
   async function reconcile(turn: number) {
@@ -111,7 +111,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
       hostLabel.value = assistantHostLabel(page.site, page.url, page.host)
     }
     if (!rect || !hasWebContent(phase.value)) {
-      if (page.bounds) await hide(page)
+      if (page.bounds) await hide(page, !rect && hasWebContent(phase.value))
       return
     }
     if (page.bounds === rect) return
@@ -188,7 +188,7 @@ export function createWebSession(api: Bridge, background: () => Background) {
       await queue
       if (!current() || performance.now() >= deadline || phase.value === 'failed') return
       const page = pages.get(site)
-      if (turn === revision && page && rect && page.bounds === rect && page.phase === 'ready') {
+      if (turn === revision && page && rect && !rect.cutouts?.length && page.bounds === rect && page.phase === 'ready') {
         await api.paste(page.id).catch(() => { /* 登录窗或焦点变化，保留剪贴板 */ })
         return
       }

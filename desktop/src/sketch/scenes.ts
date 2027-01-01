@@ -306,11 +306,15 @@ function cayley(): Painter {
   const inner: [number, number][] = []
   centres.forEach((p, i) => centres.forEach((q, j) => { if (j > i && Math.hypot(...sub(p, q)) < .56) inner.push([i, j]) }))
   const walk = [0], word: string[] = []
+  // 步数不能用会截短的轨迹长度表示。长时间隐藏后只需重建能看到的尾迹。
+  let completed = 0
   return env => {
     const c = env.context, STEP = 2800, steps = Math.floor(env.t / STEP)
-    while (walk.length - 1 < steps) {
+    if (steps - completed > 40) completed = steps - 40
+    while (completed < steps) {
       const here = walk.at(-1)!, useFlip = word.at(-1) !== 'a' && Math.random() < .45
       walk.push(useFlip ? flip[here]! : next[here]!); word.push(useFlip ? 'a' : 'b')
+      completed++
       if (walk.length > 40) { walk.splice(0, 20); word.splice(0, 20) }
     }
     const core = new Layers(env.project)
@@ -576,8 +580,9 @@ function tree(): Painter {
     const keys = new Set<number>(); const collect = (node: RedBlack | null) => { if (node) { keys.add(node.key); collect(node.left); collect(node.right) } }
     collect(root)
     if (keys.size >= FULL) { root = null; shots.push({ nodes: new Map(), note: '', focus: -1 }); return }
-    let key = 0
-    do key = 1 + Math.floor(Math.random() * 98); while (keys.has(key))
+    // 从未使用的键中等概率抽取，避免反复碰到同一键时一直重抽。
+    let rank = Math.floor(Math.random() * (98 - keys.size)), key = 1
+    for (; key < 98; key++) if (!keys.has(key) && rank-- === 0) break
     insert(key)
   }
   shots.push({ nodes: new Map(), note: '', focus: -1 })
@@ -665,14 +670,69 @@ export function rackFront(paper: string, ink: string, size: number, high?: numbe
   return canvas
 }
 
+// 机柜动画的两种后端共用波形。35 秒一个波，寿命 50 秒，同时至多两个。
+// 对整排先做一次范围判断，跳过波尚未到达或已经退去的上千个机柜。
+export function rackWaves() {
+  const SPEED = .09, EVERY = 35000, LIFE = 50
+  let waveIndex = -1
+  let events: { kind: number; born: number; x: number; z: number; nx: number; nz: number; centre: number }[] = []
+  return (t: number, focal: number) => {
+    const seconds = t / 1000, latest = Math.floor(t / EVERY)
+    if (latest !== waveIndex) {
+      waveIndex = latest
+      events = [latest, latest - 1].filter(k => k >= 0).map(k => {
+        const born = k * EVERY / 1000, angle = (hash(k * 3.7 + 5) - .5) * .7 + (hash(k * 1.9 + 7) < .5 ? 0 : Math.PI), pick = hash(k * 5.1 + .3)
+        return { kind: pick < .22 ? 0 : pick < .86 ? 1 : 2, born, x: (hash(k * 2.3 + 1) - .5) * 36, z: born * SPEED + 12 + hash(k * 2.3 + 2) * 30, nx: Math.sin(angle), nz: Math.cos(angle), centre: born * SPEED + 45 }
+      })
+    }
+    const waves = events.map(event => {
+      const age = seconds - event.born
+      return { ...event, age, gain: smooth(age / 7) * smooth((LIFE - age) / 10), ringZ: 0, planeZ: 0 }
+    }).filter(wave => wave.gain > .001)
+    const swell = waves.reduce((sum, wave) => sum + (wave.kind === 0 ? .42 : wave.kind === 1 ? .37 : .62) * wave.gain, 0)
+    const timePhase = .13 * seconds, calmFrom = .56 * focal * .6 / 16
+    let rowPhase = 0, rowCalm = 1
+    const active: typeof waves = []
+    function beginRow(world: number, z: number, maxX: number) {
+      rowPhase = .05 * world
+      rowCalm = Math.min(1, (calmFrom / z) ** 2)
+      active.length = 0
+      for (const wave of waves) {
+        wave.ringZ = world - wave.z
+        wave.planeZ = (world - wave.centre) * wave.nz
+        // 平面波的有效带宽为 3×14，环形波距波峰超过 3×9 时也恒为零。
+        if (wave.kind === 1
+          ? Math.abs(wave.planeZ + 80 - 2.9 * wave.age) > 42 + Math.abs(wave.nx) * maxX
+          : Math.abs(wave.ringZ) > 27 + 1.7 * wave.age) continue
+        active.push(wave)
+      }
+    }
+    const ring = (x: number, z: number, age: number) => {
+      const d = Math.sqrt(x * x + z * z) - 1.7 * age, q = d / 9
+      return q > -3 && q < 3 ? Math.cos(.5 * d) * Math.exp(-q * q) : 0
+    }
+    function height(x: number) {
+      let y = 0
+      for (const wave of active) {
+        if (wave.kind === 0) y += .42 * wave.gain * ring(x - wave.x, wave.ringZ, wave.age)
+        else if (wave.kind === 1) {
+          const d = x * wave.nx + wave.planeZ + 80 - 2.9 * wave.age, q = d / 14
+          if (q > -3 && q < 3) y += .37 * wave.gain * Math.cos(.4 * d) * Math.exp(-q * q)
+        } else y += .31 * wave.gain * (ring(x - wave.x - 7, wave.ringZ, wave.age) + ring(x - wave.x + 7, wave.ringZ, wave.age))
+      }
+      return y * rowCalm + .04 * Math.sin(.09 * x + rowPhase + timePhase)
+    }
+    return { camera: seconds * SPEED, hasWaves: waves.length > 0, calmFrom, swell, beginRow, height }
+  }
+}
+
 function racks(): Painter {
-  const WIDE = .6, DEEP = 1.2, PITCH = 2.9, TALL = 2.25, EYE = 5.6, SPEED = .09, EVERY = 35000, LIFE = 50
+  const WIDE = .6, DEEP = 1.2, PITCH = 2.9, TALL = 2.25, EYE = 5.6
+  const wavesAt = rackWaves()
   // 一个机柜的正面，照着 GB300 画：黑色的框，顶上一小块圆角的窗（交换机与线缆），下面一大块圆角的窗——里面是一层层计算托盘，上半截右侧垂着一束束线缆；窗与窗之间、最底下是深色的电源框。
   // 按宽度分档各画一张（16、32、64…像素宽），细节随大小多起来：先是框和两块窗，再是托盘线，最大才有线缆、把手、电源小格。
   const fronts = new Map<string, HTMLCanvasElement>()
   let epoch = spriteEpoch
-  let waveIndex = -1
-  let events: { kind: number; born: number; x: number; z: number; nx: number; nz: number; centre: number }[] = []
   const drawFront = rackFront
   return env => {
     const { x: left, y: top, w, h } = env.full
@@ -685,36 +745,7 @@ function racks(): Painter {
     const shade = blend(env.paper, env.ink, .16), stroke = blend(env.paper, env.ink, .25)
     const nearest = Math.max(2.2, focal * (EYE - TALL - .9) / (h * .5)), FAR = Math.sqrt(focal * (EYE - TALL) * PITCH / 1.5), skyline = sy(TALL, FAR), c = env.context, fade = env.fade
     {
-      const seconds = env.t / 1000, camera = seconds * SPEED, latest = Math.floor(env.t / EVERY)
-      // 波：每隔一阵在随机的地方来一个，形状随机——一滴水的圆环、从画面外推进来的平面波、两滴水的干涉。振幅从零慢慢起来，最后慢慢平息。
-      // 每 35 秒来一个，一个波活 50 秒，最多两个叠着，而且叠的那 15 秒正好是前一个在平息、后一个刚起来；振幅从零慢慢起来、慢慢平息，波长长、走得慢——云卷云舒，不是惊涛骇浪。
-      if (latest !== waveIndex) {
-        waveIndex = latest
-        events = [0, 1].map(k => latest - k).filter(k => k >= 0).map(k => {
-          // 平面波多数前后走（朝着镜头来或往远处去），波峰是横着的一道道，远处看是一排排整齐地起伏，不会斜着露出大片柜子正面。
-          const born = k * EVERY / 1000, angle = (hash(k * 3.7 + 5) - .5) * .7 + (hash(k * 1.9 + 7) < .5 ? 0 : Math.PI), pick = hash(k * 5.1 + .3)
-          return { kind: pick < .22 ? 0 : pick < .86 ? 1 : 2, born, x: (hash(k * 2.3 + 1) - .5) * 36, z: born * SPEED + 12 + hash(k * 2.3 + 2) * 30, nx: Math.sin(angle), nz: Math.cos(angle), centre: born * SPEED + 45 }
-        })
-      }
-      const waves = events.map(event => {
-        const age = seconds - event.born
-        return { ...event, age, gain: smooth(age / 7) * smooth((LIFE - age) / 10), ringZ: 0, planeZ: 0 }
-      }).filter(wave => wave.gain > .001)
-      const timePhase = .13 * seconds
-      const ring = (x: number, z: number, age: number) => { const d = Math.hypot(x, z) - 1.7 * age, q = d / 9; return q > -3 && q < 3 ? Math.cos(.5 * d) * Math.exp(-q * q) : 0 }
-      // 波越近越高：远处的排在屏幕上只隔几个像素，同样高的波会把一排排柜顶线挤到几乎重叠，细线扎堆，一动就像摩尔纹。
-      // 所以每一排的波高按距离收小（机柜还画成一个个的近处不变，再远按距离的平方降下去），像浪靠岸才涌起来。
-      const calmFrom = .56 * focal * WIDE / 16
-      let rowPhase = 0, rowCalm = 1
-      const height = (x: number) => {
-        let y = 0
-        for (const wave of waves) {
-          if (wave.kind === 0) y += .42 * wave.gain * ring(x - wave.x, wave.ringZ, wave.age)
-          else if (wave.kind === 1) { const d = x * wave.nx + wave.planeZ + 80 - 2.9 * wave.age, q = d / 14; if (q > -3 && q < 3) y += .37 * wave.gain * Math.cos(.4 * d) * Math.exp(-q * q) }
-          else y += .31 * wave.gain * (ring(x - wave.x - 7, wave.ringZ, wave.age) + ring(x - wave.x + 7, wave.ringZ, wave.age))
-        }
-        return y * rowCalm + .04 * Math.sin(.09 * x + rowPhase + timePhase)
-      }
+      const { camera, hasWaves, beginRow, height } = wavesAt(env.t, focal)
       c.strokeStyle = env.ink; c.lineJoin = 'round'
       for (let row = Math.floor((camera + FAR) / PITCH); row * PITCH - camera > nearest; row--) {
         const world = row * PITCH, z = world - camera, half = z * (w / 2) / focal + WIDE
@@ -726,14 +757,10 @@ function racks(): Painter {
         if (want > 1) weight *= clamp(2 - want / (row & -row || 1024), 0, 1)
         if (weight < .02) continue
         const coarse = want > 1, line = (coarse ? .1 : .25 * clamp(spacing / 8, .4, 1)) * weight * fade, solid = fade * weight ** .6, shift = hash(row) * WIDE, back = z + DEEP
-        // Reuse row-invariant terms without changing the arithmetic order of the
-        // wave itself. Heights, perspective and all visible primitives stay exact.
-        rowPhase = .05 * world
-        rowCalm = Math.min(1, (calmFrom / z) ** 2)
-        for (const wave of waves) { wave.ringZ = world - wave.z; wave.planeZ = (world - wave.centre) * wave.nz }
+        beginRow(world, z, half + 2 * Math.max(WIDE * 3, z * .03))
         if (pixels <= 16) {
           // 中景、远景：一排机柜连成一道墙，轮廓沿着柜顶的后沿走，前沿另描一条线。机柜还分得清时是一个个方头，再远就连成起伏的一线。
-          const blocky = pixels > 6, sides = new Path2D(), step = blocky ? WIDE : Math.max(WIDE * 3, z * .03), from = Math.floor((-half - shift) / step) * step + shift, body = new Path2D(), edges = new Path2D(), wall = new Path2D(), ribs = waves.length && pixels > 2 ? new Path2D() : null
+          const blocky = pixels > 6, sides = new Path2D(), step = blocky ? WIDE : Math.max(WIDE * 3, z * .03), from = Math.floor((-half - shift) / step) * step + shift, body = new Path2D(), edges = new Path2D(), wall = new Path2D(), ribs = hasWaves && pixels > 2 ? new Path2D() : null
           body.moveTo(sx(from, back), sy(0, z)); wall.moveTo(sx(from, z), sy(0, z))
           for (let x = from, first = true; x <= half + step; x += step, first = false) {
             const lift = height(x + step / 2) + TALL, y = sy(lift, z), behind = sy(lift, back)

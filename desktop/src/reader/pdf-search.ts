@@ -181,6 +181,7 @@ export function usePdfSearch(host: SearchHost) {
     if (searchQuery.value && !searchComplete) void runSearch()
   }
   function pruneHighlights() {
+    if (!searchMatches.value.length) return
     host.container?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!host.viewer!.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() })
   }
 

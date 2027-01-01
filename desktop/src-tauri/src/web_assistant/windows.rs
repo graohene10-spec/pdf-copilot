@@ -14,6 +14,7 @@ use webview2_com::{
 };
 use ::windows::{
     core::{w, Interface, BOOL, HSTRING, PWSTR},
+    Win32::{Foundation::HWND, Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_DIFF, RGN_ERROR, SetWindowRgn}, UI::WindowsAndMessaging::GetParent},
     Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
@@ -156,7 +157,60 @@ fn observe(controller: &ICoreWebView2Controller, core: &ICoreWebView2, app: AppH
     Ok(())
 }
 
-pub async fn visible(view: &Webview, page: Arc<Page>, show: bool, background: [u8; 3]) -> Result<()> {
+// 成功调用 SetWindowRgn 后所有权移交 Windows。失败和临时区域都由此处释放。
+struct Region(HRGN);
+impl Drop for Region {
+    fn drop(&mut self) { unsafe { let _ = DeleteObject(self.0.into()); } }
+}
+
+fn region(width: i32, height: i32, cuts: &[[i32; 4]]) -> Result<Region> {
+    unsafe {
+        let area = Region(CreateRectRgn(0, 0, width, height));
+        if area.0.is_invalid() { return Err("invalid assistant region".into()); }
+        for &[left, top, right, bottom] in cuts {
+            if left < 0 || top < 0 || right > width || bottom > height || left >= right || top >= bottom {
+                return Err("invalid assistant clipping rectangle".into());
+            }
+            let part = Region(CreateRectRgn(left, top, right, bottom));
+            if part.0.is_invalid() || CombineRgn(Some(area.0), Some(area.0), Some(part.0), RGN_DIFF) == RGN_ERROR {
+                return Err("unable to clip assistant".into());
+            }
+        }
+        Ok(area)
+    }
+}
+
+pub async fn clip(view: &Webview, width: i32, height: i32, cuts: Vec<[i32; 4]>) -> Result<()> {
+    let owner = view.window().hwnd().map_err(error)?.0 as usize;
+    on_ui(view, move |native| unsafe {
+        let mut child = HWND::default();
+        native.controller().ParentWindow(&mut child).map_err(error)?;
+        // Wry 为每个 WebView2 建立独立容器。绝不裁剪主窗口。
+        if child.0 as usize == owner || GetParent(child).map_err(error)?.0 as usize != owner {
+            return Err("unexpected assistant container".into());
+        }
+        let area = if cuts.is_empty() { None } else { Some(region(width, height, &cuts)?) };
+        if SetWindowRgn(child, area.as_ref().map(|a| a.0), true) == 0 {
+            return Err("unable to update assistant region".into());
+        }
+        std::mem::forget(area);
+        Ok(())
+    }).await
+}
+
+#[test]
+fn assistant_frame_only_excludes_the_selection_edges() {
+    use ::windows::Win32::Graphics::Gdi::PtInRegion;
+    let area = region(400, 600, &[[0, 90, 151, 92], [149, 90, 151, 280], [0, 278, 151, 280]]).unwrap();
+    unsafe {
+        assert!(!PtInRegion(area.0, 50, 91).as_bool());
+        assert!(PtInRegion(area.0, 50, 150).as_bool());
+        assert!(PtInRegion(area.0, 300, 150).as_bool());
+    }
+    assert!(region(400, 600, &[[-1, 0, 40, 9]]).is_err());
+}
+
+pub async fn visible(view: &Webview, page: Arc<Page>, show: bool, background: [u8; 3], temporary: bool) -> Result<()> {
     let child = view.clone();
     on_ui(view, move |native| unsafe {
         let controller = native.controller();
@@ -171,6 +225,9 @@ pub async fn visible(view: &Webview, page: Arc<Page>, show: bool, background: [u
             }
             core.Resume().map_err(error)?;
             child.show().map_err(error)?;
+        } else if temporary {
+            // 临时让位给弹窗，避免 TrySuspend 的异步完成晚于下一次 Resume。
+            child.hide().map_err(error)?;
         } else {
             child.hide().map_err(error)?;
             if let Ok(memory) = memory {

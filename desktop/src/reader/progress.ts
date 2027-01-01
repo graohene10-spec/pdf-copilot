@@ -25,7 +25,7 @@ export function createReaderProgress({ library, getDocument, getReader, updateLo
   /** 记下这一份 Markdown 现在读到的那个字（阅读器还在时；查看源码时量不出来就忘掉，回到按比例）。返回记录有没有变。 */
   function keepMarkdownAnchor(id: string, progress: number | undefined) {
     const instance = getReader(id)
-    if (!instance?.getViewState || progress === undefined || getDocument(id)?.kind !== 'markdown') return false
+    if (!instance?.getViewState || progress === undefined || !['markdown', 'html'].includes(getDocument(id)?.kind || '')) return false
     const view = instance.getViewState() as MdView | undefined
     if (view?.line && view.offset !== undefined) markdownAnchors[id] = { line: view.line, part: view.part, offset: view.offset, dy: view.dy, progress }
     else if (markdownAnchors[id]) delete markdownAnchors[id]
@@ -34,7 +34,7 @@ export function createReaderProgress({ library, getDocument, getReader, updateLo
   }
   /** 打开时用的起点：比例和记下这个字时一样（期间没在别处改过位置），就带上这个字。 */
   function markdownStart(doc: Doc) {
-    const anchor = doc.kind === 'markdown' ? markdownAnchors[doc.id] : undefined
+    const anchor = doc.kind !== 'pdf' ? markdownAnchors[doc.id] : undefined
     return anchor && Math.abs(anchor.progress - (doc.progress || 0)) < 1e-6 ? { line: anchor.line, part: anchor.part, offset: anchor.offset, dy: anchor.dy, progress: anchor.progress } : undefined
   }
   async function flushProgress() {

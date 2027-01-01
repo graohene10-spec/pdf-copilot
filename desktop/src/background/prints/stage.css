@@ -1,0 +1,41 @@
+.cx-print {
+  --paper: var(--canvas, #efebe3);
+  --black: var(--ink, #161412);
+  --vermilion: var(--accent, #c3301b);
+  --k: color-mix(in srgb, var(--black) 29%, var(--paper));
+  --r: color-mix(in srgb, var(--vermilion) 49%, var(--paper));
+  --fine: color-mix(in srgb, var(--black) 18%, var(--paper));
+  --wash: color-mix(in srgb, var(--black) 6%, var(--paper));
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+  container-type: size;
+  background: var(--paper);
+  pointer-events: none;
+}
+[data-theme='dark'] .cx-print {
+  --k: color-mix(in srgb, var(--black) 23%, var(--paper));
+  --r: color-mix(in srgb, var(--vermilion) 43%, var(--paper));
+  --fine: color-mix(in srgb, var(--black) 15%, var(--paper));
+}
+.machine-background.preview .cx-print {
+  --k: color-mix(in srgb, var(--black) 44%, var(--paper));
+  --r: color-mix(in srgb, var(--vermilion) 66%, var(--paper));
+}
+.cx-plate {
+  position: absolute;
+  width: min(100cqw, 112cqh);
+  aspect-ratio: 10 / 9;
+  right: max(0px, 27cqw - 56cqh);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.cx-plate div { position: absolute; }
+.cx-plate svg { display: block; width: 100%; height: 100%; fill: var(--k); }
+.cx-plate .red { fill: var(--r); }
+.cx-plate .paper { fill: var(--paper); }
+.cx-plate .wash { fill: var(--wash); }
+.cx-plate .rule { fill: none; stroke: var(--fine); stroke-width: 1.6; }
+.cx-plate .line { fill: none; stroke: var(--k); stroke-width: 2.5; }
+.cx-plate .key { fill: none; stroke: var(--r); stroke-width: 3; }

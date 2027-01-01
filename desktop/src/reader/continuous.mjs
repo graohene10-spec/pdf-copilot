@@ -2,12 +2,12 @@ import { PageWindow } from './page-window.mjs';
 import { stopGlide } from './glide.mjs';
 import { readPageText } from './page-text.mjs';
 import { clamp, renderPixelRatio, snapToDevice } from './geometry.mjs';
-import { PAGE_GAP, visiblePage } from './scroll-layout.mjs';
+import { PAGE_GAP, visiblePage, viewportPages } from './scroll-layout.mjs';
 import { installDarkFilter, imageUnits, classifyImages, photoLayer, releasePhotoLayer } from './dark-pages.mjs';
 
 // 每页位图的像素上限。原来是 400 万：A4 页面只要在屏幕上宽过 1680 个物理像素（2K、4K 屏加上 125%～200% 缩放，
 // 铺满阅读区时很容易超过）就画不到屏幕的分辨率，再被拉伸显示，字是糊的。现在是 1200 万（A4 约 2900 像素宽），
-// 五页窗口加一张重画用的缓冲，最多 7200 万像素；只有页面真的铺得那么大时才会用到。
+// 以五张大页和一张缓冲为总预算。缩小时可用同样的预算覆盖更多小页。
 // Inactive tabs retain only their current committed page, with no background raster work.
 export const DESKTOP_RENDERED_PAGES = 5;
 export const DESKTOP_PAGE_PIXELS = 12_000_000;
@@ -56,7 +56,15 @@ export class ContinuousPdfViewer extends PageWindow {
     this.photoCache = new Map();
     // 读像素会让浏览器等显卡把活干完：正在滚动时一律推迟，停下来、空闲了再做。
     this.lastScroll = 0;
-    options.container.addEventListener('scroll', () => { this.lastScroll = performance.now(); }, { passive: true });
+    this.scrollDirection = 0;
+    options.container.addEventListener('scroll', () => {
+      const top = this.container.scrollTop, now = performance.now();
+      const delta = top - (this.lastTop ?? 0);
+      if (delta) this.scrollDirection = Math.sign(delta);
+      if (Math.abs(delta) >= Math.min(40, Math.max(6, now - this.lastScroll))) this.fastUntil = now + 110;
+      this.lastTop = top;
+      this.lastScroll = now;
+    }, { passive: true });
   }
 
   setDocument(pdf) {
@@ -184,6 +192,51 @@ export class ContinuousPdfViewer extends PageWindow {
     return [first, first + 1].filter(page => page <= this.slots.length && (this.rowFirst[page] || page) === first).map(page => this.slots[page - 1]);
   }
 
+  desiredPages(number, top) {
+    if (this.present) {
+      this.visiblePages = new Set([number]);
+      return super.desiredPages(number, top);
+    }
+    const visible = viewportPages(this.offsets, this.heights, top - this.stack.offsetTop, this.container.clientHeight);
+    this.visiblePages = new Set(visible);
+    const count = this.pdf.numPages;
+    const direction = this.scrollDirection || 1;
+    const columns = this.spread.enabled ? 2 : 1;
+    const extra = Math.max(columns, Math.ceil(visible.length / 2));
+    const desired = new Set([number]);
+    if (columns === 2 && this.rowFirst[number + 1] === number) desired.add(number + 1);
+    for (const page of visible) desired.add(page);
+    const limit = Math.min(count, Math.max(this.maxRenderedPages, desired.size + extra + columns));
+    const low = visible[0] ?? number, high = visible.at(-1) ?? number;
+    // 先覆盖整屏，再沿滚动方向多预取半屏，反向仍有回滚余量。
+    const prefetch = (step, target) => {
+      let page = step > 0 ? high : low;
+      while (desired.size < target) {
+        page += step;
+        if (page < 1 || page > count) break;
+        desired.add(page);
+      }
+    };
+    prefetch(direction, desired.size + Math.max(extra, Math.ceil((limit - desired.size) / 2)));
+    prefetch(-direction, limit);
+    if (desired.size < limit) prefetch(direction, limit);
+    // 极宽的横页可能同时有多页达到单页上限，按可见页数预留最低份额。
+    this.visiblePixelLimit = DESKTOP_PAGE_PIXELS;
+    if (this.visiblePages.size > DESKTOP_RENDERED_PAGES) {
+      this.visiblePixelLimit = Math.floor((DESKTOP_CANVAS_PIXELS - DESKTOP_PAGE_PIXELS) / this.visiblePages.size);
+    }
+    // 预留一次重画的空间。混排页面在实际分配画布时还要按实测尺寸复核。
+    let remaining = DESKTOP_CANVAS_PIXELS - DESKTOP_PAGE_PIXELS;
+    const ratio = globalThis.devicePixelRatio || 1;
+    return [...desired].filter(page => {
+      const size = this.sizes.get(page) || this.defaultSize;
+      const pixels = Math.min(this.visiblePixelLimit, Math.ceil(size.width * this.displayScale * ratio) * Math.ceil(size.height * this.displayScale * ratio));
+      if (pixels > remaining && page !== number && !this.visiblePages.has(page)) return false;
+      remaining -= pixels;
+      return true;
+    });
+  }
+
   updateWindow(number) {
     if (this.suspended) return;
     // 双页时以一行的左页作为「当前页」：页码、目录与进度都指向这一行。
@@ -195,36 +248,55 @@ export class ContinuousPdfViewer extends PageWindow {
       }
       number = this.rowFirst[number] || number;
     }
-    const previous = this.currentPage;
     super.updateWindow(number);
-    const painting = this.paintCurrentJob?.view;
-    if (previous !== this.currentPage && painting && painting.number !== this.currentPage && !painting.disposed) {
-      ++painting.renderVersion;
-      this.cancelPending(painting);
-      painting.requestedScale = painting.paintedScale || this.pageScale(painting.number);
-      painting.ready = !!painting.paintedScale;
-    }
+    // 跨过一页的中线时，相邻页往往仍在屏内。只取消已被窗口淘汰的页。
+    if (this.pendingZoom && this.pendingZoom.view.number !== this.currentPage) this.cancelDeferredZoom();
+    void this.drainPaintJobs();
+  }
+
+  // 小页同时允许两次 PDF.js 请求，让 worker 解析下一页时本页已能绘图。
+  // 全尺寸重画、面板过渡和 DOM 文字层都维持串行，避免在同一帧挤入多个重任务。
+  smallRaster(job) {
+    if (job.layers || job.args[4] || this.present || !(this.visiblePages?.size >= 4)) return false;
+    const size = this.sizes.get(job.view.number) || this.defaultSize;
+    return size.width * size.height * (job.args[2] * (globalThis.devicePixelRatio || 1)) ** 2 < 1_000_000;
   }
 
   async drainPaintJobs() {
-    if (this.paintRunning) return;
-    this.paintRunning = true;
+    const running = this.activeJobs ??= new Set();
+    if (running.size >= 2) return;
     try {
       while (this.paintJobs.length) {
-        // Navigation/zoom always wins over neighboring-page prefetch. The
-        // queue cannot trap the current page behind four expensive rasters.
-        this.paintJobs.sort((a, b) => Math.abs(a.view.number - this.currentPage) - Math.abs(b.view.number - this.currentPage));
+        const delay = (this.fastUntil || 0) - performance.now();
+        const rank = job => {
+          const number = job.view.number, delta = number - this.currentPage;
+          if (!delta && (!job.layers || this.explicitPosition)) return -1;
+          const visible = this.visiblePages?.has(number);
+          const tier = job.layers ? (delay > 0 ? 4 : visible ? 1 : 3) : visible ? 0 : 2;
+          return tier * ((this.pdf?.numPages ?? 0) + 1) + Math.abs(delta) + (delta * this.scrollDirection < 0 ? .5 : 0);
+        };
+        this.paintJobs.sort((a, b) => rank(a) - rank(b));
+        if (running.size && (!this.smallRaster(this.paintJobs[0]) || !this.smallRaster(running.values().next().value))) return;
+        if (delay > 0 && this.paintJobs[0].layers && !this.explicitPosition) {
+          clearTimeout(this.layerTimer);
+          this.layerTimer = setTimeout(() => this.drainPaintJobs(), delay + 1);
+          break;
+        }
         const job = this.paintJobs.shift();
-        this.paintCurrentJob = job;
-        try { job.resolve(await this.paintBuffered(...job.args)); }
+        running.add(job);
+        try {
+          if (job.layers) { await job.layers(); job.resolve(); }
+          else {
+            const layers = await this.paintBuffered(...job.args);
+            if (layers && !job.view.disposed && job.view.renderVersion === job.args[1]) { job.layers = layers; this.paintJobs.push(job); }
+            else job.resolve();
+          }
+        }
         catch (error) { job.reject(error); }
-        finally { this.paintCurrentJob = null; }
+        finally { running.delete(job); }
       }
     } finally {
-      this.paintRunning = false;
-      // A canceled speculative job may still belong to the new five-page
-      // window. Retry it only after the active-page priority queue is empty.
-      if (!this.suspended && [...this.views.values()].some(view => !view.ready && !view.pending && !view.disposed && !view.failed)) this.schedule();
+      if (!running.size && !this.suspended && !this.paintJobs.length && [...this.views.values()].some(view => !view.ready && !view.pending && !view.disposed && !view.failed)) this.schedule();
     }
   }
 
@@ -232,6 +304,7 @@ export class ContinuousPdfViewer extends PageWindow {
     if (this.suspended) return;
     stopGlide(this.container);
     this.suspended = true;
+    clearTimeout(this.layerTimer);
     ++this.activity; ++this.selection; this.navigation = (this.navigation || 0) + 1;
     cancelAnimationFrame(this.frame); this.frame = 0;
     this.cancelDeferredZoom();
@@ -239,7 +312,7 @@ export class ContinuousPdfViewer extends PageWindow {
     for (const [number, view] of this.views) {
       ++view.renderVersion;
       this.cancelPending(view);
-      if (number !== this.currentPage || !view.paintedScale) { this.release(view); this.views.delete(number); continue; }
+      if (number !== this.currentPage || !view.paintedScale || view.bitmapOnly) { this.release(view); this.views.delete(number); continue; }
       view.requestedScale = view.paintedScale;
       view.ready = true;
       view.slot.classList.remove('pdf-preview');
@@ -257,7 +330,13 @@ export class ContinuousPdfViewer extends PageWindow {
   }
 
   getCacheStats() {
-    return { suspended: this.suspended, pages: this.views.size, pixels: [...this.views.values()].reduce((sum, view) => sum + view.canvas.width * view.canvas.height + (view.pending?.canvas?.width || 0) * (view.pending?.canvas?.height || 0), 0), maxPixels: DESKTOP_CANVAS_PIXELS };
+    let pixels = 0;
+    for (const view of this.views.values()) {
+      pixels += view.canvas.width * view.canvas.height;
+      const staging = view.pending?.canvas;
+      if (staging && staging !== view.canvas) pixels += staging.width * staging.height;
+    }
+    return { suspended: this.suspended, pages: this.views.size, pixels, maxPixels: DESKTOP_CANVAS_PIXELS };
   }
 
   /** 屏幕的缩放比例变了（窗口拖到另一块屏幕，或改了系统缩放）：页面框重新对齐设备像素，已画好的页面按新的倍率重画。 */
@@ -362,7 +441,8 @@ export class ContinuousPdfViewer extends PageWindow {
     const view = this.views.get(number);
     if (!view) return super.ensure(number);
     if (this.pendingZoom?.view === view) return view;
-    if ((!view.ready && !view.failed && !view.pending && !this.paintJobs.some(job => job.view === view)) || Math.abs(view.requestedScale - this.pageScale(number)) > .000001) {
+    const waiting = () => this.paintJobs.some(job => job.view === view) || [...this.activeJobs].some(job => job.view === view && job.args[1] === view.renderVersion);
+    if ((!view.ready && !view.failed && !view.pending && !waiting()) || Math.abs(view.requestedScale - this.pageScale(number)) > .000001) {
       view.promise = this.paint(view).catch(error => {
         if (!view.disposed && !canceled(error)) this.onError?.(error);
       });
@@ -371,8 +451,14 @@ export class ContinuousPdfViewer extends PageWindow {
   }
 
   cancelPending(view) {
+    // 还没开始的任务不应留在队列里占用引用或让跳转、框选继续等待。
+    for (let i = this.paintJobs.length - 1; i >= 0; i--) {
+      const job = this.paintJobs[i];
+      if (job.view === view) { this.paintJobs.splice(i, 1); job.resolve(); }
+    }
     const buffer = view.pending;
     if (!buffer) return;
+    view.pending = null;
     buffer.disposed = true;
     buffer.task?.cancel();
     buffer.layer?.cancel();
@@ -387,7 +473,7 @@ export class ContinuousPdfViewer extends PageWindow {
     const version = view.renderVersion = (view.renderVersion || 0) + 1;
     view.requestedScale = scale;
     const epoch = this.epoch;
-    const keepContent = !!waitBeforeCommit && !!view.paintedScale;
+    const keepContent = !!waitBeforeCommit && !!view.paintedScale && !view.bitmapOnly;
     view.ready = keepContent; view.failed = false;
     // Held layout keeps the old bitmap, text and links aligned and usable.
     // Manual zoom changes its shell immediately, so hide stale hit targets.
@@ -417,17 +503,23 @@ export class ContinuousPdfViewer extends PageWindow {
       const page = view.page || await pdf.getPage(view.number);
       if (!valid()) { if (view.disposed && view.page !== page) page.cleanup(); return; }
       view.page = page;
+      const layout = this.offsets;
       this.measure(view.number, page);
+      // 实测页高变短时，视口底部可能多露出一行，即便 scrollTop 没变也应补齐。
+      if (layout !== this.offsets) this.schedule();
       // 放映时这一页刚量出真尺寸（之前按第 1 页的尺寸估的）：按它自己的缩放画，不用等下一轮再重画。
       if (this.present && !beforeCommit && Math.abs(this.pageScale(view.number) - scale) > .000001) { scale = this.pageScale(view.number); view.requestedScale = scale; }
       const viewport = page.getViewport({ scale });
       buffer = { page, viewport, epoch, disposed: false, canvas: document.createElement('canvas'), text: document.createElement('div'), links: document.createElement('div') };
-      view.pending = buffer;
       buffer.canvas.className = 'pdf-canvas'; buffer.text.className = 'textLayer'; buffer.links.className = 'link-layer';
       const device = window.devicePixelRatio || 1;
-      const ratio = renderPixelRatio(viewport.width, viewport.height, device, DESKTOP_PAGE_PIXELS);
+      const limit = this.present || beforeCommit ? DESKTOP_PAGE_PIXELS : this.visiblePixelLimit;
+      const budget = Math.max(1, Math.min(limit, DESKTOP_CANVAS_PIXELS - this.getCacheStats().pixels));
+      view.pending = buffer;
+      const ratio = renderPixelRatio(viewport.width, viewport.height, device, budget);
       // 位图的像素数取页面框（已对齐到整数个设备像素，见 layout）乘倍率：没被上限压低时，位图一个像素正好对屏幕一个像素。
-      const pixelWidth = Math.max(1, Math.round(snapToDevice(viewport.width, device) * ratio)), pixelHeight = Math.max(1, Math.round(snapToDevice(viewport.height, device) * ratio));
+      const pixelWidth = Math.max(1, Math.min(budget, Math.round(snapToDevice(viewport.width, device) * ratio)));
+      const pixelHeight = Math.max(1, Math.min(Math.floor(budget / pixelWidth), Math.round(snapToDevice(viewport.height, device) * ratio)));
       // Zero the default height before assigning the width; even extremely
       // wide pages cannot transiently allocate width * the default 150px.
       buffer.canvas.height = 0;
@@ -437,6 +529,7 @@ export class ContinuousPdfViewer extends PageWindow {
       const sx = pixelWidth / viewport.width, sy = pixelHeight / viewport.height;
       buffer.task = page.render({ canvasContext: buffer.canvas.getContext('2d', { alpha: false }), viewport, transform: sx === 1 && sy === 1 ? null : [sx, 0, 0, sy, 0, 0], background: 'white' });
       await buffer.task.promise;
+      if (!valid()) return;
       // 图片位置直接取自这次渲染的操作列表（只是遍历一遍，不再向 worker 重新要），切到深色主题时就不用重画。
       // 深色主题里这一页之前判断过就立刻贴上照片层，否则提交后在空闲时再判断；浅色主题不读任何像素。
       const operators = buffer.task._internalRenderTask?.operatorList;
@@ -444,6 +537,46 @@ export class ContinuousPdfViewer extends PageWindow {
       const known = darkTheme() && this.photoCache.get(view.number);
       if (known) buffer.photos = photoLayer(buffer.canvas, viewport, known);
       buffer.task = null;
+      // 侧栏联动和放映仍将三层一起提交。普通滚动先显示画好的位图，
+      // 同一个 view.promise 等文字和链接补齐才完成，框选不会拿到错误的坐标。
+      if (!beforeCommit && !waitBeforeCommit && !this.present) {
+        this.commitBitmap(view, buffer, scale);
+        view.bitmapOnly = true;
+        view.slot.classList.remove('page-ready');
+        view.slot.classList.add('pdf-preview');
+        this.assignActiveIds();
+        return () => this.paintLayers(view, buffer, scale, valid);
+      }
+      await this.paintLayers(view, buffer, scale, valid, beforeCommit, waitBeforeCommit);
+    } catch (error) {
+      if (valid() && !canceled(error)) { view.failed = true; throw error; }
+    } finally {
+      if (buffer && !buffer.published) {
+        if (view.pending === buffer) view.pending = null;
+        releasePhotoLayer(buffer.photos);
+        buffer.canvas.width = buffer.canvas.height = 0;
+      }
+    }
+  }
+
+  commitBitmap(view, buffer, scale) {
+    const oldCanvas = view.canvas;
+    if (oldCanvas.parentNode === view.slot) oldCanvas.replaceWith(buffer.canvas);
+    else view.slot.insertBefore(buffer.canvas, view.overlay);
+    view.canvas = buffer.canvas;
+    oldCanvas.width = oldCanvas.height = 0;
+    releasePhotoLayer(view.photos);
+    view.photos = buffer.photos || null;
+    if (view.photos) view.canvas.after(view.photos);
+    view.viewport = buffer.viewport; view.paintedScale = scale;
+    view.imageUnits = buffer.imageUnits || null; view.photosChecked = false;
+    buffer.published = true;
+    this.attachPhotos(view);
+  }
+
+  async paintLayers(view, buffer, scale, valid, beforeCommit, waitBeforeCommit) {
+    const { page, viewport } = buffer, pdf = this.pdf;
+    try {
       if (!valid()) return;
       // pdf.js 按文档声明的语言（/Lang）量字宽，没声明就不带语言；文字层却继承界面的 zh-CN，同一个 serif 换成了另一套字体，
       // 西文整行被拉宽一到三成，选区和书内链接越往行尾越偏右。文字层用和 pdf.js 一样的语言：没声明时写 und（未定），
@@ -474,21 +607,18 @@ export class ContinuousPdfViewer extends PageWindow {
 
       // This synchronous frame commit exposes only fully drawn content.
       if (beforeCommit && !beforeCommit()) return;
-      const oldCanvas = view.canvas, oldLayer = view.layer;
-      for (const key of ['canvas', 'text', 'links']) {
+      if (!buffer.published) this.commitBitmap(view, buffer, scale);
+      const oldLayer = view.layer;
+      for (const key of ['text', 'links']) {
         if (view[key].parentNode === view.slot) view[key].replaceWith(buffer[key]);
         else view.slot.insertBefore(buffer[key], view.overlay);
         view[key] = buffer[key];
       }
-      releasePhotoLayer(view.photos);
-      view.photos = buffer.photos || null;
-      if (view.photos) view.canvas.after(view.photos);
-      view.viewport = viewport; view.layer = buffer.layer; view.paintedScale = scale;
-      view.imageUnits = buffer.imageUnits || null; view.photosChecked = false;
-      this.attachPhotos(view);
+      view.layer = buffer.layer;
+      view.bitmapOnly = false;
       view.ready = true; view.slot.classList.add('page-ready'); view.slot.classList.remove('pdf-preview');
       buffer.committed = true;
-      oldLayer?.cancel(); oldCanvas.width = oldCanvas.height = 0;
+      oldLayer?.cancel();
       this.assignActiveIds();
       this.onPageReady?.(view);
     } catch (error) {
@@ -496,17 +626,8 @@ export class ContinuousPdfViewer extends PageWindow {
     } finally {
       buffer?.commitAbort?.abort();
       if (view.pending === buffer) view.pending = null;
-      if (buffer && !buffer.committed) {
-        buffer.layer?.cancel();
-        releasePhotoLayer(buffer.photos);
-        buffer.canvas.width = buffer.canvas.height = 0;
-      }
+      if (!buffer.committed) buffer.layer?.cancel();
     }
-  }
-
-  release(view) {
-    releasePhotoLayer(view.photos); view.photos = null;
-    super.release(view);
   }
 
   cancelDeferredZoom() {
@@ -518,9 +639,9 @@ export class ContinuousPdfViewer extends PageWindow {
     this.cancelPending(view);
     if (!view.disposed) {
       view.requestedScale = view.paintedScale || this.pageScale(view.number);
-      view.ready = !!view.paintedScale;
-      view.slot.classList.remove('pdf-preview');
-      view.text.style.visibility = view.links.style.visibility = '';
+      view.ready = !!view.paintedScale && !view.bitmapOnly;
+      view.slot.classList.toggle('pdf-preview', !!view.bitmapOnly);
+      view.text.style.visibility = view.links.style.visibility = view.bitmapOnly ? 'hidden' : '';
       view.promise = Promise.resolve(view);
     }
   }
@@ -565,7 +686,7 @@ export class ContinuousPdfViewer extends PageWindow {
       return this.active;
     }
     const view = this.active;
-    if (deferLayout && view?.paintedScale) {
+    if (deferLayout && view?.paintedScale && !view.bitmapOnly) {
       const pending = this.pendingZoom = { view, scale: next };
       let committed = false;
       view.promise = this.paint(view, next, () => {
@@ -593,6 +714,8 @@ export class ContinuousPdfViewer extends PageWindow {
   }
 
   reset() {
+    clearTimeout(this.layerTimer);
+    this.lastTop = this.scrollDirection = this.fastUntil = 0;
     this.cancelDeferredZoom();
     super.reset();
     for (const job of this.paintJobs?.splice(0) || []) job.resolve();
@@ -601,9 +724,9 @@ export class ContinuousPdfViewer extends PageWindow {
   release(view) {
     ++view.renderVersion;
     this.cancelPending(view);
+    releasePhotoLayer(view.photos); view.photos = null;
     view.slot.classList.remove('pdf-preview');
-    // The base release now touches only committed buffers, never a canvas
-    // still being painted. The serial job frees its detached buffer itself.
+    // Still-rasterizing buffers are detached and freed by their own jobs.
     super.release(view);
   }
 }

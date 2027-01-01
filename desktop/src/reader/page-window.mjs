@@ -110,16 +110,21 @@ export class PageWindow {
     }
   }
 
+  desiredPages(number, top) {
+    return renderWindow(number, this.pdf.numPages, this.maxRenderedPages).sort((a, b) => Math.abs(a - number) - Math.abs(b - number));
+  }
+
   updateWindow(forcedPage) {
     if (!this.pdf || !this.offsets) return;
     const top = this.container.scrollTop;
     if (this.explicitPosition && Math.abs(this.explicitPosition.top - top) > 1) this.explicitPosition = null;
     const number = forcedPage || this.explicitPosition?.page || visiblePage(this.offsets, this.heights, top - this.stack.offsetTop, this.container.clientHeight);
-    const desired = renderWindow(number, this.pdf.numPages, this.maxRenderedPages);
+    const desired = this.desiredPages(number, top);
     // Release first, keeping the aggregate canvas allocation below its budget.
     for (const [page, view] of this.views) if (!desired.includes(page)) { this.release(view); this.views.delete(page); }
     this.currentPage = number;
-    for (const page of [number, ...desired.filter(page => page !== number).sort((a, b) => Math.abs(a - number) - Math.abs(b - number))]) this.ensure(page);
+    this.ensure(number);
+    for (const page of desired) if (page !== number) this.ensure(page);
     this.assignActiveIds();
     this.onPageChange?.(number, this.displayScale);
   }
@@ -127,8 +132,8 @@ export class PageWindow {
   assignActiveIds() {
     for (const view of this.views.values()) {
       for (const [element, id] of [[view.slot, 'page-surface'], [view.canvas, 'pdf-canvas'], [view.text, 'text-layer'], [view.links, 'link-layer'], [view.overlay, 'selection-box']]) {
-        if (view.number === this.currentPage) element.id = id;
-        else element.removeAttribute('id');
+        if (view.number === this.currentPage) { if (element.id !== id) element.id = id; }
+        else if (element.id) element.removeAttribute('id');
       }
     }
   }

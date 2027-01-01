@@ -94,6 +94,7 @@ export interface ReaderPort {
   getOutline(): { title: string; level: number; page?: number }[]
   focusSearch: Action
   toggleOutline: Action
+  autoReadTarget?(): import('./auto-read').ReadTarget | undefined
   nextPage: Action
   previousPage: Action
   zoomIn(at?: Point): void | Promise<void>

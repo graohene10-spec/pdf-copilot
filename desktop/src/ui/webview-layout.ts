@@ -2,7 +2,8 @@ import { shallowRef } from 'vue'
 import type { WebSlot } from './web-slot.ts'
 import { clipAncestors, inside, observeLayers, visible, watchHolds, type Edges } from './webview-occlusion.ts'
 
-export type Box = { x: number; y: number; width: number; height: number }
+type Cut = [number, number, number, number]
+export type Box = { x: number; y: number; width: number; height: number; cutouts?: Cut[] }
 
 // 浮层按槽本身避让。原生页暂时隐藏或为分隔条收窄时，槽仍在原处。
 export const webSlot = shallowRef<WebSlot | null>(null)
@@ -43,7 +44,8 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
   let frame = 0, held = false
   let last: Box | null | undefined
   function publish(box: Box | null) {
-    if (last === box || (last && box && last.x === box.x && last.y === box.y && last.width === box.width && last.height === box.height)) return
+    if (last === box || (last && box && last.x === box.x && last.y === box.y && last.width === box.width && last.height === box.height
+      && last.cutouts?.length === box.cutouts?.length && (!last.cutouts || last.cutouts.every((edge, i) => edge.every((n, j) => n === box.cutouts![i][j]))))) return
     last = box
     sync(box)
   }
@@ -52,6 +54,9 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
   }
   function measure() {
     frame = 0
+    // WAAPI 的换位弹簧只改变 transform，不产生 resize 或 DOM 变更。
+    const panel = host.closest('.ai-panel')
+    if (panel?.getAnimations().some(animation => animation.playState === 'running' && animation.effect?.getTiming().iterations !== Infinity)) schedule()
     if (!visible(host)) {
       webSlot.value = null
       layers.placeCorners(null)
@@ -60,17 +65,26 @@ export function bindWebviewLayout(host: HTMLElement, sync: (rect: Box | null) =>
     const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0
     const view = { left, top, right: left + (viewport?.width ?? window.innerWidth), bottom: top + (viewport?.height ?? window.innerHeight) }
     const { rect, slot } = slotBounds(host, view)
-    const box = physicalBox(rect, window.devicePixelRatio * (viewport?.scale ?? 1), left, top)
+    const scale = window.devicePixelRatio * (viewport?.scale ?? 1)
+    const box = physicalBox(rect, scale, left, top)
     const lastSlot = webSlot.value
     if (!box) webSlot.value = null
     else if (lastSlot?.left !== slot.left || lastSlot.right !== slot.right || lastSlot.top !== slot.top
       || lastSlot.bottom !== slot.bottom || lastSlot.viewWidth !== slot.viewWidth) webSlot.value = slot
-    // 调宽时原生页暂时隐藏，角落卡片仍跟随槽位。摆好卡片再判断遮挡。
+    // 调宽时网页与角落卡片都跟随槽位。摆好卡片再判断遮挡。
     layers.placeCorners(box ? rect : null)
     if (held || host.closest('.view-enter-active, .view-leave-active')) return publish(null)
-    const entering = host.closest('.reader-panes')?.querySelector(':scope > .reader-pane.entering')
-    if (entering?.getAnimations().some(animation => animation.playState === 'running')) return publish(null)
-    publish(box && !layers.occludes(rect) ? box : null)
+    if (!box) return publish(null)
+    const cuts = layers.cutouts(rect)
+    if (!cuts) return publish(null)
+    for (const cut of cuts) {
+      const x1 = Math.max(0, Math.floor((cut.left - left) * scale) - box.x)
+      const y1 = Math.max(0, Math.floor((cut.top - top) * scale) - box.y)
+      const x2 = Math.min(box.width, Math.ceil((cut.right - left) * scale) - box.x)
+      const y2 = Math.min(box.height, Math.ceil((cut.bottom - top) * scale) - box.y)
+      if (x2 > x1 && y2 > y1) (box.cutouts ||= []).push([x1, y1, x2, y2])
+    }
+    publish(box)
   }
 
   const layers = observeLayers(document.body, schedule)

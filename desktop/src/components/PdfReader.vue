@@ -7,6 +7,7 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { ContinuousPdfViewer, SPREAD_GAP } from '../reader/continuous.mjs'
+import { pageAtOffset } from '../reader/scroll-layout.mjs'
 import { glideTo, stopGlide } from '../reader/glide.mjs'
 import { cropImageAsync } from '../reader/crop'
 import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reader/layout.mjs'
@@ -460,8 +461,7 @@ function topSpot() {
   const view = container.value, count = viewer?.heights?.length || 0
   if (!active || loading.value || presenting.value || !viewer?.pdf || !view || !count || viewer.offsets?.[count - 1] === undefined) return getBookmarkPosition()
   const y = view.scrollTop - viewer.stack.offsetTop
-  let index = 0
-  while (index < count - 1 && viewer.offsets[index + 1] <= y) index++
+  let index = pageAtOffset(viewer.offsets, y) - 1
   while (index > 0 && viewer.offsets[index - 1] === viewer.offsets[index]) index--
   return { page: index + 1, fraction: Math.max(-0.5, Math.min(1.5, (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]))) }
 }
@@ -509,8 +509,7 @@ function trackReading() {
     // 最后一页的下沿露出来了（滚到底）：最后一屏里的条目滚不到落点那一行，露出来的都算读到了。
     const top = view.scrollTop - viewer.stack.offsetTop, end = top + view.clientHeight >= (viewer.offsets[count] ?? Infinity) - 2
     const y = top + (end ? view.clientHeight - 1 : LAND + 6)
-    let index = 0
-    while (index < count - 1 && viewer.offsets[index + 1] <= y) index++
+    let index = pageAtOffset(viewer.offsets, y) - 1
     const last = index
     while (index > 0 && viewer.offsets[index - 1] === viewer.offsets[index]) index--
     reading.value = { page: index + 1, last: last + 1, fraction: (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]) }
@@ -889,9 +888,24 @@ async function load() {
 }
 onMounted(async () => {
   await nextTick()
+  let lastProgressLayout: number[] | undefined
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; recognition?.interact(); page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; search.pruneHighlights(); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageChange(number: number, zoom: number) {
+      if (!active) return
+      recognition?.interact()
+      // PDF 保存的是页码。页内滚动仍由 trackReading 跟踪，无需每帧更新书库和重排书签。
+      const changed = number !== page.value || lastProgressLayout !== viewer.offsets
+      page.value = pageInput.value = number
+      centerAcross()
+      scale.value = presenting.value ? viewer.pageScale(number) : zoom
+      search.pruneHighlights()
+      if (panelResizeHeld || outlineResizeHeld) preparePanelLayout()
+      if (!loading.value && changed) {
+        lastProgressLayout = viewer.offsets
+        emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 })
+      }
+    },
     onPageReady(view: any) {
       if (!active) return
       recognition?.schedule()
@@ -1184,6 +1198,16 @@ const readerPort = {
   suspend, resume, isSuspended: () => !active, getViewState,
   jump, goToSpot: spot => land(spot, 'graph'), getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })),
   focusSearch, toggleOutline, nextPage, previousPage, zoomIn, zoomOut,
+  autoReadTarget() {
+    if (!active || loading.value || !container.value || !viewer?.pdf) return
+    // 双页排版从当前行的末页向后翻，单独封面也按实际行长处理。
+    const next = () => viewer.currentPage + viewer.rowSlots().length
+    return {
+      view: container.value, prepare: stopBookmark,
+      last: () => next() > total.value,
+      advance: () => presenting.value ? turnPage(1) : goToPage(next()),
+    }
+  },
   getBookmarkPosition, bookmarkRatio, goToBookmark, bookmarkPlace, bookmarkAt,
   toggleCapture, cancelCapture, clearSelection: () => viewer?.clearOverlays(), dismissPeek, pickInk: ink.pick,
   getCaptureFrame, watchCapture,
@@ -1293,7 +1317,7 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
 .pdf-reader.presenting > .reader-tools { position: absolute; top: 0; left: 0; right: 0; z-index: 30; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .4); transform: translateY(calc(-100% - 12px)); transition: transform var(--dur-2) var(--ease-soft); }
 .pdf-reader.presenting > .reader-tools.shown, .pdf-reader.presenting > .reader-tools:has(:focus-visible), .pdf-reader.presenting > .reader-tools.pinned { transform: none; }
 .pdf-viewport > .pdf-scroll.presenting { padding: 0; scroll-snap-type: y mandatory; scrollbar-width: none; scrollbar-gutter: auto; }
-.pdf-viewport > .pdf-scroll.presenting:is(.snap-held, [data-gliding]) { scroll-snap-type: none; }
+.pdf-viewport > .pdf-scroll.presenting:is(.snap-held, [data-gliding], [data-auto-slide]) { scroll-snap-type: none; }
 :deep(.page-stack.present) { display: grid; width: 100%; grid-template-columns: 100%; grid-auto-rows: var(--present-row, 100%); align-items: center; justify-items: center; }
 :deep(.page-stack.present > .page-slot) { margin: 0; scroll-snap-align: center; scroll-snap-stop: always; }
 .pdf-viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

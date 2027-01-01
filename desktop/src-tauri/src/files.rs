@@ -44,8 +44,11 @@ pub fn resolve_asset(document: &Path, relative_path: &str) -> Result<PathBuf> {
     // Canonicalization also resolves junctions/symlinks, so they cannot escape the allowed document directory.
     if !resolved.starts_with(&root) { return Err("资源不在文档目录内".into()); }
     let extension = resolved.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !["png","jpg","jpeg","gif","webp","avif","bmp","svg"].contains(&extension.as_str()) {
-        return Err("仅允许读取本地图片资源".into());
+    let html = document.extension().and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("html") || s.eq_ignore_ascii_case("htm"));
+    if !["png","jpg","jpeg","gif","webp","avif","bmp","svg"].contains(&extension.as_str())
+        && !(html && extension == "css") {
+        return Err("只允许读取本地图片和 HTML 文档的样式表".into());
     }
     Ok(resolved)
 }
@@ -153,6 +156,10 @@ mod tests {
         assert!(resolve_asset(&docs.join("note.md"),"../outside.png").is_err());
         assert!(resolve_asset(&docs.join("note.md"),root.join("outside.png").to_str().unwrap()).is_err());
         assert!(resolve_asset(&docs.join("note.md"),"note.md").is_err());
+        fs::write(docs.join("book.css"), "body { color: navy }").unwrap();
+        assert!(resolve_asset(&docs.join("note.md"),"book.css").is_err());
+        assert!(resolve_asset(&docs.join("note.HTM"),"book.css").is_ok());
+        assert!(resolve_asset(&docs.join("note.html"),"../book.css").is_err());
         assert!(read_bounded(&docs.join("images/test.png"),2).is_err());
         fs::remove_dir_all(root).unwrap();
     }

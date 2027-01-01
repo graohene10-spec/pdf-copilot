@@ -9,7 +9,7 @@ export type Background = readonly [number, number, number]
 export const warm = () => invoke<void>('web_assistant_warm')
 export const open = (site: Site, background: Background) => invoke<number>('web_assistant_open', { site, background })
 export const move = (id: number, rect: Box) => invoke<void>('web_assistant_move', { id, rect })
-export const visible = (id: number, show: boolean, background: Background) => invoke<void>('web_assistant_visible', { id, show, background })
+export const visible = (id: number, show: boolean, background: Background, temporary = false) => invoke<void>('web_assistant_visible', { id, show, background, ...(temporary && { temporary }) })
 export const destroy = (id: number) => invoke<void>('web_assistant_destroy', { id })
 export const paste = (id: number) => invoke<void>('web_assistant_paste', { id })
 export const clear = () => invoke<void>('web_assistant_clear')

@@ -154,20 +154,31 @@ impl Library {
         if paths.len() > 200 { return Err("一次最多导入 200 份文档".into()); }
         // Validate the entire request before changing library metadata.
         let mut validated = Vec::new();
-        let mut total_markdown_bytes = 0;
+        let mut total_text_bytes = 0;
         for path in paths {
             let path = fs::canonicalize(path).map_err(|e| format!("无法读取文档：{e}"))?;
             if external_name.is_some() && !crate::files::in_inbox(&self.inbox, &path) { return Err("导入失败".into()); }
             let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
             if !metadata.is_file() { return Err("只能导入文件".into()); }
             let extension = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-            let kind = match extension.as_str() { "pdf" => "pdf", "md" | "markdown" | "mdown" => "markdown", _ => return Err("只支持 PDF 和 Markdown 文档".into()) };
+            let kind = match extension.as_str() {
+                "pdf" => "pdf",
+                "md" | "markdown" | "mdown" => "markdown",
+                "html" | "htm" => "html",
+                _ => return Err("只支持 PDF、Markdown 和 HTML 文档".into()),
+            };
             let size = metadata.len();
             if size > if kind == "pdf" { 256 * 1024 * 1024 } else { 16 * 1024 * 1024 } { return Err("文档超过原型的大小限制".into()); }
-            let text = if kind == "markdown" {
-                total_markdown_bytes += size;
-                if total_markdown_bytes > 64 * 1024 * 1024 { return Err("一次导入的 Markdown 总大小不能超过 64 MiB".into()); }
-                Some(fs::read_to_string(&path).map_err(|_| "Markdown 文档必须使用 UTF-8 编码")?)
+            let text = if kind != "pdf" {
+                total_text_bytes += size;
+                if total_text_bytes > 64 * 1024 * 1024 { return Err("一次导入的 Markdown 和 HTML 总大小不能超过 64 MiB".into()); }
+                if kind == "html" {
+                    // 阅读器解析后只索引正文，避免把脚本、样式和内嵌图片存入全文索引。
+                    fs::File::open(&path).map_err(|_| "无法读取 HTML 文档")?;
+                    None
+                } else {
+                    Some(fs::read_to_string(&path).map_err(|_| "Markdown 文档必须使用 UTF-8 编码")?)
+                }
             } else {
                 use std::io::Read;
                 let mut header = [0; 5];
@@ -560,6 +571,24 @@ mod tests {
         drop(reopened);
         fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn html_keeps_its_format_and_only_indexes_reader_text() {
+        let root = fixture();
+        let mut db = Library::open(&root.join("library.db"), &root).unwrap();
+        let html = file(&root, "讲义.HTML", "<script>hiddenScript</script><p>段落正文</p>");
+        let htm = file(&root, "附录.htm", "<h1>附录</h1>");
+        let docs = db.import(vec![html, htm]).unwrap();
+        assert!(docs.iter().all(|doc| doc.kind == "html"));
+        db.index(&docs[0].id, "段落正文").unwrap();
+        assert!(db.list(Some("hiddenScript")).unwrap().is_empty());
+        assert_eq!(db.list(Some("段落正文")).unwrap().len(), 1);
+        let renamed = db.rename(&docs[0].id, "重命名").unwrap();
+        assert_eq!(renamed.name, "重命名.HTML");
+        assert_eq!(renamed.id, docs[0].id);
+        drop(db);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn invalid_batch_does_not_partially_import() {
         let root = fixture();
