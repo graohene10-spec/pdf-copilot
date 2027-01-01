@@ -977,6 +977,7 @@ const readerPort = {
   suspend, resume, isSuspended: () => !active, getViewState,
   jump, getOutline: () => headings.value.map(item => ({ title: item.title, level: item.level - 1 })),
   focusSearch, toggleOutline, nextPage, previousPage, zoomIn, zoomOut,
+  autoReadTarget: () => active && rendered && scroll.value ? { view: scroll.value, prepare: stopGlide, advance: nextPage } : undefined,
   getBookmarkPosition, bookmarkRatio, goToBookmark, bookmarkPlace, bookmarkAt,
   toggleCapture, cancelCapture, clearSelection, dismissPeek, pickInk: ink.pick,
   getCaptureFrame, watchCapture,

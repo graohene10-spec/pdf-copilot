@@ -1198,6 +1198,16 @@ const readerPort = {
   suspend, resume, isSuspended: () => !active, getViewState,
   jump, goToSpot: spot => land(spot, 'graph'), getOutline: () => shownOutline.value.map(item => ({ title: item.title, level: item.depth, page: item.page })),
   focusSearch, toggleOutline, nextPage, previousPage, zoomIn, zoomOut,
+  autoReadTarget() {
+    if (!active || loading.value || !container.value || !viewer?.pdf) return
+    // 双页排版从当前行的末页向后翻，单独封面也按实际行长处理。
+    const next = () => viewer.currentPage + viewer.rowSlots().length
+    return {
+      view: container.value, prepare: stopBookmark,
+      last: () => next() > total.value,
+      advance: () => presenting.value ? turnPage(1) : goToPage(next()),
+    }
+  },
   getBookmarkPosition, bookmarkRatio, goToBookmark, bookmarkPlace, bookmarkAt,
   toggleCapture, cancelCapture, clearSelection: () => viewer?.clearOverlays(), dismissPeek, pickInk: ink.pick,
   getCaptureFrame, watchCapture,
@@ -1307,7 +1317,7 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
 .pdf-reader.presenting > .reader-tools { position: absolute; top: 0; left: 0; right: 0; z-index: 30; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .4); transform: translateY(calc(-100% - 12px)); transition: transform var(--dur-2) var(--ease-soft); }
 .pdf-reader.presenting > .reader-tools.shown, .pdf-reader.presenting > .reader-tools:has(:focus-visible), .pdf-reader.presenting > .reader-tools.pinned { transform: none; }
 .pdf-viewport > .pdf-scroll.presenting { padding: 0; scroll-snap-type: y mandatory; scrollbar-width: none; scrollbar-gutter: auto; }
-.pdf-viewport > .pdf-scroll.presenting:is(.snap-held, [data-gliding]) { scroll-snap-type: none; }
+.pdf-viewport > .pdf-scroll.presenting:is(.snap-held, [data-gliding], [data-auto-slide]) { scroll-snap-type: none; }
 :deep(.page-stack.present) { display: grid; width: 100%; grid-template-columns: 100%; grid-auto-rows: var(--present-row, 100%); align-items: center; justify-items: center; }
 :deep(.page-stack.present > .page-slot) { margin: 0; scroll-snap-align: center; scroll-snap-stop: always; }
 .pdf-viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

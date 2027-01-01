@@ -13,7 +13,7 @@ export const PREDICT_LEVELS: { id: PredictLevel; label: string; note: string }[]
   { id: 'deep', label: '深入', note: '追问条件、反例和前后联系' },
   { id: 'expert', label: '拓展', note: '推广、质疑假设、联系别的领域' },
 ]
-export type ShortcutAction = 'import' | 'search' | 'find' | 'fullscreen' | 'settings' | 'sidebar' | 'chrome' | 'ai' | 'outline' | 'capture' | 'fitWidth' | 'zoomOut' | 'zoomIn' | 'previousPage' | 'nextPage' | 'aiSend' | 'aiStop' | 'nextTab' | 'previousTab' | 'closeTab' | 'split' | 'inkPen' | 'inkHighlighter' | 'inkUnderline' | 'bookmark' | 'bookmarkPrev' | 'bookmarkNext' | 'jumpBack' | 'translate'
+export type ShortcutAction = 'import' | 'search' | 'find' | 'fullscreen' | 'settings' | 'sidebar' | 'chrome' | 'ai' | 'outline' | 'capture' | 'fitWidth' | 'zoomOut' | 'zoomIn' | 'previousPage' | 'nextPage' | 'autoRead' | 'aiSend' | 'aiStop' | 'nextTab' | 'previousTab' | 'closeTab' | 'split' | 'inkPen' | 'inkHighlighter' | 'inkUnderline' | 'bookmark' | 'bookmarkPrev' | 'bookmarkNext' | 'jumpBack' | 'translate'
 /** The assistant's mark on its empty screen: a built-in glyph or the user's own image (GIF/APNG/WebP animate). */
 type AssistantAvatar = { kind: AvatarKind; image: string | null }
 type AvatarKind = 'crab' | 'claude' | 'chatgpt' | 'deepseek' | 'custom'
@@ -144,7 +144,7 @@ export const SHORTCUTS: { action: ShortcutAction; label: string }[] = [
   { action: 'capture', label: '框选 PDF 区域' },
   { action: 'fitWidth', label: '适应宽度' }, { action: 'zoomOut', label: '缩小' },
   { action: 'zoomIn', label: '放大' }, { action: 'previousPage', label: '上一页' },
-  { action: 'nextPage', label: '下一页' }, { action: 'aiSend', label: '发送 AI 问题' },
+  { action: 'nextPage', label: '下一页' }, { action: 'autoRead', label: '自动翻页 / 滑动' }, { action: 'aiSend', label: '发送 AI 问题' },
   { action: 'aiStop', label: '停止 AI 回答' },
   { action: 'nextTab', label: '下一个文件标签' }, { action: 'previousTab', label: '上一个文件标签' }, { action: 'closeTab', label: '关闭当前文件标签' },
   { action: 'split', label: '并排阅读' },
@@ -157,7 +157,7 @@ export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = Objec
   import: 'Ctrl+KeyO', search: 'Ctrl+KeyK', settings: 'Ctrl+Comma', sidebar: 'Ctrl+KeyB', chrome: 'Ctrl+Shift+KeyH',
   find: 'Ctrl+KeyF', fullscreen: 'F11',
   ai: 'Ctrl+Shift+Digit7', outline: 'Ctrl+Shift+KeyO', capture: 'Alt+Shift+KeyS', fitWidth: 'Ctrl+Digit0',
-  zoomOut: 'Ctrl+WheelDown', zoomIn: 'Ctrl+WheelUp', previousPage: 'Alt+ArrowUp', nextPage: 'Alt+ArrowDown',
+  zoomOut: 'Ctrl+WheelDown', zoomIn: 'Ctrl+WheelUp', previousPage: 'Alt+ArrowUp', nextPage: 'Alt+ArrowDown', autoRead: 'Alt+KeyS',
   aiSend: '', aiStop: 'Ctrl+Shift+Enter',
   nextTab: 'Ctrl+Tab', previousTab: 'Ctrl+Shift+Tab', closeTab: 'Ctrl+KeyW', split: 'Ctrl+Backslash',
   inkPen: 'Alt+Digit1', inkHighlighter: 'Alt+Digit2', inkUnderline: 'Alt+Digit3',
@@ -305,6 +305,8 @@ export function normalizePreferences(value: unknown, legacyTheme?: string | null
   // 回车直接发送、Ctrl + Enter 换行成了默认：旧默认的 Ctrl + Enter 发送随之取消。
   if (defaults.shortcuts.aiSend === 'Ctrl+Enter') defaults.shortcuts.aiSend = ''
   for (const { action } of SHORTCUTS) if (!['zoomIn', 'zoomOut'].includes(action) && /Wheel(?:Up|Down)$/.test(defaults.shortcuts[action])) defaults.shortcuts[action] = DEFAULT_SHORTCUTS[action]
+  // 旧设置里 Alt+S 可能已被读者分配，新增动作不能冲掉整组自定义键位。
+  if (shortcuts.autoRead === undefined && SHORTCUTS.some(({ action }) => action !== 'autoRead' && defaults.shortcuts[action] === defaults.shortcuts.autoRead)) defaults.shortcuts.autoRead = ''
   if (shortcutConflicts(defaults.shortcuts).length) defaults.shortcuts = { ...DEFAULT_SHORTCUTS }
   return defaults
 }

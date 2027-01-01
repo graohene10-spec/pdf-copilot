@@ -20,6 +20,8 @@ import { assistantOnOpen, assistantToPreload, isCurrentWebAction, offerWebSelect
 import { createWebSession } from './ai/web-session'
 import * as webApi from './sdk/web-assistant'
 import ClockChip from './components/ClockChip.vue'
+import AutoReadMenu from './components/AutoReadMenu.vue'
+import { useAutoRead } from './reader/auto-read'
 import FileTabs from './components/FileTabs.vue'
 import GeoLoader from './components/GeoLoader.vue'
 import CaptureQuickPrompt from './components/CaptureQuickPrompt.vue'
@@ -525,6 +527,14 @@ watch(fullscreen, value => { if (!value && chromeCollapsed.value) expandChrome()
 // 放映：PDF 阅读器进入一屏一页时，这里全屏、收起顶栏和侧栏；退出时还原成进去之前的样子。
 // 放映中退出全屏（F11、系统），放映也跟着结束。
 const presenting = ref(false)
+const autoRead = useAutoRead(reader, () => active.value?.id, presenting,
+  () => settingsOpen.value || managerOpen.value || !!captureQuick.value || !!htmlQuestion.value || !!splitPicker.value)
+const { running: autoRunning, options: autoOptions, menu: autoMenu, mode: autoMode } = autoRead
+function readingSettings(id: string) {
+  focusPane(id)
+  if (autoMenu.value) autoRead.closeMenu()
+  else autoMenu.value = true
+}
 let presentRestore: { fullscreen: boolean; chrome: boolean; sidebar: boolean } | undefined
 function onPresent(value: boolean) {
   if (value === presenting.value) return
@@ -2502,7 +2512,8 @@ function keydown(event: KeyboardEvent) {
   }
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
-    if (settingsOpen.value) { settingsOpen.value = false; event.preventDefault() }
+    if (autoMenu.value) { autoRead.closeMenu(); event.preventDefault() }
+    else if (settingsOpen.value) { settingsOpen.value = false; event.preventDefault() }
     else if (splitPicker.value) { splitPicker.value = undefined; event.preventDefault() }
     // 收起卡片但保留截图：之后自己在阅读助手里提问，截图仍在输入框上方。
     else if (captureQuick.value) { dismissCaptureQuick(); event.preventDefault() }
@@ -2555,6 +2566,8 @@ function keydown(event: KeyboardEvent) {
   if (event.repeat && !['zoomIn', 'zoomOut', 'previousPage', 'nextPage'].includes(action)) { event.preventDefault(); return }
   if (['outline', 'fitWidth', 'zoomOut', 'zoomIn', 'previousPage', 'nextPage', 'capture', 'split', 'inkPen', 'inkHighlighter', 'inkUnderline', 'bookmark', 'bookmarkPrev', 'bookmarkNext', 'jumpBack'].includes(action) && !active.value) return
   if (action === 'fitWidth' && !supportsShortcut('fitWidth')) return
+  if (action === 'autoRead' && !reader.value?.autoReadTarget) return
+  if (action === 'nextPage' || action === 'previousPage') autoRead.manual()
   event.preventDefault()
   switch (action) {
     case 'import': void importDocuments(); break
@@ -2581,6 +2594,7 @@ function keydown(event: KeyboardEvent) {
     case 'closeTab': if (active.value) closeTab(active.value.id); break
     case 'split': toggleSplitPicker(); break
     case 'outline': reader.value?.toggleOutline?.(); break
+    case 'autoRead': autoRead.toggle(); break
     case 'fitWidth': reader.value?.fitWidth?.(); break
     case 'zoomOut': reader.value?.zoomOut?.(); break
     case 'zoomIn': reader.value?.zoomIn?.(); break
@@ -2914,9 +2928,15 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
                 <component v-else-if="paneVisible(entry.id) && htmlQuestion?.doc.id !== entry.id" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" v-bind="entry.bindings()" @original="changeHtmlView(entry.id, 'original')" />
               </KeepAlive>
               <BookmarkRail v-if="paneVisible(entry.id) && !originalView(entry.id)" :marks="paneBookmarks(entry.id)" :editing="editingBookmark" :place="markId => bookmarkPlace(entry.id, markId)" @jump="markId => jumpBookmark(entry.id, markId)" @menu="(markId, event) => bookmarkMenu(entry.id, markId, event)" @batch="(ids, event) => bookmarkBatchMenu(entry.id, ids, event)" @remove-many="ids => deleteBookmarks(entry.id, ids)" @rename="(markId, name) => finishRename(entry.id, markId, name)" @remove="markId => deleteBookmark(entry.id, markId)" @move="(markId, to) => moveBookmark(entry.id, markId, to)" @cancel="editingBookmark = null" />
-              <div v-if="tabDoc(entry.id) && !originalView(entry.id)" class="reading-pill" :class="{ awake: splitView }" :data-tip="splitView ? entry.doc.name : undefined" role="status" :aria-label="`阅读位置：${tabDoc(entry.id)!.kind === 'pdf' ? `第 ${tabDoc(entry.id)!.page || 1} / ${tabDoc(entry.id)!.pageCount || '—'} 页 · ` : ''}已读 ${progressPercent(tabDoc(entry.id)!)}%`">
-                <svg class="pill-ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="pill-ring-track" cx="12" cy="12" r="9" /><circle class="pill-ring-value" cx="12" cy="12" r="9" pathLength="100" :style="{ strokeDashoffset: 100 - progressPercent(tabDoc(entry.id)!) }" /></svg>
-                <span class="pill-text" aria-hidden="true"><span v-if="tabDoc(entry.id)!.kind === 'pdf'" class="pill-page"><b :key="tabDoc(entry.id)!.page || 1">{{ tabDoc(entry.id)!.page || 1 }}</b><i>/</i>{{ tabDoc(entry.id)!.pageCount || '—' }}</span><span v-else class="pill-page"><b :key="progressPercent(tabDoc(entry.id)!)">{{ progressPercent(tabDoc(entry.id)!) }}</b><i>%</i></span></span>
+              <AutoReadMenu v-if="autoMenu && active?.id === entry.id" :options="autoOptions" :mode="autoMode" :presenting="presenting" :shortcut="tipKey('autoRead')" @change="autoRead.save" @close="autoRead.closeMenu" />
+              <div v-if="tabDoc(entry.id) && !originalView(entry.id)" class="reading-pill" :class="{ awake: splitView }" :data-tip="splitView ? entry.doc.name : undefined" role="group" :aria-label="`阅读位置：${tabDoc(entry.id)!.kind === 'pdf' ? `第 ${tabDoc(entry.id)!.page || 1} / ${tabDoc(entry.id)!.pageCount || '—'} 页 · ` : ''}已读 ${progressPercent(tabDoc(entry.id)!)}%`">
+                <button type="button" class="pill-control" :disabled="!!entry.graph || htmlQuestion?.doc.id === entry.id" aria-label="自动阅读"
+                  :aria-pressed="autoRunning && active?.id === entry.id" :aria-expanded="autoMenu && active?.id === entry.id" aria-haspopup="dialog"
+                  :data-tip="!autoOptions.used && !entry.graph ? '左键启停自动阅读，右键设置' : splitView ? '' : undefined" :data-tip-key="tipKey('autoRead')"
+                  @mousedown.prevent @click.stop="focusPane(entry.id); autoRead.toggle()" @contextmenu.stop.prevent="readingSettings(entry.id)">
+                  <svg class="pill-ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="pill-ring-track" cx="12" cy="12" r="9" /><circle class="pill-ring-value" cx="12" cy="12" r="9" pathLength="100" :style="{ strokeDashoffset: 100 - progressPercent(tabDoc(entry.id)!) }" /></svg>
+                  <span class="pill-text" aria-hidden="true"><span v-if="tabDoc(entry.id)!.kind === 'pdf'" class="pill-page"><b :key="tabDoc(entry.id)!.page || 1">{{ tabDoc(entry.id)!.page || 1 }}</b><i>/</i>{{ tabDoc(entry.id)!.pageCount || '—' }}</span><span v-else class="pill-page"><b :key="progressPercent(tabDoc(entry.id)!)">{{ progressPercent(tabDoc(entry.id)!) }}</b><i>%</i></span></span>
+                </button>
                 <button v-if="splitView" class="pill-close" :data-tip="`移出并排`" :aria-label="`把 ${entry.doc.name} 移出并排`" @click.stop="closePane(entry.id)"><AppIcon name="close" :size="11" /></button>
               </div>
             </section>
