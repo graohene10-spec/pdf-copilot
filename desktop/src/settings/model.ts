@@ -125,6 +125,7 @@ export const BACKDROPS: { id: BackdropPreset; label: string }[] = [
 export interface AppPreferences {
   version: 4
   importMode: ImportMode
+  html: { mode: 'reader' | 'original'; ask: boolean }
   appearance: { theme: ThemePreference; style: UiStyle; sketchAnswerFont: string; manifold: ManifoldPreferences; libraryView: 'grid' | 'list'; glassTransparency: number; glassBlur: number; glassHighlight: number; glassRefraction: boolean; glassLegibility: GlassLegibility; glassCompensation: number; glassTint: GlassTint; backdrop: BackdropPreset; background: BackgroundImage | null; gallery: BackgroundImage[]; uiFont: string; readingFont: string; customFonts: CustomFont[] }
   pdf: { initialZoom: 'fit-width' | number; zoomStep: number; fitOnPanelOverflow: boolean; openAssistantOnCapture: boolean; quickAskOnCapture: boolean; ocr: boolean; referenceMode: 'rules' | 'mathlink'; pageLayout: 'single' | 'spread'; coverAlone: boolean }
   markdown: { fontSize: number; contentWidth: number }
@@ -166,7 +167,7 @@ export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = Objec
 const LEGACY_GLASS: Record<string, number> = { clear: 85, balanced: 70, rich: 30, solid: 0 }
 export const MAX_GALLERY = 6
 export function defaultPreferences(): AppPreferences {
-  return { version: 4, importMode: 'library', appearance: { theme: 'system', style: 'sketch', sketchAnswerFont: 'mashanzheng', manifold: defaultManifold(), libraryView: 'grid', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] },
+  return { version: 4, importMode: 'library', html: { mode: 'reader', ask: true }, appearance: { theme: 'system', style: 'sketch', sketchAnswerFont: 'mashanzheng', manifold: defaultManifold(), libraryView: 'grid', glassTransparency: 70, glassBlur: 50, glassHighlight: 50, glassRefraction: true, glassLegibility: 'thicken', glassCompensation: 50, glassTint: 'theme', backdrop: 'mist', background: null, gallery: [], uiFont: 'system', readingFont: 'anthropic', customFonts: [] },
     pdf: { initialZoom: 'fit-width', zoomStep: 15, fitOnPanelOverflow: true, openAssistantOnCapture: true, quickAskOnCapture: true, ocr: true, referenceMode: 'rules', pageLayout: 'single', coverAlone: false },
     markdown: { fontSize: 17, contentWidth: 840 }, assistant: { defaultAssistant: 'builtin', customUrl: '', quickPrompts: defaultQuickPrompts(), captureQuestions: defaultCaptureQuestions(), avatar: { kind: 'crab', image: null }, greeting: { style: 'mixed', custom: '' }, predictQuestions: true, predictLevel: 'deep', explainVisual: false, compactK: 200, antigravityAccepted: false }, updates: { autoCheck: true, prerelease: false }, shortcuts: { ...DEFAULT_SHORTCUTS } }
 }
@@ -220,6 +221,8 @@ function record(value: unknown): Record<string, any> { return value && typeof va
 export function normalizePreferences(value: unknown, legacyTheme?: string | null): AppPreferences {
   const defaults = defaultPreferences(), input = record(value)
   if (input.importMode === 'temporary') defaults.importMode = 'temporary'
+  if (input.html?.mode === 'original') defaults.html.mode = 'original'
+  if (input.html?.ask === false) defaults.html.ask = false
   const appearance = record(input.appearance), pdf = record(input.pdf), markdown = record(input.markdown), shortcuts = record(input.shortcuts)
   const assistant = record(input.assistant)
   defaults.assistant.customUrl = customAssistantUrl(assistant.customUrl) ?? ''

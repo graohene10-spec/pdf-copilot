@@ -619,7 +619,7 @@ export function startLearning(descriptor: Opener[0], source: any, onSettings: ()
   if (state.learning?.phase !== 'setup' || state.request) return
   state.learning = advanceLearning({ ...state.learning, options }, { type: 'start' })
   // 对话记录里已经有「学习」的标记，标题只写学的是哪一段。
-  state.title = titleFrom(options.scope || descriptor.title.replace(/\.(pdf|md|markdown)$/i, ''))
+  state.title = titleFrom(options.scope || descriptor.title.replace(/\.(pdf|md|markdown|mdown|html?)$/i, ''))
   return sendChat(descriptor, source, onSettings, undefined, learningRequest(descriptor.title, options), { conversationId, includeSelection: options.scope === '选中的内容' })
 }
 /** 读者交了作答（一道，或摸底的几道一起）：记进状态，发给助手。 */
@@ -690,7 +690,7 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
     const user: Message = { id: crypto.randomUUID(), role: 'user', content: question, sources: [], images, imageFrom, ...(sendOptions.auto || replaced?.auto ? { auto: true } : {}), ...(excerpts.length ? { excerpts } : {}), ...(answered ? { learn: answered } : {}), ask: { includeDocument, selectionOnly: sendOptions.selectionOnly, page: context.page, text: selection.text ? String(selection.text).slice(0, 20000) : undefined } }
     const wireContent = sendOptions.selectionOnly
       ? `${question}${excerptText(excerpts)}${selection.text ? '\n\n[用户选中的内容]\n' + selection.text : ''}${imagesNote(imageFrom, true)}`
-      : `${question}${excerptText(excerpts)}\n\n[用户当前阅读的文档]\n${descriptor.title}${descriptor.kind === 'pdf' ? ` · 物理 PDF 第 ${context.page} 页` : ' · Markdown 文档'}${selection.text ? '\n\n[用户选中的内容]\n' + selection.text : ''}${imagesNote(imageFrom, false)}${state.sideOf ? '\n\n[这是挂在主对话旁边的附属对话（侧边对话）]' : ''}`
+      : `${question}${excerptText(excerpts)}\n\n[用户当前阅读的文档]\n${descriptor.title}${descriptor.kind === 'pdf' ? ` · 物理 PDF 第 ${context.page} 页` : descriptor.kind === 'html' ? ' · HTML 阅读模式正文' : ' · Markdown 文档'}${selection.text ? '\n\n[用户选中的内容]\n' + selection.text : ''}${imagesNote(imageFrom, false)}${state.sideOf ? '\n\n[这是挂在主对话旁边的附属对话（侧边对话）]' : ''}`
     const draft = state.summary ? summaryDraft(state.messages).text : ''
     const draftNow = draft ? `\n\n[草稿面板里现在的文档全文；要修改就在它的基础上改]\n${draft.slice(0, 60000)}` : ''
     // 重新回答中间的某一问：只把它之前的对话带给模型。

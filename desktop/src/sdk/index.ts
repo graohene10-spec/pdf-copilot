@@ -1,3 +1,4 @@
+import { documentExtensions, documentKind } from '../library/document-display.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { ExternalFile, Imported, ImportMode, Library } from './types';
@@ -11,7 +12,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 function bytes(value: ArrayBuffer | number[] | Uint8Array) { return value instanceof Uint8Array ? value : new Uint8Array(value); }
 function assetMime(path: string): string {
   const ext = path.split('.').at(-1)?.toLowerCase();
-  return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',avif:'image/avif',bmp:'image/bmp'} as Record<string,string>)[ext || ''] || 'application/octet-stream';
+  return ({css:'text/css',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',avif:'image/avif',bmp:'image/bmp'} as Record<string,string>)[ext || ''] || 'application/octet-stream';
 }
 const nativeLibrary: Library = {
   list: (query = '') => call('list_documents', { query }),
@@ -19,7 +20,7 @@ const nativeLibrary: Library = {
   setTemporary: (ids, temporary) => call('set_documents_temporary', { ids, temporary }),
   purgeTemporary: id => call('purge_temporary_document', { id }),
   async importDocuments(mode = 'library') {
-    const paths = await open({ multiple: true, title: '添加 PDF / Markdown 文档', filters: [{ name: '文档', extensions: ['pdf','md','markdown'] }] });
+    const paths = await open({ multiple: true, title: '添加 PDF / Markdown / HTML 文档', filters: [{ name: '文档', extensions: documentExtensions }] });
     if (!paths) return [];
     return call('import_documents', { paths: Array.isArray(paths) ? paths : [paths], temporary: mode === 'temporary' });
   },
@@ -47,12 +48,12 @@ export async function importExternal({ path, name }: ExternalFile): Promise<Impo
 }
 export async function importDroppedDocuments(files: string[] | File[], mode: ImportMode = 'library'): Promise<Imported[]> {
   if (isDesktop) {
-    const paths = [...new Set((files as string[]).filter(path => typeof path === 'string' && /\.(pdf|md|markdown)$/i.test(path)))];
-    if (!paths.length) throw new Error('请拖入 PDF 或 Markdown 文件。');
+    const paths = [...new Set((files as string[]).filter(path => typeof path === 'string' && documentKind(path)))];
+    if (!paths.length) throw new Error('请拖入 PDF、Markdown 或 HTML 文件。');
     return call('import_documents', { paths, temporary: mode === 'temporary' });
   }
-  const documents = (files as File[]).filter(file => /\.(pdf|md|markdown)$/i.test(file.name));
-  if (!documents.length) throw new Error('请拖入 PDF 或 Markdown 文件。');
+  const documents = (files as File[]).filter(file => documentKind(file.name));
+  if (!documents.length) throw new Error('请拖入 PDF、Markdown 或 HTML 文件。');
   return importFiles(documents, mode);
 }
 /** 页面进程守护（只在桌面版有）：页面崩溃后的自动恢复，以及 Graphite 开关。 */

@@ -1,3 +1,5 @@
+import { documentExtensions, documentKind } from '../library/document-display.ts';
+import { htmlArticle, decodeHtml } from '../document/html.ts';
 import type { Doc, Imported, ImportMode, Library } from './types';
 import type { ExternalPdf } from './browserPdf';
 type RecordData = { doc: Doc; data: Uint8Array; text: string };
@@ -84,21 +86,20 @@ export function mergeImports(records: RecordData[], incoming: RecordData[], mode
 export async function importFiles(files: File[], mode: ImportMode = 'library', externalPath?: string): Promise<Imported[]> {
   const incoming: RecordData[] = [];
   if (files.length > 200) throw new Error('一次最多导入 200 份文档');
-  let markdownBytes = 0;
+  let textBytes = 0;
   for (const file of files) {
-    const lower = file.name.toLowerCase();
-    if (!/\.(pdf|md|markdown|mdown)$/.test(lower)) throw new Error('只支持 PDF 和 Markdown 文档');
+    const kind = documentKind(file.name);
+    if (!kind) throw new Error('只支持 PDF、Markdown 和 HTML 文档');
     if (file.size > MAX_BYTES) throw new Error('单个文档不能超过 256 MB。');
-    const kind = lower.endsWith('.pdf') ? 'pdf' : 'markdown';
-    if (kind === 'markdown') {
+    if (kind !== 'pdf') {
       if (file.size > 16 * 1024 * 1024) throw new Error('文档超过原型的大小限制');
-      markdownBytes += file.size;
-      if (markdownBytes > 64 * 1024 * 1024) throw new Error('一次导入的 Markdown 总大小不能超过 64 MiB');
+      textBytes += file.size;
+      if (textBytes > 64 * 1024 * 1024) throw new Error('一次导入的 Markdown 和 HTML 总大小不能超过 64 MiB');
     }
     const data = new Uint8Array(await file.arrayBuffer());
     if (kind === 'pdf' && new TextDecoder().decode(data.subarray(0,5)) !== '%PDF-') throw new Error('文件不是有效的 PDF。');
     const doc: Doc = { id: crypto.randomUUID(), name: file.name, kind, path: externalPath ?? file.name, size: file.size, modifiedAt: file.lastModified, addedAt: Date.now(), lastOpenedAt: 0, progress: 0, page: 1, pageCount: 0, tags: [], starred: false };
-    incoming.push({ doc, data, text: kind === 'markdown' ? new TextDecoder('utf-8', { fatal: true }).decode(data) : '' });
+    incoming.push({ doc, data, text: kind === 'html' ? htmlArticle(decodeHtml(data), false).text.slice(0, 2000000) : kind === 'markdown' ? new TextDecoder('utf-8', { fatal: true }).decode(data) : '' });
   }
   return writeDocuments(async store => {
     const { changes, docs } = mergeImports(await result(store.getAll()), incoming, mode);
@@ -193,7 +194,7 @@ export const browserLibrary: Library = {
   },
   importDocuments(mode = 'library') {
     return new Promise((resolve, reject) => {
-      const input = document.createElement('input'); input.type = 'file'; input.accept = '.pdf,.md,.markdown'; input.multiple = true;
+      const input = document.createElement('input'); input.type = 'file'; input.accept = documentExtensions.map(ext => '.' + ext).join(','); input.multiple = true;
       input.addEventListener('cancel', () => resolve([]), { once: true });
       input.addEventListener('change', () => { importFiles(Array.from(input.files || []), mode).then(resolve,reject); }, { once: true });
       input.click();

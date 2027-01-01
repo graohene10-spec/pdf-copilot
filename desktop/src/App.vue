@@ -5,7 +5,7 @@ import { groups, members, groupFilter, currentGroup, loadGroups, TEMPORARY, fold
 import { buildRows, replaceVisibleOrder } from './library/sections'
 import GroupHeading from './components/GroupHeading.vue'
 import { byRecent, SORTS, sortValue, type SortKey } from './library/sort'
-import { size, progressPercent, stemOf } from './library/document-display'
+import { size, progressPercent, stemOf, documentIcon, formatName, documentKind } from './library/document-display'
 import type { Doc, Imported, ImportMode } from './sdk/types'
 import { connectImports, importAndOpen, importNotice, openExternal, switchImport, type ImportBatch } from './library/imports'
 import { browserPdf } from './sdk/browserPdf'
@@ -79,6 +79,7 @@ import { referenceCacheKey } from './reader/reference-cache'
 import { starBurst } from './ui/constructivist'
 import { backdropScene } from './background/visibility'
 const PdfReader = defineAsyncComponent(() => import('./components/PdfReader.vue'))
+const HtmlOriginal = defineAsyncComponent(() => import('./components/HtmlOriginal.vue'))
 const MarkdownReader = defineAsyncComponent(() => import('./components/MarkdownReader.vue'))
 const AiPane = defineAsyncComponent(() => import('./components/AiPane.vue'))
 const GraphView = defineAsyncComponent(() => import('./components/GraphView.vue'))
@@ -108,6 +109,32 @@ watch(documents, list => { if (backfilled || !list.length) return; backfilled = 
 const tabs = ref<OpenTab[]>([])
 const active = ref<Doc | null>(null)
 const currentTab = computed(() => tabs.value.find(tab => tab.doc.id === active.value?.id))
+type HtmlMode = NonNullable<OpenTab['htmlMode']>
+const skipHtmlQuestion = ref(false)
+const htmlQuestion = computed(() => {
+  const tab = currentTab.value
+  return tab?.doc.kind === 'html' && !tab.htmlMode ? tab : undefined
+})
+const originalView = (id: string) => tabs.value.find(tab => tab.doc.id === id)?.htmlMode === 'original'
+function chooseHtml(mode: HtmlMode, remember = false) {
+  const tab = htmlQuestion.value
+  if (!tab) return
+  tab.htmlMode = mode
+  skipHtmlQuestion.value = false
+  if (remember) void savePreferences({ ...preferences.value, html: { mode, ask: false } }).catch(error => notify(reason(error)))
+}
+function changeHtmlView(id: string, mode: HtmlMode) {
+  const tab = tabs.value.find(item => item.doc.id === id)
+  if (!tab || tab.doc.kind !== 'html' || tab.htmlMode === mode) return
+  if (mode === 'original') {
+    const instance = readerInstances.get(id)
+    tab.view = instance?.getViewState?.() || tab.view
+    clearPaneSelection(id)
+    instance?.suspend?.()
+    void flushProgress()
+  }
+  tab.htmlMode = mode
+}
 const fileTabs = computed(() => tabs.value.map(tab => ({ id: tab.doc.id, name: isCopy(tab.doc.id) ? `${tab.doc.name}（${tab.doc.id.split('~')[1]}）` : tab.doc.name, kind: tab.doc.kind, temporary: isTemporary(tab.doc.id), phase: chatPhase(sourceId(tab.doc.id)) })))
 /* 工作区布局
    - group：一组并排阅读的文档（至少两份，按显示顺序）。去文档库再回来，这一组仍在；
@@ -629,17 +656,19 @@ const translatePane = ref<{ focus: () => void }>()
 // 翻译栏宽度可拖：记在本机；开合或拖完后让 PDF 重新适应宽度，书紧贴着翻译栏铺满，不留空白。
 const TRANSLATE_WIDTH_KEY = 'kaizhi.translate.width'
 const translateWidth = ref((() => { try { const value = Number(localStorage.getItem(TRANSLATE_WIDTH_KEY)); return value >= 280 && value <= 720 ? value : 340 } catch { return 340 } })())
-let translateDrag: { x: number; width: number; release: () => void } | undefined
+let translateDrag: { x: number; width: number } | undefined
 // 翻译栏可以放在阅读区的左边或右边：按住它的标题栏拖过窗口中线再松手就换边，位置记在本机。
 const TRANSLATE_SIDE_KEY = 'kaizhi.translate.side'
 const translateSide = ref<'left' | 'right'>((() => { try { return localStorage.getItem(TRANSLATE_SIDE_KEY) === 'right' ? 'right' : 'left' } catch { return 'left' } })())
 const translateMove = ref<{ x: number; dx: number; target: 'left' | 'right' }>()
-watch(() => !!translateMove.value, (moving, _, cleanup) => { if (moving) cleanup(hold()) }, { flush: 'sync' })
 function startTranslateMove(event: PointerEvent) {
+  const header = event.currentTarget as HTMLElement
+  if (event.isTrusted) header.setPointerCapture(event.pointerId)
   translateMove.value = { x: event.clientX, dx: 0, target: translateSide.value }
   const move = (next: PointerEvent) => { const current = translateMove.value; if (current) translateMove.value = { ...current, dx: next.clientX - current.x, target: next.clientX > window.innerWidth / 2 ? 'right' : 'left' } }
   const end = () => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end)
+    header.removeEventListener('lostpointercapture', end)
     const current = translateMove.value
     translateMove.value = undefined
     if (!current || Math.abs(current.dx) < 8 || current.target === translateSide.value) return
@@ -647,18 +676,18 @@ function startTranslateMove(event: PointerEvent) {
     try { localStorage.setItem(TRANSLATE_SIDE_KEY, current.target) } catch { /* 只在这次有效 */ }
     void nextTick(refitReaders)
   }
+  header.addEventListener('lostpointercapture', end)
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
 }
 function startTranslateDrag(event: PointerEvent) {
   if (translateDrag) return
-  translateDrag = { x: event.clientX, width: translateWidth.value, release: hold() }
+  translateDrag = { x: event.clientX, width: translateWidth.value }
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   document.documentElement.classList.add('resizing-panels')
 }
 function moveTranslateDrag(event: PointerEvent) { if (translateDrag) translateWidth.value = Math.round(Math.min(720, Math.max(280, translateDrag.width + (event.clientX - translateDrag.x) * (translateSide.value === 'right' ? -1 : 1)))) }
 function endTranslateDrag() {
   if (!translateDrag) return
-  translateDrag.release()
   translateDrag = undefined; document.documentElement.classList.remove('resizing-panels')
   try { localStorage.setItem(TRANSLATE_WIDTH_KEY, String(translateWidth.value)) } catch { /* 只在这次有效 */ }
   refitReaders()
@@ -790,12 +819,18 @@ function readDocument(id: string) {
   return promise
 }
 const readyReaders = new WeakSet<ReaderEntry>()
+const htmlJumps = new WeakMap<ReaderEntry, Jump>()
 const graphJumps = new WeakMap<ReaderEntry, { epoch: number; spot: Anchor }>()
 function readerReady(entry: ReaderEntry) {
   readyReaders.add(entry)
   if (active.value?.id === entry.id && readerCache.value.includes(entry) && tabDoc(entry.id)) {
     opening.value = false
     externalPdf.settle(entry.id, true)
+    const htmlTarget = htmlJumps.get(entry)
+    if (htmlTarget && !originalView(entry.id)) {
+      htmlJumps.delete(entry)
+      void readerInstances.get(entry.id)?.jump?.(htmlTarget)
+    }
     const pending = graphJumps.get(entry)
     if (pending?.epoch === openEpoch) {
       graphJumps.delete(entry)
@@ -818,7 +853,7 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: Start | undefined) {
     get externalPending() { return externalPdf.waiting(doc.id) },
   }, {
     onReady: () => readerReady(entry),
-    onProgress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind === 'markdown') anchorOldBookmarks(entry.id) } },
+    onProgress: value => { if (shown()) { readingProgress(entry.id, value); if (doc.kind !== 'pdf') anchorOldBookmarks(entry.id) } },
     onCaptureStart: source => {
       if (!shown()) return
       if (source === 'right') focusPane(entry.id)
@@ -894,6 +929,7 @@ async function showDocument(doc: Doc) {
   void flushProgress()
   let tab = tabs.value.find(tab => tab.doc.id === doc.id)
   if (!tab) { tab = { doc }; tabs.value.push(tab) }
+  if (doc.kind === 'html' && !tab.htmlMode && !preferences.value.html.ask) tab.htmlMode = preferences.value.html.mode
   active.value = tab.doc; selection.value = tab.selection
   opening.value = true
   try {
@@ -1179,7 +1215,12 @@ function jumpBookmark(id: string, markId: string) {
   const mark = bookmarks.get(sourceId(id))?.find(item => item.id === markId)
   if (!mark) return
   if (active.value?.id !== id && paneVisible(id)) focusPane(id)
-  const run = readerInstances.get(id)?.goToBookmark(mark.position)
+  if (originalView(id)) {
+    const doc = tabDoc(id)
+    if (doc) void openBookmark(doc, mark.position)
+    return
+  }
+  const run = readerInstances.get(id)?.goToBookmark?.(mark.position)
   bookmarkTarget = run && { id, position: mark.position, run }
   if (mark.kind === 'return') { hintLearned('jump-back'); removeBookmark(sourceId(id), markId); bookmarkTick.value++ }
 }
@@ -1286,7 +1327,6 @@ watch(() => documents.value.map(doc => doc.id).join(), () => {
 // 侧栏书签的选中与删除：按住左键拖出一个框（或 Ctrl + 单击）选中，Delete 删除；右键一枚可以换画风、删除。
 const pickedMarks = ref(new Set<string>())
 const markBand = ref<{ left: number; top: number; width: number; height: number } | null>(null)
-watch(() => !!markBand.value || !!reorderMarks.dragging.value, (moving, _, cleanup) => { if (moving) cleanup(hold()) }, { flush: 'sync' })
 const markKey = (doc: string, id: string) => `${doc}:${id}`
 let markDragged = false
 // 分组也能这样选：框选 / Ctrl + 单击，Delete 删除（书留在文档库）。
@@ -1328,6 +1368,7 @@ function sidePointerDown(event: PointerEvent) {
   const move = (next: PointerEvent) => {
     // 拖出 5 像素才算框选；没拖就是普通的点击。
     if (!markDragged && Math.hypot(next.clientX - sx, next.clientY - sy) < 5) return
+    if (!markDragged && next.isTrusted) host.setPointerCapture(next.pointerId)
     markDragged = true
     pointer = { x: next.clientX, y: next.clientY }
     if (!frame) frame = requestAnimationFrame(step)
@@ -1400,6 +1441,11 @@ function markMenu(doc: Doc, mark: { id: string; position: BookmarkPosition }, ev
   ] }
 }
 async function openBookmark(doc: Doc, position: BookmarkPosition) {
+  // 从书签明确要求定位正文，直接使用阅读模式。
+  if (doc.kind === 'html') {
+    if (!tabs.value.some(tab => tab.doc.id === doc.id)) tabs.value.push({ doc })
+    changeHtmlView(doc.id, 'reader')
+  }
   await openDocument(doc)
   for (let tries = 0; tries < 25; tries++) {
     await new Promise(resolve => setTimeout(resolve, 120))
@@ -1693,13 +1739,13 @@ let panelDrag: { key: string; element: HTMLElement; grab: number; startX: number
 // 指针移动只记下位置，排版的读写合到下一帧里做一次。
 let panelFrame = 0, panelPoint = { x: 0, y: 0 }
 const draggingPanel = ref<string>()
-watch(draggingPanel, (key, _, cleanup) => { if (key) cleanup(hold()) }, { flush: 'sync' })
 onBeforeUnmount(() => {
-  translateDrag?.release()
   cancelAnimationFrame(panelFrame)
   window.removeEventListener('pointermove', movePanelDrag)
   window.removeEventListener('pointerup', endPanelDrag)
   window.removeEventListener('pointercancel', endPanelDrag)
+  window.removeEventListener('blur', endPanelDrag)
+  panelDrag?.element.removeEventListener('lostpointercapture', endPanelDrag)
 })
 function startPanelDrag(event: PointerEvent, key: string) {
   if (event.button !== 0 || !multiPanel.value) return
@@ -1709,6 +1755,8 @@ function startPanelDrag(event: PointerEvent, key: string) {
   window.addEventListener('pointermove', movePanelDrag)
   window.addEventListener('pointerup', endPanelDrag)
   window.addEventListener('pointercancel', endPanelDrag)
+  window.addEventListener('blur', endPanelDrag)
+  element.addEventListener('lostpointercapture', endPanelDrag)
 }
 // 文档栏与助手窗口一样可拖：按住工具条空白处（不是按钮、输入框）即可拖动换位。
 function paneToolbarGrab(event: PointerEvent, id: string) {
@@ -1723,6 +1771,7 @@ function movePanelDrag(event: PointerEvent) {
   if (!drag || event.pointerId !== drag.pointer) return
   if (!drag.moved) {
     if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return
+    if (event.isTrusted) drag.element.setPointerCapture(event.pointerId)
     drag.moved = true; draggingPanel.value = drag.key
     document.documentElement.classList.add('dragging-panels')
   }
@@ -1766,9 +1815,7 @@ function applyPanelOrder(next: string[]) {
   if (group.value.length > 1 && docs.length > 1 && docs.every(id => group.value.includes(id))) group.value = [...docs, ...group.value.filter(id => !docs.includes(id))]
 }
 function animatePanel(element: HTMLElement, transform: string, duration: number, spring: string) {
-  const release = hold()
-  const animation = element.animate([{ transform }, { transform: 'none' }], { duration, easing: getComputedStyle(document.documentElement).getPropertyValue(spring).trim() || 'ease-out' })
-  void animation.finished.then(release, release)
+  element.animate([{ transform }, { transform: 'none' }], { duration, easing: getComputedStyle(document.documentElement).getPropertyValue(spring).trim() || 'ease-out' })
 }
 function endPanelDrag() {
   const drag = panelDrag
@@ -1777,6 +1824,8 @@ function endPanelDrag() {
   window.removeEventListener('pointermove', movePanelDrag)
   window.removeEventListener('pointerup', endPanelDrag)
   window.removeEventListener('pointercancel', endPanelDrag)
+  window.removeEventListener('blur', endPanelDrag)
+  drag?.element.removeEventListener('lostpointercapture', endPanelDrag)
   if (!drag?.moved) return
   // 现在标题也能当把手：拖完松手时别把这一下算成点击（不然会弹出对话记录）。点击事件紧跟在松手后面，下一轮就把拦截撤掉。
   const swallow = (event: Event) => { event.stopPropagation(); event.preventDefault() }
@@ -1888,7 +1937,7 @@ function appContextMenu(event: MouseEvent) {
     // 显示封面：首页预览、自己的图片或默认图标；当前用的那一种标「当前」。
     items.push({ label: '封面：首页预览', icon: 'doc', hint: cover === 'page' ? '当前' : undefined, separator: true, action: () => { void changeCover(doc, 'page') } })
     items.push({ label: '封面：选择图片…', icon: 'image', hint: cover === 'image' ? '当前' : undefined, action: () => { void changeCover(doc, 'image') } })
-    items.push({ label: '封面：默认图标', icon: doc.kind === 'pdf' ? 'file' : 'markdown', hint: cover === 'icon' ? '当前' : undefined, disabled: cover === 'icon', action: () => { void changeCover(doc, 'icon') } })
+    items.push({ label: '封面：默认图标', icon: documentIcon(doc.kind), hint: cover === 'icon' ? '当前' : undefined, disabled: cover === 'icon', action: () => { void changeCover(doc, 'icon') } })
     items.push({ label: '从文档库移除', icon: 'trash', danger: true, separator: true, action: () => { removeTarget.value = doc } })
   } else if (active.value) {
     if (target.closest('.reader-pane')) { const pane = target.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId; items.push({ label: '在这里加书签', icon: 'star', hint: shortcut('bookmark'), action: () => addBookmarkHere(pane || undefined) }) }
@@ -2218,6 +2267,12 @@ function jump(value: Jump, id = active.value?.id) {
   if (!id) return
   if (active.value?.id !== id && paneVisible(id)) focusPane(id)
   const target = active.value?.id === id ? reader.value : readerInstances.get(id)
+  if (originalView(id)) {
+    const entry = readerCache.value.find(item => item.id === id)
+    if (entry) htmlJumps.set(entry, value)
+    changeHtmlView(id, 'reader')
+    return
+  }
   void target?.jump?.(value)
 }
 async function addTag() {
@@ -2441,6 +2496,10 @@ function askReaders(event: KeyboardEvent, ask: (reader: any) => boolean | undefi
   return !!(side && ask(side)) || (reader.value !== side && !!reader.value && !!ask(reader.value))
 }
 function keydown(event: KeyboardEvent) {
+  if (htmlQuestion.value) {
+    if (event.key === 'Escape') { event.preventDefault(); chooseHtml(preferences.value.html.mode) }
+    return
+  }
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
     if (settingsOpen.value) { settingsOpen.value = false; event.preventDefault() }
@@ -2598,7 +2657,7 @@ async function listenForFileDrop() {
     const unlisten = await getCurrentWebview().onDragDropEvent(event => {
       if (disposed) return
       const value = event.payload
-      if (value.type === 'enter') draggingFiles.value = value.paths.some(path => /\.(pdf|md|markdown)$/i.test(path))
+      if (value.type === 'enter') draggingFiles.value = value.paths.some(path => documentKind(path))
       else if (value.type === 'leave') draggingFiles.value = false
       // 桌面版拖放只给文件路径：图片请走阅读助手的「添加图片」或粘贴，不当成文档导入。
       else if (value.type === 'drop') {
@@ -2732,7 +2791,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
     <Transition name="sidebar" @before-enter="paneResizeStart($event, true)" @before-leave="paneResizeStart($event, false)" @after-enter="paneResizeEnd" @after-leave="paneResizeEnd" @enter-cancelled="paneResizeEnd($event, true)" @leave-cancelled="paneResizeEnd($event, true)">
     <aside ref="sidebarEl" class="app-sidebar" v-if="sidebarOpen" tabindex="-1" data-glass-interactive="panel" @pointerdown="sidePointerDown" @keydown="sideKeydown">
       <button class="brand" @click="chooseCategory('all')" aria-label="返回文档库"><span class="brand-symbol"><svg width="26" height="26" viewBox="200 130 624 700" aria-hidden="true"><path d="M220 418c118-52 214-44 278 22v372c-66-56-162-66-278-24z" fill="#fff" /><path d="M804 418c-118-52-214-44-278 22v372c66-56 162-66 278-24z" fill="#fff" fill-opacity=".62" /><path d="M512 150c11 92 41 122 133 133-92 11-122 41-133 133-11-92-41-122-133-133 92-11 122-41 133-133z" fill="#fff" /></svg></span><span>开智</span></button>
-      <button class="import-button" data-tip="加入 PDF / Markdown 文档" :data-tip-key="tipKey('import')" @click="importDocuments" :disabled="importing" aria-label="加入文档"><AppIcon name="plus" :size="18" />{{ importing ? '正在加入…' : '加入文档' }}<kbd v-if="preferences.shortcuts.import">{{ shortcut('import') }}</kbd></button>
+      <button class="import-button" data-tip="加入 PDF / Markdown / HTML 文档" :data-tip-key="tipKey('import')" @click="importDocuments" :disabled="importing" aria-label="加入文档"><AppIcon name="plus" :size="18" />{{ importing ? '正在加入…' : '加入文档' }}<kbd v-if="preferences.shortcuts.import">{{ shortcut('import') }}</kbd></button>
       <nav v-liquid-selection="{ radius: 'var(--r-control)' }" class="workspace-nav" aria-label="文档分类">
         <button :class="{ selected: category === 'all' && !groupFilter }" @click="chooseCategory('all')"><AppIcon name="library" :size="18" />全部文档<span>{{ documents.length }}</span></button>
         <button :class="{ selected: category === 'recent' }" @click="chooseCategory('recent')"><AppIcon name="clock" :size="18" />最近阅读</button>
@@ -2751,7 +2810,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
       <div class="tag-heading"><p class="sidebar-label">书签<span v-if="bookmarkTotal" class="mark-total">{{ bookmarkTotal }}</span></p><AppIcon name="bookmark" :size="14" /></div>
       <nav ref="markNav" class="mark-nav" aria-label="全部书签">
         <section v-for="group in bookmarkGroups" :key="group.doc.id" class="mark-group" :class="{ 'reorder-lifted': reorderMarks.dragging.value === group.doc.id }" :data-reorder-id="group.doc.id" @pointerdown="markGroupDown($event, group.doc.id)">
-          <p class="mark-book" :data-tip="`${group.doc.name} · 按住拖动调整顺序`">{{ group.doc.name.replace(/\.(pdf|md|markdown)$/i, '') }}</p>
+          <p class="mark-book" :data-tip="`${group.doc.name} · 按住拖动调整顺序`">{{ stemOf(group.doc.name) }}</p>
           <button v-for="item in group.marks" :key="item.mark.id" type="button" class="mark-row" :class="{ picked: pickedMarks.has(markKey(group.doc.id, item.mark.id)) }" :data-key="markKey(group.doc.id, item.mark.id)" :data-tip="`${item.art.name} · ${item.where}`" @click="markClick(group.doc, item.mark, $event)" @contextmenu.prevent.stop="markMenu(group.doc, item.mark, $event)"><svg class="mark-art" viewBox="0 0 96 40" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" v-html="item.art.svg" /><small>{{ item.where }}</small><span class="mark-name">{{ item.mark.name }}</span></button>
         </section>
         <p v-if="!bookmarkGroups.length" class="tag-empty" :data-tip="shortcut('bookmark') ? `阅读时按 ${shortcut('bookmark')} 加书签` : '阅读时右键加书签'">还没有书签</p>
@@ -2803,8 +2862,8 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <template v-for="row in libraryRows" :key="row.key">
             <GroupHeading v-if="row.type === 'heading'" :fold-id="row.groupId" :name="groupNames.get(row.groupId)!" :collapsed="folded.has(row.groupId)" :count="row.count" @toggle="toggleHeading(row.groupId)" />
             <article v-else class="document-card" :class="[row.doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === row.doc.id, picked: picked.has(row.doc.id), grouped: !!members[row.doc.id] }]" :data-reorder-id="row.doc.id" tabindex="0" role="button" :aria-label="`打开 ${row.doc.name}`" :aria-selected="picked.size ? picked.has(row.doc.id) : undefined" @click="cardClick($event, row.doc)" @keydown.enter.self="openDocument(row.doc)" @keydown.space.self.prevent="openDocument(row.doc)" @keydown.f2.self.prevent="startRename(row.doc)" @keydown="reorderLibrary.keydown($event, row.doc.id)" @pointerdown="reorderLibrary.pointerdown($event, row.doc.id)">
-              <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(row.doc.id)) }"><img v-if="covers.has(sourceId(row.doc.id))" class="cover-image" :class="covers.get(sourceId(row.doc.id))!.kind" :src="covers.get(sourceId(row.doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="row.doc.kind === 'pdf' ? 'file' : 'markdown'" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': row.doc.starred, flash: starFlash.has(row.doc.id) }" @click.stop="toggleStar(row.doc, $event.currentTarget)" :data-tip="row.doc.starred ? '取消收藏' : '收藏文档'" :aria-label="row.doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
-              <div class="document-card-body"><div class="document-card-title"><input v-if="renamingDoc === row.doc.id" v-model="renameText" class="card-rename" maxlength="120" aria-label="文件名" spellcheck="false" @vue:mounted="({ el }: any) => grabRename(el)" @click.stop @dblclick.stop @pointerdown.stop @keydown.stop @keydown.enter.prevent="commitRename" @keydown.esc.prevent="renamingDoc = ''" @blur="commitRename" /><h3 v-else :data-tip="row.doc.name">{{ row.doc.name.replace(/\.(pdf|md|markdown)$/i, '') }}</h3><span class="format-pill">{{ row.doc.kind === 'pdf' ? 'PDF' : 'MD' }}</span></div><p class="document-meta">{{ size(row.doc.size) }}<span>·</span>{{ row.doc.lastOpenedAt ? `阅读于 ${date(row.doc.lastOpenedAt)}` : `加入于 ${date(row.doc.addedAt)}` }}</p><div class="document-tags"><span v-for="tag in row.doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="row.doc.tags.length > 3">+{{ row.doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(row.doc)}%` }"></i></div><span>{{ row.doc.progress ? `${progressPercent(row.doc)}%` : '未读' }}</span></div><div v-if="bookProgress(row.doc.id)" class="document-progress learning"><div><i :style="{ width: `${bookProgress(row.doc.id)!.passed / bookProgress(row.doc.id)!.total * 100}%` }"></i></div><span>学习 {{ bookProgress(row.doc.id)!.passed }}/{{ bookProgress(row.doc.id)!.total }}</span></div></div>
+              <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(row.doc.id)) }"><img v-if="covers.has(sourceId(row.doc.id))" class="cover-image" :class="covers.get(sourceId(row.doc.id))!.kind" :src="covers.get(sourceId(row.doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="documentIcon(row.doc.kind)" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': row.doc.starred, flash: starFlash.has(row.doc.id) }" @click.stop="toggleStar(row.doc, $event.currentTarget)" :data-tip="row.doc.starred ? '取消收藏' : '收藏文档'" :aria-label="row.doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
+              <div class="document-card-body"><div class="document-card-title"><input v-if="renamingDoc === row.doc.id" v-model="renameText" class="card-rename" maxlength="120" aria-label="文件名" spellcheck="false" @vue:mounted="({ el }: any) => grabRename(el)" @click.stop @dblclick.stop @pointerdown.stop @keydown.stop @keydown.enter.prevent="commitRename" @keydown.esc.prevent="renamingDoc = ''" @blur="commitRename" /><h3 v-else :data-tip="row.doc.name">{{ stemOf(row.doc.name) }}</h3><span class="format-pill">{{ formatName(row.doc.kind, true) }}</span></div><p class="document-meta">{{ size(row.doc.size) }}<span>·</span>{{ row.doc.lastOpenedAt ? `阅读于 ${date(row.doc.lastOpenedAt)}` : `加入于 ${date(row.doc.addedAt)}` }}</p><div class="document-tags"><span v-for="tag in row.doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="row.doc.tags.length > 3">+{{ row.doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(row.doc)}%` }"></i></div><span>{{ row.doc.progress ? `${progressPercent(row.doc)}%` : '未读' }}</span></div><div v-if="bookProgress(row.doc.id)" class="document-progress learning"><div><i :style="{ width: `${bookProgress(row.doc.id)!.passed / bookProgress(row.doc.id)!.total * 100}%` }"></i></div><span>学习 {{ bookProgress(row.doc.id)!.passed }}/{{ bookProgress(row.doc.id)!.total }}</span></div></div>
               <button class="card-remove icon-button" @click.stop="removeTarget = row.doc" data-tip="从文档库移除" aria-label="从文档库移除"><AppIcon name="trash" :size="15" /></button>
               <span v-if="picked.has(row.doc.id)" class="card-pick" aria-hidden="true"><AppIcon name="check" :size="13" /></span>
             </article>
@@ -2814,7 +2873,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
           <GroupHeading system :fold-id="TEMPORARY" name="临时" :count="shelf.length" :collapsed="folded.has(TEMPORARY)" @toggle="toggleHeading(TEMPORARY)" />
           <TransitionGroup v-if="!folded.has(TEMPORARY)" tag="ul" name="temp" class="temp-list">
             <li v-for="doc in shelf" :key="doc.id" class="temp-row">
-              <AppIcon :name="doc.kind === 'pdf' ? 'file-temp' : 'markdown-temp'" :size="16" />
+              <AppIcon :name="documentIcon(doc.kind, true)" :size="16" />
               <button type="button" class="temp-open" :data-tip="doc.name" :disabled="changingTemporary.has(doc.id)" @click="openDocument(doc)">{{ doc.name }}</button>
               <button type="button" class="temp-act add" aria-label="加入文档库" data-tip="加入文档库" :disabled="changingTemporary.has(doc.id)" @click="changeTemporary(doc.id, 'add')"><AppIcon name="plus" :size="15" /></button>
               <button type="button" class="temp-act del" aria-label="删除" data-tip="删除" :disabled="changingTemporary.has(doc.id)" @click="changeTemporary(doc.id, 'delete')"><AppIcon name="trash" :size="15" /></button>
@@ -2851,10 +2910,11 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
             <section v-for="entry in readerCache" :key="entry.id" class="reader-pane" :class="{ focused: splitView && stageDoc!.id === entry.id, entering: enteringPane === entry.id, lifted: draggingPanel === `doc:${entry.id}` }" :style="readerPaneStyle(panels, entry.id)" :data-pane-id="entry.id" :data-panel-key="`doc:${entry.id}`" :aria-label="splitView ? `并排阅读：${entry.doc.name}` : undefined" @pointerdown.capture="pointerFocusPane($event, entry.id)" @pointerdown="paneToolbarGrab($event, entry.id)" @focusin="focusPane(entry.id)">
               <KeepAlive>
                 <GraphView v-if="paneVisible(entry.id) && entry.graph" :key="entry.id + ':' + !!documentById(entry.graph.source)" :ref="value => bindReader(entry.id, value)" v-bind="entry.graph" :missing="documentById(entry.graph.source)?.kind !== 'pdf'" :reader-pdf="readerPdf" @ready="readerReady(entry)" @jump="spot => jumpFromGraph(entry.graph!.source, spot, entry.id)" />
-                <component v-else-if="paneVisible(entry.id)" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" v-bind="entry.bindings()" />
+                <HtmlOriginal v-else-if="paneVisible(entry.id) && originalView(entry.id)" :key="entry.id + ':original'" :ref="value => bindReader(entry.id, value)" :data="entry.bindings().data" :document-id="sourceId(entry.id)" @read="changeHtmlView(entry.id, 'reader')" @ready="readerReady(entry)" @text="entry.bindings().onText" />
+                <component v-else-if="paneVisible(entry.id) && htmlQuestion?.doc.id !== entry.id" :is="entry.doc.kind === 'pdf' ? PdfReader : MarkdownReader" :ref="value => bindReader(entry.id, value)" :key="entry.id" v-bind="entry.bindings()" @original="changeHtmlView(entry.id, 'original')" />
               </KeepAlive>
-              <BookmarkRail v-if="paneVisible(entry.id)" :marks="paneBookmarks(entry.id)" :editing="editingBookmark" :place="markId => bookmarkPlace(entry.id, markId)" @jump="markId => jumpBookmark(entry.id, markId)" @menu="(markId, event) => bookmarkMenu(entry.id, markId, event)" @batch="(ids, event) => bookmarkBatchMenu(entry.id, ids, event)" @remove-many="ids => deleteBookmarks(entry.id, ids)" @rename="(markId, name) => finishRename(entry.id, markId, name)" @remove="markId => deleteBookmark(entry.id, markId)" @move="(markId, to) => moveBookmark(entry.id, markId, to)" @cancel="editingBookmark = null" />
-              <div v-if="tabDoc(entry.id)" class="reading-pill" :class="{ awake: splitView }" :data-tip="splitView ? entry.doc.name : undefined" role="status" :aria-label="`阅读位置：${tabDoc(entry.id)!.kind === 'pdf' ? `第 ${tabDoc(entry.id)!.page || 1} / ${tabDoc(entry.id)!.pageCount || '—'} 页 · ` : ''}已读 ${progressPercent(tabDoc(entry.id)!)}%`">
+              <BookmarkRail v-if="paneVisible(entry.id) && !originalView(entry.id)" :marks="paneBookmarks(entry.id)" :editing="editingBookmark" :place="markId => bookmarkPlace(entry.id, markId)" @jump="markId => jumpBookmark(entry.id, markId)" @menu="(markId, event) => bookmarkMenu(entry.id, markId, event)" @batch="(ids, event) => bookmarkBatchMenu(entry.id, ids, event)" @remove-many="ids => deleteBookmarks(entry.id, ids)" @rename="(markId, name) => finishRename(entry.id, markId, name)" @remove="markId => deleteBookmark(entry.id, markId)" @move="(markId, to) => moveBookmark(entry.id, markId, to)" @cancel="editingBookmark = null" />
+              <div v-if="tabDoc(entry.id) && !originalView(entry.id)" class="reading-pill" :class="{ awake: splitView }" :data-tip="splitView ? entry.doc.name : undefined" role="status" :aria-label="`阅读位置：${tabDoc(entry.id)!.kind === 'pdf' ? `第 ${tabDoc(entry.id)!.page || 1} / ${tabDoc(entry.id)!.pageCount || '—'} 页 · ` : ''}已读 ${progressPercent(tabDoc(entry.id)!)}%`">
                 <svg class="pill-ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="pill-ring-track" cx="12" cy="12" r="9" /><circle class="pill-ring-value" cx="12" cy="12" r="9" pathLength="100" :style="{ strokeDashoffset: 100 - progressPercent(tabDoc(entry.id)!) }" /></svg>
                 <span class="pill-text" aria-hidden="true"><span v-if="tabDoc(entry.id)!.kind === 'pdf'" class="pill-page"><b :key="tabDoc(entry.id)!.page || 1">{{ tabDoc(entry.id)!.page || 1 }}</b><i>/</i>{{ tabDoc(entry.id)!.pageCount || '—' }}</span><span v-else class="pill-page"><b :key="progressPercent(tabDoc(entry.id)!)">{{ progressPercent(tabDoc(entry.id)!) }}</b><i>%</i></span></span>
                 <button v-if="splitView" class="pill-close" :data-tip="`移出并排`" :aria-label="`把 ${entry.doc.name} 移出并排`" @click.stop="closePane(entry.id)"><AppIcon name="close" :size="11" /></button>
@@ -2894,7 +2954,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
     <TransitionGroup tag="div" name="notice" class="notice-stack" aria-live="polite">
       <div v-for="notice in notices" :key="notice.id" class="answer-notice" role="status" @pointerenter="holdNotice(notice.id, true)" @pointerleave="holdNotice(notice.id, false)">
         <span class="notice-mark" aria-hidden="true"><AppIcon name="check" :size="13" /></span>
-        <button class="notice-body" @click="openNotice(notice)"><strong>{{ notice.title }}</strong><small>已回答完 · {{ notice.documentTitle.replace(/\.(pdf|md|markdown)$/i, '') }}</small></button>
+        <button class="notice-body" @click="openNotice(notice)"><strong>{{ notice.title }}</strong><small>已回答完 · {{ stemOf(notice.documentTitle) }}</small></button>
         <button class="notice-close" aria-label="关闭提示" @click="dismissNotice(notice.id)"><AppIcon name="close" :size="12" /></button>
       </div>
     </TransitionGroup>
@@ -2904,7 +2964,21 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', rightDown, t
     </Transition>
     <Transition name="toast"><div v-if="toast" class="toast-message" role="status"><span>{{ toast }}</span><button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = undefined">{{ toastAction.label }}</button><button @click="toast = ''" data-tip="关闭提示" aria-label="关闭提示"><AppIcon name="close" :size="15" /></button></div></Transition>
     <Transition name="dialog">
-      <div v-if="detailsDoc" class="dialog-backdrop" @click.self="detailsId = ''"><aside v-trap="'.add-tag input'" class="document-details as-dialog" role="dialog" aria-modal="true" aria-label="文档详情" tabindex="-1"><div class="details-heading"><h3>文档详情</h3><button class="icon-button" @click="detailsId = ''" data-tip="关闭" aria-label="关闭文档详情"><AppIcon name="close" :size="17" /></button></div><div class="detail-icon"><AppIcon :name="detailsDoc.kind === 'pdf' ? 'file' : 'markdown'" :size="30" /></div><h4>{{ detailsDoc.name }}</h4><dl><dt>格式</dt><dd>{{ detailsDoc.kind === 'pdf' ? 'PDF' : 'Markdown' }}</dd><dt>文件大小</dt><dd>{{ size(detailsDoc.size) }}</dd><dt>加入时间</dt><dd>{{ date(detailsDoc.addedAt) }}</dd><dt>文件位置</dt><dd class="detail-path">{{ detailsDoc.path }}</dd></dl><p class="eyebrow">标签</p><div class="editable-tags"><span v-for="tag in detailsDoc.tags" :key="tag">{{ tag }}<button @click="removeTag(tag)" :data-tip="`移除标签 ${tag}`" :aria-label="`移除标签 ${tag}`"><AppIcon name="close" :size="12" /></button></span></div><form class="add-tag" @submit.prevent="addTag"><input v-model="tagInput" placeholder="添加标签" maxlength="40" /><button :disabled="!tagInput.trim()" data-tip="添加标签" aria-label="添加标签"><AppIcon name="plus" :size="16" /></button></form><button v-if="!detailsDoc.temporary" class="remove-document" @click="removeTarget = detailsDoc; detailsId = ''"><AppIcon name="trash" :size="16" />从文档库移除</button></aside></div>
+      <div v-if="htmlQuestion" class="dialog-backdrop" @click.self="chooseHtml(preferences.html.mode)">
+        <section v-trap="'.primary-button'" class="confirm-dialog html-choice" role="dialog" aria-modal="true" aria-labelledby="html-choice-title" tabindex="-1">
+          <h2 id="html-choice-title">要直接打开原网页吗？</h2>
+          <p>{{ htmlQuestion.doc.name }}</p>
+          <p>阅读模式支持搜索、书签和批注。直接打开会保留原网页样式。两种模式均禁用脚本和联网，可随时切换。</p>
+          <label><input type="checkbox" v-model="skipHtmlQuestion" /> 不再询问，记住本次选择</label>
+          <div class="dialog-actions">
+            <button :class="preferences.html.mode === 'original' ? 'primary-button' : 'quiet-button'" @click="chooseHtml('original', skipHtmlQuestion)">直接打开</button>
+            <button :class="preferences.html.mode === 'reader' ? 'primary-button' : 'quiet-button'" @click="chooseHtml('reader', skipHtmlQuestion)">阅读模式</button>
+          </div>
+        </section>
+      </div>
+    </Transition>
+    <Transition name="dialog">
+      <div v-if="detailsDoc" class="dialog-backdrop" @click.self="detailsId = ''"><aside v-trap="'.add-tag input'" class="document-details as-dialog" role="dialog" aria-modal="true" aria-label="文档详情" tabindex="-1"><div class="details-heading"><h3>文档详情</h3><button class="icon-button" @click="detailsId = ''" data-tip="关闭" aria-label="关闭文档详情"><AppIcon name="close" :size="17" /></button></div><div class="detail-icon"><AppIcon :name="documentIcon(detailsDoc.kind)" :size="30" /></div><h4>{{ detailsDoc.name }}</h4><dl><dt>格式</dt><dd>{{ formatName(detailsDoc.kind) }}</dd><dt>文件大小</dt><dd>{{ size(detailsDoc.size) }}</dd><dt>加入时间</dt><dd>{{ date(detailsDoc.addedAt) }}</dd><dt>文件位置</dt><dd class="detail-path">{{ detailsDoc.path }}</dd></dl><p class="eyebrow">标签</p><div class="editable-tags"><span v-for="tag in detailsDoc.tags" :key="tag">{{ tag }}<button @click="removeTag(tag)" :data-tip="`移除标签 ${tag}`" :aria-label="`移除标签 ${tag}`"><AppIcon name="close" :size="12" /></button></span></div><form class="add-tag" @submit.prevent="addTag"><input v-model="tagInput" placeholder="添加标签" maxlength="40" /><button :disabled="!tagInput.trim()" data-tip="添加标签" aria-label="添加标签"><AppIcon name="plus" :size="16" /></button></form><button v-if="!detailsDoc.temporary" class="remove-document" @click="removeTarget = detailsDoc; detailsId = ''"><AppIcon name="trash" :size="16" />从文档库移除</button></aside></div>
     </Transition>
     <Transition name="dialog">
       <div v-if="removeBatch" class="dialog-backdrop" @click.self="removeBatch = null"><section v-trap="'.dialog-actions button'" class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-batch-title" tabindex="-1"><div class="dialog-icon"><AppIcon name="trash" :size="24" /></div><h2 id="remove-batch-title">移除 {{ removeBatch.length }} 份文档？</h2><p>{{ removeBatch.slice(0, 3).map(doc => `「${doc.name}」`).join('') }}{{ removeBatch.length > 3 ? ` 等 ${removeBatch.length} 份` : '' }}的阅读记录与标签会被移除，原文件仍保留在电脑上。</p><div class="dialog-actions"><button @click="removeBatch = null">取消</button><button class="danger-button" @click="removeDocuments">移除 {{ removeBatch.length }} 份</button></div></section></div>

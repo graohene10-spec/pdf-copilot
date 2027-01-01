@@ -1,7 +1,7 @@
 export interface Doc {
   id: string;
   name: string;
-  kind: 'pdf' | 'markdown';
+  kind: 'pdf' | 'markdown' | 'html';
   path: string;
   size: number;
   modifiedAt: number;

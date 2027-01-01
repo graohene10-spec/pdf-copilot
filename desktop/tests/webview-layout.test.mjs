@@ -103,14 +103,14 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   const toast = new Box(menu.bounds), tooltip = new Box(menu.bounds)
   toast.selector = '.toast-message'; tooltip.selector = '.glass-tooltip'
   mutate([{ addedNodes: [peek, menu, toast, tooltip] }]); next()
-  assert.equal(changes.at(-1), null)
+  assert.deepEqual(changes.at(-1).cutouts, [[0, 13, 60, 88], [60, 28, 90, 58]])
   peek.parentElement = new Box(rect(0, 0, 60, 200))
   menu.isConnected = false
   mutate([{ addedNodes: [] }]); next()
   assert.deepEqual(changes.at(-1), changes[0])
   peek.parentElement = null
   mutate([{ addedNodes: [] }]); next()
-  assert.equal(changes.at(-1), null)
+  assert.deepEqual(changes.at(-1).cutouts, [[0, 13, 60, 88]])
   peek.animations = [{ playState: 'running' }]
   mutate([{ addedNodes: [] }]); next()
   assert.equal(changes.length, 4)
@@ -135,7 +135,7 @@ test('裁剪边框、视口、祖先和分隔条，浮层移动、退场、取�
   viewport.dispatchEvent(new Event('resize'))
   next()
   // 把手换边，刚好贴在原边界的预览重新挡住了槽。
-  assert.equal(changes.at(-1), null)
+  assert.deepEqual(changes.at(-1).cutouts, [[0, 0, 18, 78]])
   peek.hidden = true
   mutate([{ attributeName: 'hidden', target: peek, addedNodes: [] }]); next()
   assert.deepEqual(changes.at(-1), { x: 82, y: 82, width: 1298, height: 1018 })
@@ -177,7 +177,7 @@ test('角落卡片按原位避让，菜单不改位置，拖动时跟随，空�
   const menu = new Box(rect(400, 80, 500, 160))
   menu.selector = '.context-menu'
   mutate([{ addedNodes: [menu] }]); next()
-  assert.equal(changes.at(-1), null)
+  assert.deepEqual(changes.at(-1).cutouts, [[30, 28, 180, 148]])
   assert.deepEqual(positions(), [368, false, 368])
   menu.isConnected = false
   mutate([{ addedNodes: [] }]); next()
@@ -187,7 +187,7 @@ test('角落卡片按原位避让，菜单不改位置，拖动时跟随，空�
   resize(268)
   assert.deepEqual(positions(), [256, false, 780])
   release(); next()
-  assert.equal(changes.at(-1), null) // 更新卡留在原位，网页让位。
+  assert.equal(changes.at(-1).cutouts.length, 1) // 更新卡原位显示，只有重叠区域让位。
   update.isConnected = false
   mutate([{ addedNodes: [] }]); next()
   resize(267)
@@ -202,6 +202,21 @@ test('角落卡片按原位避让，菜单不改位置，拖动时跟随，空�
   assert.equal(mini.getBoundingClientRect().right, 388)
   dispose()
   assert.equal(mini.getBoundingClientRect().right, 782)
+})
+
+test('跨栏书签框选只露出框线，移动和取消均不隐藏网页', t => {
+  const { Box, changes, mutate, next } = layout(t)
+  const band = new Box(rect(20, 70, 160, 210))
+  band.selector = '.mark-band'
+  mutate([{ addedNodes: [band] }]); next()
+  assert.deepEqual(changes.at(-1).cutouts, [[0, 13, 150, 16], [0, 220, 150, 223], [147, 13, 150, 223]])
+  band.bounds = rect(20, 70, 830, 210)
+  mutate([{ addedNodes: [] }]); next()
+  assert.equal(changes.at(-1).cutouts.length, 2)
+  band.isConnected = false
+  mutate([{ addedNodes: [] }]); next()
+  assert.deepEqual(changes.at(-1), changes[0])
+  assert.ok(changes.every(Boolean))
 })
 
 test('右划与工具框选只捕获指针，不隐藏网页，取消、越界、清除及销毁都不交付', t => {

@@ -94,7 +94,7 @@ const ADJUST = [
 
 /** 学习对话的系统提示词：总则 + 块的格式 + 当前阶段。 */
 export function learningInstructions(title: string, state: LearningState, kind: string): string {
-  const where = kind === 'pdf' ? 'PDF 的物理页码' : '这份 Markdown 文档的行号'
+  const where = kind === 'pdf' ? 'PDF 的物理页码' : kind === 'html' ? 'HTML 阅读模式下的正文行号' : '这份 Markdown 文档的行号'
   const stage = state.phase === 'probe' ? PROBE(state.options, where) : state.phase === 'plan' ? PLAN(where) : TEACH(state.options)
   return [
     `# 学习对话\n读者要学懂《${title}》里的一段内容。你不是等着被问，而是带着他学：先摸清他现在懂到哪，再规划路线，然后一步一步带他读。目标是让他觉得结论是从已经懂的东西里推出来的，而不是又记住了一条。`,

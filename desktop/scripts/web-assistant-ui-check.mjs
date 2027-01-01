@@ -245,10 +245,13 @@ async function drag(selector, to) {
   const x = area.x + area.width / 2, y = area.y + area.height / 2
   await page.mouse.move(x, y)
   await page.mouse.down()
+  const before = (await calls()).length
   await page.mouse.move(to(x), y, { steps: 12 })
-  await visible(false)
   await frames()
+  assert.ok(await page.evaluate(() => window.webMock.visible))
   await page.mouse.up()
+  await page.waitForTimeout(560)
+  assert.ok(!(await calls()).slice(before).some(c => c.command === 'web_assistant_visible'), '调宽或换位时网页不可消失')
   return checkBounds()
 }
 async function captureDrag(x, y, button = 'right', cancel) {
@@ -296,6 +299,87 @@ async function expectPaste(count, kind, source) {
   assert.equal(await page.locator('.capture-quick-overlay').count(), 0)
 }
 
+async function checkDragGestures(initial) {
+  // 真实的框选从阅读区右缘按下，跨到网页上方，松开或按 Esc 后还原。
+  await page.keyboard.press('Alt+b')
+  await page.locator('.bookmark-layer .bookmark').first().waitFor()
+  const rail = await page.locator('.bookmark-layer').boundingBox(), slotBox = await page.locator('.web-slot').boundingBox()
+  const bandStart = (await calls()).length
+  for (const cancel of [false, true]) {
+    await page.mouse.move(rail.x + rail.width - 16, rail.y + 160)
+    await page.mouse.down()
+    await page.mouse.move(slotBox.x + 95, rail.y + 430, { steps: 9 })
+    await page.locator('.mark-band').waitFor()
+    await page.waitForFunction(() => window.webMock.rect?.cutouts?.length >= 3)
+    assert.ok(await page.evaluate(() => window.webMock.visible))
+    if (cancel) await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await page.locator('.mark-band').waitFor({state:'detached'})
+    await checkBounds()
+  }
+  assert.ok(!(await calls()).slice(bandStart).some(c => c.command === 'web_assistant_visible'))
+  checks.push('跨栏选书签和取消时保留网页，只露出选框边线')
+  const wider = await drag('.panel-resizer', x => x - 86)
+  assert(wider.width > initial.width + 60)
+  const left = await drag('.web-pane .web-title', () => 130)
+  assert(left.x < wider.x)
+}
+
+async function checkOcclusion() {
+  // 用可控的位置逐组核对真实的浮层选择器，两个层反序退出，最后一层移出相交区。
+  const layerCount = await page.evaluate(() => {
+    const slot = document.querySelector('.web-slot').getBoundingClientRect()
+    window.layers = ['dialog-backdrop', 'context-menu', 'page-peek', 'history-menu', 'assistant-menu',
+      'selection-box', 'selection-context', 'rubber-band-box', 'capture-quick-overlay'].map(name => {
+      const node = document.createElement('div')
+      node.className = name
+      node.style.cssText = 'all:initial;position:fixed;display:block;width:50px;height:50px;top:' + (slot.top + 30) + 'px;left:' + (slot.left + 30) + 'px'
+      return node
+    })
+    return window.layers.length
+  })
+  for (let i = 0; i < layerCount; i++) {
+    await page.evaluate(i => document.body.append(window.layers[i]), i)
+    if (i === 0 || i === layerCount - 1) await visible(false)
+    else await page.waitForFunction(() => window.webMock.visible && window.webMock.rect?.cutouts?.length)
+    await page.evaluate(i => window.layers[i].remove(), i)
+    await checkBounds()
+  }
+  await page.evaluate(() => document.body.append(...window.layers.slice(0, 2)))
+  await visible(false)
+  await page.evaluate(() => window.layers[1].remove())
+  await frames()
+  assert.equal(await page.evaluate(() => window.webMock.visible), false)
+  await page.evaluate(() => { window.layers[0].style.top = '-100px' })
+  await checkBounds()
+  await page.evaluate(() => {
+    const layer = window.layers[0]
+    layer.style.top = document.querySelector('.web-slot').getBoundingClientRect().top + 'px'
+    window.fade = layer.animate([{ opacity: 1 }, { opacity: 0 }], 10000)
+  })
+  await visible(false)
+  await page.evaluate(() => { window.fade.cancel(); window.layers[0].remove() })
+  await checkBounds()
+  // 全局弹窗退出后让恢复定位迟到，检查迟到的恢复不能盖住设置窗口。
+  await page.evaluate(() => { window.webMock.pause = 'move' })
+  await page.evaluate(() => document.body.append(window.layers[0]))
+  await visible(false)
+  await page.evaluate(() => window.layers[0].remove())
+  await page.waitForFunction(() => !!window.webMock.release)
+  assert.equal((await calls()).at(-1).command, 'web_assistant_move')
+  await settings()
+  await frames()
+  const beforeRelease = (await calls()).length
+  await page.evaluate(() => window.webMock.release())
+  await frames()
+  assert(!(await calls()).slice(beforeRelease).some(call => call.show))
+  assert.equal(await page.evaluate(() => window.webMock.visible), false)
+  await closeSettings(false)
+  await checkBounds()
+  checks.push('全局、菜单、预览、跨栏遮挡，叠层让位和移出，迟到定位不盖住设置')
+
+}
+
 async function run() {
   browser = await chromium.launch({ channel: 'msedge', headless: true })
   const session = await newSession(browser, { allowed: [origin], width: 1440, height: 900 })
@@ -314,10 +398,16 @@ async function run() {
   await pdf.click()
   await page.locator('#page-surface.page-ready').waitFor()
   await toggle()
-  if (process.argv.includes('--overlays')) {
+  if (process.argv.includes('--overlays') || process.argv.includes('--gestures')) {
     await selectFromMenu('Claude')
-    await checkBounds()
+    const initial = await checkBounds()
     await checkReaderOverlays()
+    if (process.argv.includes('--gestures')) {
+      page.setDefaultTimeout(9000)
+      await checkDragGestures(initial)
+      await checkOcclusion()
+      console.log('WebView gestures passed')
+    }
     assert.deepEqual(session.errors, [])
     return
   }
@@ -566,10 +656,7 @@ async function run() {
     [['web_assistant_paste', 1], ['web_assistant_paste', 1]])
   checks.push('Esc、拖出、过小不粘贴，正文可见时等待整页就绪，连续右划同页各粘贴一次，全程无显隐切换')
 
-  const wider = await drag('.panel-resizer', x => x - 86)
-  assert(wider.width > initial.width + 60)
-  const left = await drag('.web-pane .web-title', () => 130)
-  assert(left.x < wider.x)
+  await checkDragGestures(initial)
   await page.setViewportSize({ width: 1320, height: 820 })
   const unscaled = await checkBounds()
   const originalScale = await page.evaluateHandle(() => {
@@ -628,57 +715,7 @@ async function run() {
   assert.equal((await commands()).filter(op => op === 'open').length, 1)
   checks.push('拖宽、换位、窗口尺寸、PDF 与 Markdown 切换、回库与恢复')
 
-  // 用可控的位置逐组核对真实的浮层选择器，两个层反序退出，最后一层移出相交区。
-  const layerCount = await page.evaluate(() => {
-    const slot = document.querySelector('.web-slot').getBoundingClientRect()
-    window.layers = ['dialog-backdrop', 'context-menu', 'page-peek', 'history-menu', 'assistant-menu',
-      'selection-box', 'selection-context', 'rubber-band-box', 'capture-quick-overlay'].map(name => {
-      const node = document.createElement('div')
-      node.className = name
-      node.style.cssText = 'all:initial;position:fixed;display:block;width:50px;height:50px;top:' + (slot.top + 30) + 'px;left:' + (slot.left + 30) + 'px'
-      return node
-    })
-    return window.layers.length
-  })
-  for (let i = 0; i < layerCount; i++) {
-    await page.evaluate(i => document.body.append(window.layers[i]), i)
-    await visible(false)
-    await page.evaluate(i => window.layers[i].remove(), i)
-    await checkBounds()
-  }
-  await page.evaluate(() => document.body.append(...window.layers.slice(0, 2)))
-  await visible(false)
-  await page.evaluate(() => window.layers[1].remove())
-  await frames()
-  assert.equal(await page.evaluate(() => window.webMock.visible), false)
-  await page.evaluate(() => { window.layers[0].style.top = '-100px' })
-  await checkBounds()
-  await page.evaluate(() => {
-    const layer = window.layers[0]
-    layer.style.top = document.querySelector('.web-slot').getBoundingClientRect().top + 'px'
-    window.fade = layer.animate([{ opacity: 1 }, { opacity: 0 }], 10000)
-  })
-  await visible(false)
-  await page.evaluate(() => { window.fade.cancel(); window.layers[0].remove() })
-  await checkBounds()
-  // 网页助手里没有下拉菜单了：用一层右键菜单盖上再撤掉，让撤掉后那次定位迟到。
-  await page.evaluate(() => { window.webMock.pause = 'move' })
-  await page.evaluate(() => document.body.append(window.layers[1]))
-  await visible(false)
-  await page.evaluate(() => window.layers[1].remove())
-  await page.waitForFunction(() => !!window.webMock.release)
-  assert.equal((await calls()).at(-1).command, 'web_assistant_move')
-  await settings()
-  await frames()
-  const beforeRelease = (await calls()).length
-  await page.evaluate(() => window.webMock.release())
-  await frames()
-  assert(!(await calls()).slice(beforeRelease).some(call => call.show))
-  assert.equal(await page.evaluate(() => window.webMock.visible), false)
-  await closeSettings(false)
-  await checkBounds()
-  checks.push('全局、菜单、预览、跨栏遮挡，叠层让位和移出，迟到定位不盖住设置')
-
+  await checkOcclusion()
   await segment('自定义').click()
   await checkSite(2, '自定义')
   assert.equal(await page.locator('.web-name').textContent(), customHost)

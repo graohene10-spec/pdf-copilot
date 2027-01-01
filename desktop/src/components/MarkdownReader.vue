@@ -5,6 +5,8 @@ import 'katex/dist/katex.min.css'
 import { library } from '../sdk'
 import { createMarkdownAnchor, MARK_LINE, type MarkdownMark } from '../reader/markdown-anchor'
 import { groupAtY, rememberBlockHeights } from '../reader/markdown-blocks'
+import { decodeHtml, htmlArticle } from '../document/html'
+import { htmlAssets } from '../reader/html-assets'
 import { documentMarkdown } from '../reader/markdown-document'
 import { pacer } from '../reader/pace.mjs'
 import { glideTo as glideView, stopGlide as stopViewGlide } from '../reader/glide.mjs'
@@ -33,8 +35,9 @@ import { REF_CLASS, clearReferenceLinks, collectBlocks, layReferenceLinks, type 
 import { isConstructivist, attachOutlineSlider } from '../ui/constructivist'
 import { offerJumpBack, type JumpSource } from '../ui/hints'
 
-const props = withDefaults(defineProps<{ data: Uint8Array; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
+const props = withDefaults(defineProps<{ data: Uint8Array; html?: boolean; documentId: string; initialProgress?: number; initialPage?: number; fontSize?: number; contentWidth?: number; findShortcut?: string; shortcuts?: Record<string, string>; zoomStep?: number; rightCapture?: boolean; initialView?: { progress: number; raw: boolean; outlineOpen: boolean; fontSize: number; zoom?: number; line?: number; part?: number; offset?: number; dy?: number; search?: { query: string; current: number } } }>(), { initialProgress: 0, fontSize: 17, contentWidth: 820, findShortcut: 'Ctrl + F', zoomStep: .1 })
 const emit = defineEmits<{
+  original: []
   ready: [value: { text: string; headings: { title: string; id: string; level: number }[] }]
   progress: [value: { page: number; pageCount: number; progress: number }]
   captureStart: MdEvents['captureStart']
@@ -71,6 +74,7 @@ let currentLine = 1
 let active = true
 let activation = 0
 let sourceText = ''
+let assets: ReturnType<typeof htmlAssets> | undefined
 let cachedProgress = props.initialView?.progress ?? props.initialProgress
 // 长文档：屏幕外的块不排版，打开和缩放只算看得见的部分（样式见 .markdown-paper.heavy）。
 // 这样整篇高度在量完之前是估的，所以回到上次位置不按高度比例，按「第几行所在的块、块里的几分之几」。
@@ -214,7 +218,7 @@ function readCurrentHeading() {
   if (!active || !rendered || raw.value || !view || !article || !headingLines.length) return -1
   // 阅读位置取视口上沿往下 MARK_LINE；从目录跳过来的标题停在 scroll-margin-top 处，也算读到了。
   if (!headingReach) {
-    const heading = article.querySelector<HTMLElement>('[id^="heading-"]')
+    const heading = article.querySelector<HTMLElement>('h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]')
     headingReach = Math.max(MARK_LINE, heading ? parseFloat(getComputedStyle(heading).scrollMarginTop) || 0 : 0) + 1
   }
   const top = view.getBoundingClientRect().top + headingReach
@@ -549,12 +553,19 @@ async function renderDocument() {
   find.beginRender()
   error.value = ''
   urls.forEach(url => URL.revokeObjectURL(url)); urls = []
-  const text = new TextDecoder().decode(props.data)
+  assets?.dispose()
+  const source = props.html ? decodeHtml(props.data) : new TextDecoder().decode(props.data)
+  const article = props.html ? htmlArticle(source) : undefined
+  const text = article?.text ?? source
   sourceText = text
   totalLines = text.split('\n').length
   headings.value = []; headingLines = []; headingReach = 0
-  const tokens = markdown.parse(text, {})
-  let headingCount = 0, h2Count = 0, blocks = 0
+  if (article) {
+    headings.value = article.headings
+    headingLines = article.headings.map(item => item.line)
+  }
+  const tokens = article ? [] : markdown.parse(text, {})
+  let headingCount = 0, h2Count = 0, blocks = article?.content.length || 0
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     if (token.block && token.level === 0 && token.nesting !== -1) blocks++
@@ -598,16 +609,17 @@ async function renderDocument() {
     const batch = Math.max(1, Math.ceil(blocks / (8 * 32)))
     let html = '', count = 0, start = 0, depth = 0, began = performance.now()
     const env = {}
-    for (let end = 1; end <= tokens.length; end++) {
-      depth += tokens[end - 1]!.nesting
+    const length = article?.content.length ?? tokens.length
+    for (let end = 1; end <= length; end++) {
+      if (!article) depth += tokens[end - 1]!.nesting
       if (depth !== 0) continue
-      html += markdown.renderer.render(tokens.slice(start, end), markdown.options, env)
-      if (++count === 8 || end === tokens.length) { groups.push(html); html = ''; count = 0 }
+      html += article ? article.content[end - 1] : markdown.renderer.render(tokens.slice(start, end), markdown.options, env)
+      if (++count === 8 || end === length) { groups.push(html); html = ''; count = 0 }
       start = end
       // 首屏先试两组，铺满后再放大批次，减少首帧的公式排版。
       const pending = stream && active ? groups.length - sections.value.length : 0
       const ready = streaming === 'ready'
-      if (end < tokens.length && (performance.now() - began > 6 || pending >= (ready ? Math.max(8, batch) : 2))) {
+      if (end < length && (performance.now() - began > 6 || pending >= (ready ? Math.max(8, batch) : 2))) {
         if (pending >= (ready ? batch : 1)) {
           sectionsRaw.value = false
           sections.value = groups.slice()
@@ -635,7 +647,7 @@ async function renderDocument() {
     sections.value = groups
   } else {
     const asSource = raw.value
-    const content = asSource ? text : markdown.renderer.render(tokens, markdown.options, {})
+    const content = asSource ? source : article ? article.content.join('') : markdown.renderer.render(tokens, markdown.options, {})
     sectionsRaw.value = asSource
     sections.value = [content]
   }
@@ -647,7 +659,11 @@ async function renderDocument() {
   await nextTick()
   if (epoch !== current) return
   // 文档里的 ui 代码块（总结文档里的图解、可交互界面）：先画出来再恢复滚动位置，它们会撑开高度。
-  if (body.value && !raw.value && text.includes('```ui')) mountIntelligentUi(body.value)
+  if (body.value && !raw.value && article) {
+    assets = htmlAssets(props.documentId)
+    assets.observe(body.value, article.images)
+  }
+  if (!article && body.value && !raw.value && text.includes('```ui')) mountIntelligentUi(body.value)
   // 识别过的文档：每次画好都重新铺一遍书内链接（在下面重建搜索之前，搜索要按拆开以后的文字节点建）。
   if (refWanted && !raw.value) layReferences()
   const first = !keepLine && heavy.value && startLine > 0 && (startLine > 1 || startPart > 0 || targetProgress > 0)
@@ -690,7 +706,7 @@ async function render() {
   try { await renderDocument() }
   catch (reason: any) {
     if (current !== epoch) return
-    error.value = reason?.message || '无法读取 Markdown。'
+    error.value = reason?.message || (props.html ? '无法读取 HTML。' : '无法读取 Markdown。')
     if (active) emit('error', error.value)
   }
 }
@@ -699,6 +715,10 @@ function headingFor(href: string) {
   if (!href.startsWith('#') || href === '#') return undefined
   let id = href.slice(1)
   try { id = decodeURIComponent(id) } catch { /* 写坏了的 %：按原样比 */ }
+  if (props.html && /^html-target-\d+$/.test(id)) {
+    const target = body.value?.querySelector<HTMLElement>('#' + id)
+    if (target) return { id, title: target.textContent?.trim().slice(0, 80) || '文内链接' }
+  }
   return headings.value.find(item => item.title === id || item.id === id || item.title.toLowerCase().replace(/\s+/g, '-') === id.toLowerCase())
 }
 function linkClick(event: MouseEvent) {
@@ -878,7 +898,7 @@ onMounted(() => {
   })
   resize.observe(body.value)
 })
-onBeforeUnmount(() => { clearTimeout(crowdTimer); cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; find.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
+onBeforeUnmount(() => { assets?.dispose(); clearTimeout(crowdTimer); cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; find.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
 function viewProgress() { return active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress }
 /** 标记线那一行的第一个字（行号、块里的几分之几、第几个字、dy）。页面还挂着才量得出来。 */
 function readingAnchor() {
@@ -977,7 +997,8 @@ defineExpose({ ...readerPort, ...diagnostics, ...legacy })
   <div class="markdown-reader reader-engine">
     <div class="reader-tools">
       <button ref="outlineButton" class="quiet-button" :class="{ active: outlineOpen }" :aria-expanded="outlineOpen" data-tip="文档目录" :data-tip-key="shortcuts?.outline" @click="toggleOutline"><AppIcon name="list" :size="17" />目录</button>
-      <span class="reader-format-label">Markdown</span>
+      <button v-if="html" class="quiet-button" data-tip="直接打开原网页" aria-label="直接打开原网页" @click="emit('original')"><AppIcon name="html" :size="17" />原网页</button>
+      <span v-else class="reader-format-label">Markdown</span>
       <div class="reader-zoom"><button @click="zoomOut()" data-tip="缩小" aria-label="缩小" :data-tip-key="shortcuts?.zoomOut" :disabled="zoom <= .5">−</button><ZoomChip :label="`${Math.round(zoom * 100)}%`" :percent="zoom * 100" :min="50" :max="300" :step="zoomStep * 100" tip="恢复 100%" @tap="resetZoom" @set="queueZoom($event / 100)" @step="emit('zoomStep', $event)" /><button @click="zoomIn()" data-tip="放大" aria-label="放大" :data-tip-key="shortcuts?.zoomIn" :disabled="zoom >= 3">＋</button></div>
       <button class="quiet-button crop-toggle" :class="{ active: capture }" @click="toggleCapture" data-tip="框选公式、图表或段落，发给阅读助手" :data-tip-key="shortcuts?.capture"><AppIcon name="crop" :size="17" />{{ capture ? '拖动框选' : '框选' }}</button>
       <InkButton :active="ink.state.enabled" :tip-key="shortcuts?.inkPen" @click="toggleInk" />

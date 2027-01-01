@@ -85,7 +85,7 @@ export async function imageCover(file: File): Promise<Cover> {
 }
 
 /** The first page as a cover: PDF page 1, or the start of a Markdown document typeset like a page. */
-export async function pageCover(doc: { id: string; kind: 'pdf' | 'markdown'; name: string }): Promise<Cover> {
+export async function pageCover(doc: { id: string; kind: 'pdf' | 'markdown' | 'html'; name: string }): Promise<Cover> {
   const { openAiContext } = await import('../document/ai-context.mjs')
   const resource: any = await openAiContext(doc, { page: 1 }, new AbortController().signal)
   try {
@@ -113,7 +113,7 @@ function markdownPage(source: string, name: string): HTMLCanvasElement {
   const paint = canvas.getContext('2d')!
   paint.fillStyle = '#fff'; paint.fillRect(0, 0, 600, 800)
   const lines = source.replace(/\r/g, '').split('\n')
-  const heading = lines.find(line => /^#\s+/.test(line))?.replace(/^#\s+/, '').trim() || name.replace(/\.(md|markdown)$/i, '')
+  const heading = lines.find(line => /^#\s+/.test(line))?.replace(/^#\s+/, '').trim() || name.replace(/\.(md|markdown|mdown|html?)$/i, '')
   const body = lines.filter(line => line.trim() && !/^#\s+/.test(line) && !/^(```|\||!\[|<)/.test(line.trim())).map(line => line.replace(/^#{2,6}\s+|[*_`>]|\[(.*?)\]\(.*?\)/g, '$1').trim())
   const serif = "'Anthropic Serif','Source Han Serif SC','Noto Serif CJK SC','Songti SC',serif"
   const wrap = (text: string, font: string, width: number) => {

@@ -67,6 +67,7 @@ struct Page {
     site: Url,
     active: AtomicBool,
     visible: AtomicBool,
+    layout: Mutex<Option<BoxPx>>,
     focused: AtomicBool,
     popup: AtomicBool,
     next_external: Arc<Mutex<Instant>>,
@@ -79,7 +80,7 @@ impl Page {
         Self {
             id, key, site, active: AtomicBool::new(true), visible: AtomicBool::new(false),
             focused: AtomicBool::new(false), popup: AtomicBool::new(false),
-            next_external,
+            next_external, layout: Mutex::new(None),
             load: Mutex::new(Load { nav: 0, state, ready_host: None }),
         }
     }
@@ -340,21 +341,40 @@ pub struct BoxPx {
     y: i32,
     width: u32,
     height: u32,
+    #[serde(default)]
+    cutouts: Vec<[i32; 4]>,
 }
 
 #[tauri::command]
 pub async fn web_assistant_move(caller: Webview, id: u32, rect: BoxPx) -> Result<()> {
     let sessions = sessions(&caller)?;
     let session = sessions.0.lock().await;
-    session.current(id)?;
-    child(caller.app_handle(), id)?.set_bounds(Rect {
-        position: PhysicalPosition::new(rect.x, rect.y).into(),
-        size: PhysicalSize::new(rect.width, rect.height).into(),
-    }).map_err(error)
+    let page = session.current(id)?;
+    let view = child(caller.app_handle(), id)?;
+    if rect.cutouts.len() > 64 || rect.width > i32::MAX as u32 || rect.height > i32::MAX as u32 {
+        return Err("invalid assistant bounds".into());
+    }
+    let (moved, clipped) = {
+        let layout = page.layout.lock().unwrap();
+        (layout.as_ref().is_none_or(|old| (old.x, old.y, old.width, old.height) != (rect.x, rect.y, rect.width, rect.height)),
+         layout.as_ref().is_some_and(|old| !old.cutouts.is_empty()))
+    };
+    if moved {
+        view.set_bounds(Rect {
+            position: PhysicalPosition::new(rect.x, rect.y).into(),
+            size: PhysicalSize::new(rect.width, rect.height).into(),
+        }).map_err(error)?;
+    }
+    // 框选时仅改变子窗口的可见区域，不反复触发网页重排。
+    if clipped || !rect.cutouts.is_empty() {
+        windows::clip(&view, rect.width as i32, rect.height as i32, rect.cutouts.clone()).await?;
+    }
+    *page.layout.lock().unwrap() = Some(rect);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn web_assistant_visible(caller: Webview, id: u32, show: bool, background: [u8; 3]) -> Result<()> {
+pub async fn web_assistant_visible(caller: Webview, id: u32, show: bool, background: [u8; 3], temporary: Option<bool>) -> Result<()> {
     let sessions = sessions(&caller)?;
     let session = sessions.0.lock().await;
     let page = session.current(id)?;
@@ -365,7 +385,7 @@ pub async fn web_assistant_visible(caller: Webview, id: u32, show: bool, backgro
     if !show {
         restore_focus(&view, page)?;
     }
-    windows::visible(&view, page.clone(), show, background).await
+    windows::visible(&view, page.clone(), show, background, temporary.unwrap_or(false)).await
 }
 
 #[tauri::command]

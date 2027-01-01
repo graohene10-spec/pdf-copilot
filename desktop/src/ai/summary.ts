@@ -143,7 +143,7 @@ export const fileNamePrompt = (source: string, text: string) => `给下面这份
 ${text.slice(0, 2400)}
 """`
 export const COMPLETE = '不遗漏知识点'
-const bare = (title: string) => title.replace(/\.(pdf|md|markdown|mdown)$/i, '')
+const bare = (title: string) => title.replace(/\.(pdf|md|markdown|mdown|html?)$/i, '')
 export function summaryRequest(title: string, options: SummaryOptions, extra = ''): string {
   const lines = SUMMARY_FIELDS.filter(field => options[field.key].trim()).map(field => `- ${field.label}：${options[field.key].trim()}`)
   if (options.complete) lines.push(`- 覆盖：${COMPLETE}`)

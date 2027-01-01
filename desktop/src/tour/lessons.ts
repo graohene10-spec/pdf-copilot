@@ -847,7 +847,7 @@ const manage: Play = async (stage, scene, say) => {
 
 const library: Play = async (stage, scene, say) => {
   scene.view = 'library'
-  say('从桌面把 PDF 或 Markdown 拖进窗口')
+  say('从桌面把 PDF、Markdown 或 HTML 拖进窗口')
   await stage.tween(650, k => { scene.desk = k })
   stage.place({ x: 250, y: 560 })
   await stage.move('.tw-deskfile', { at: [.5, .3] })

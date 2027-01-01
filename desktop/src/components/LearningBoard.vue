@@ -17,7 +17,7 @@ type Row = LearnSession & { id: string }
 const books = computed(() => {
   const word = props.query.trim().toLowerCase(), map = new Map<string, { id: string; title: string; here: boolean; rows: Row[] }>()
   for (const [id, item] of Object.entries(sessions).sort(([, a], [, b]) => b.at - a.at)) {
-    const doc = props.documents.find(entry => entry.id === item.documentId), book = (doc?.name || item.documentTitle || '已移除的文档').replace(/\.(pdf|md|markdown)$/i, '')
+    const doc = props.documents.find(entry => entry.id === item.documentId), book = (doc?.name || item.documentTitle || '已移除的文档').replace(/\.(pdf|md|markdown|mdown|html?)$/i, '')
     if (word && !`${item.title} ${book} ${item.goal}`.toLowerCase().includes(word)) continue
     if (!map.has(item.documentId)) map.set(item.documentId, { id: item.documentId, title: book, here: Boolean(doc), rows: [] })
     map.get(item.documentId)!.rows.push({ ...item, id })

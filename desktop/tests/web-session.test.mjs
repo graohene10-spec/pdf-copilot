@@ -24,6 +24,22 @@ function fixture(background = () => [245, 246, 248]) {
   return { api, state, calls, session: createWebSession(api, background) }
 }
 
+test('拖动和局部选框只更新位置，弹窗临时隐藏，切站才挂起', async () => {
+  const { session, api, calls } = fixture()
+  const visibility = []
+  api.visible = async (id, show, _, temporary) => visibility.push([id, show, !!temporary])
+  await session.select('claude', '')
+  await session.layout(rect)
+  await session.layout({ ...rect, x: 123, cutouts: [[0,0,1,6]] })
+  await session.layout(rect)
+  assert.deepEqual(visibility, [[1,true,false]])
+  await session.layout(null)
+  await session.layout(rect)
+  await session.select('gemini', '')
+  assert.deepEqual(visibility.slice(1), [[1,false,true],[1,true,false],[1,false,false],[2,true,false]])
+  assert.equal(calls.filter(c => c[0] === 'open').length, 2)
+})
+
 test('顶栏接住建页期间的跳转，复用时恢复主机名，换站、回站和清除时不残留', async () => {
   const { session, state } = fixture()
   await session.select('claude', '')

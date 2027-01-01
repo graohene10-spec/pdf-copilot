@@ -21,7 +21,7 @@ const size = computed(() => draft.value.text.replace(/\s+/g, '').length)
 const busy = computed(() => Boolean(state.value.request))
 /** 助手这会儿在干什么（读文档、查到第几段……），还没写出字的时候显示在纸上。 */
 const activity = computed(() => busy.value ? state.value.messages.at(-1)?.activity || '正在准备' : '')
-const name = computed(() => props.title.replace(/\.(pdf|md|markdown|mdown)$/i, ''))
+const name = computed(() => props.title.replace(/\.(pdf|md|markdown|mdown|html?)$/i, ''))
 
 const { root, box } = useDraftBox()
 

@@ -17,8 +17,8 @@ test('阅读进度取整到百分比，缺省为零，范围限制在 0 到 100'
   assert.equal(progressPercent({ progress: 1.2 }), 100)
 })
 
-test('改名时只去掉末尾的一个 PDF 或 Markdown 扩展名，忽略大小写', () => {
-  for (const ext of ['PDF', 'md', 'MarkDown', 'mdown']) {
+test('改名时只去掉末尾的一个支持的文档扩展名，忽略大小写', () => {
+  for (const ext of ['PDF', 'md', 'MarkDown', 'mdown', 'htm', 'HTML']) {
     assert.equal(stemOf('笔记.pdf.' + ext), '笔记.pdf')
   }
   assert.equal(stemOf('笔记.md.bak'), '笔记.md.bak')

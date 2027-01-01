@@ -40,7 +40,7 @@ const layers = [
   '.context-menu', '.split-picker', '.tab-drag-ghost', '.tab-drop-zone', '.clock-panel', '.clock-corner',
   '.update-card', '.answer-notice', '.gesture-hint', '.cx-burst > i',
   '.selection-box', '.page-peek', '.page-view-menu', '.ref-menu', '.reader-search', '.bookmark-field',
-  '.mark-band', '.ink-palette', '.ink-select-box', '.selection-translation', '.explain-note',
+  '.translate-column.moving', '.mark-group.reorder-lifted', '.explain-card', '.mark-band', '.ink-palette', '.ink-select-box', '.selection-translation', '.explain-note',
   '.assistant-menu', '.history-menu', '.command-menu', '.rail-preview', '.quote-pop', '.usage-backdrop', '.model-drawer',
   '.combo-list', '.outline', '.draft-pane', '.draft-ask', '.app-sidebar', '.composer-drawer',
 ].join(',')
@@ -97,19 +97,8 @@ function placeCorner(card: HTMLElement, slot: Edges | null) {
 
 // 只在网页槽挂载期间跟踪浮层。滚动和拖动每帧只量已登记的根节点，不遍历书页。
 export function observeLayers(root: HTMLElement, schedule: () => void) {
-  // 浮窗和栏内分隔条已有指针捕获，失去捕获（包括取消和节点移除）时一并结束。
-  const gestures = new Map<number, () => void>()
   const events = new AbortController()
   const options = { signal: events.signal, capture: true }
-  document.addEventListener('gotpointercapture', event => {
-    if (event.target instanceof Element && event.target.closest('.peek-head, .explain-card, .en-resize, .outline-grip, .side-divider, .composer-resize, .scroll-rail, .cm-tree')) {
-      gestures.set(event.pointerId, hold())
-    }
-  }, options)
-  document.addEventListener('lostpointercapture', event => {
-    gestures.get(event.pointerId)?.()
-    gestures.delete(event.pointerId)
-  }, options)
   root.addEventListener('click', event => {
     if (event.target instanceof HTMLInputElement && event.target.type === 'file') holdFilePicker(event.target, events.signal)
   }, options)
@@ -147,7 +136,9 @@ export function observeLayers(root: HTMLElement, schedule: () => void) {
       if (element.matches('.tour.mini,.update-card')) placeCorner(element as HTMLElement, slot)
     }
   }
-  function occludes(rect: Edges) {
+  // null 表示整窗让位。其他浮层仅把实际交叠部分让给主窗口。
+  function cutouts(rect: Edges): Edges[] | null {
+    const cuts: Edges[] = []
     let covered = false
     for (const element of tracked) {
       // transform 和 opacity 的中间帧不会触发 ResizeObserver。
@@ -157,17 +148,31 @@ export function observeLayers(root: HTMLElement, schedule: () => void) {
       if (!intersects(rect, bounds) || !visible(element)) continue
       const clipped = { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom }
       clipAncestors(element, clipped)
-      covered = intersects(rect, clipped)
+      if (!intersects(rect, clipped)) continue
+      if (element.matches('.dialog-backdrop,.settings-backdrop,.file-drop-overlay,.usage-backdrop,.image-viewer,.cm-page,.capture-quick-overlay')) {
+        covered = true
+      } else if (element.matches('.mark-band,.ink-select-box,.selection-box,.rubber-band-box')) {
+        // 框可以任意跨栏。只露出框线，不能把选框内部的网页也挖掉。
+        const { left, top, right, bottom } = bounds
+        for (const edge of [
+          { left, top, right, bottom: top + 2 }, { left, top: bottom - 2, right, bottom },
+          { left, top, right: left + 2, bottom }, { left: right - 2, top, right, bottom },
+        ]) {
+          if (intersects(edge, clipped) && intersects(edge, rect)) cuts.push({
+            left: Math.max(edge.left, clipped.left), top: Math.max(edge.top, clipped.top),
+            right: Math.min(edge.right, clipped.right), bottom: Math.min(edge.bottom, clipped.bottom),
+          })
+        }
+      } else cuts.push(clipped)
     }
-    return covered
+    return covered || cuts.length > 64 ? null : cuts
   }
   function dispose() {
     placeCorners(null)
     events.abort()
-    for (const release of gestures.values()) release()
     mutations.disconnect()
     resize.disconnect()
     tracked.clear()
   }
-  return { placeCorners, occludes, dispose }
+  return { placeCorners, cutouts, dispose }
 }
