@@ -7,6 +7,7 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { ContinuousPdfViewer, SPREAD_GAP } from '../reader/continuous.mjs'
+import { pageAtOffset } from '../reader/scroll-layout.mjs'
 import { glideTo, stopGlide } from '../reader/glide.mjs'
 import { cropImageAsync } from '../reader/crop'
 import { availableReadingWidth, shrinkToFitScale, clampPdfScale } from '../reader/layout.mjs'
@@ -460,8 +461,7 @@ function topSpot() {
   const view = container.value, count = viewer?.heights?.length || 0
   if (!active || loading.value || presenting.value || !viewer?.pdf || !view || !count || viewer.offsets?.[count - 1] === undefined) return getBookmarkPosition()
   const y = view.scrollTop - viewer.stack.offsetTop
-  let index = 0
-  while (index < count - 1 && viewer.offsets[index + 1] <= y) index++
+  let index = pageAtOffset(viewer.offsets, y) - 1
   while (index > 0 && viewer.offsets[index - 1] === viewer.offsets[index]) index--
   return { page: index + 1, fraction: Math.max(-0.5, Math.min(1.5, (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]))) }
 }
@@ -509,8 +509,7 @@ function trackReading() {
     // 最后一页的下沿露出来了（滚到底）：最后一屏里的条目滚不到落点那一行，露出来的都算读到了。
     const top = view.scrollTop - viewer.stack.offsetTop, end = top + view.clientHeight >= (viewer.offsets[count] ?? Infinity) - 2
     const y = top + (end ? view.clientHeight - 1 : LAND + 6)
-    let index = 0
-    while (index < count - 1 && viewer.offsets[index + 1] <= y) index++
+    let index = pageAtOffset(viewer.offsets, y) - 1
     const last = index
     while (index > 0 && viewer.offsets[index - 1] === viewer.offsets[index]) index--
     reading.value = { page: index + 1, last: last + 1, fraction: (y - viewer.offsets[index]) / Math.max(1, viewer.heights[index]) }
@@ -889,9 +888,24 @@ async function load() {
 }
 onMounted(async () => {
   await nextTick()
+  let lastProgressLayout: number[] | undefined
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; recognition?.interact(); page.value = pageInput.value = number; centerAcross(); scale.value = presenting.value ? viewer.pageScale(number) : zoom; search.pruneHighlights(); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    onPageChange(number: number, zoom: number) {
+      if (!active) return
+      recognition?.interact()
+      // PDF 保存的是页码。页内滚动仍由 trackReading 跟踪，无需每帧更新书库和重排书签。
+      const changed = number !== page.value || lastProgressLayout !== viewer.offsets
+      page.value = pageInput.value = number
+      centerAcross()
+      scale.value = presenting.value ? viewer.pageScale(number) : zoom
+      search.pruneHighlights()
+      if (panelResizeHeld || outlineResizeHeld) preparePanelLayout()
+      if (!loading.value && changed) {
+        lastProgressLayout = viewer.offsets
+        emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 })
+      }
+    },
     onPageReady(view: any) {
       if (!active) return
       recognition?.schedule()

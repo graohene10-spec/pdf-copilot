@@ -2108,7 +2108,8 @@ kbd {
   pointer-events: none;
 }
 
-.page-ready > .page-placeholder {
+.page-ready > .page-placeholder,
+.pdf-preview > .page-placeholder {
   display: none;
 }
 

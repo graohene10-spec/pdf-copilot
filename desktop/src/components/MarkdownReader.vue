@@ -4,7 +4,7 @@ import { computed, inject, ref, watch, onMounted, onActivated, onDeactivated, on
 import 'katex/dist/katex.min.css'
 import { library } from '../sdk'
 import { createMarkdownAnchor, MARK_LINE, type MarkdownMark } from '../reader/markdown-anchor'
-import { rememberBlockHeights } from '../reader/markdown-blocks'
+import { groupAtY, rememberBlockHeights } from '../reader/markdown-blocks'
 import { documentMarkdown } from '../reader/markdown-document'
 import { pacer } from '../reader/pace.mjs'
 import { glideTo as glideView, stopGlide as stopViewGlide } from '../reader/glide.mjs'
@@ -103,7 +103,9 @@ function selectedText(event: MouseEvent | KeyboardEvent) {
 }
 // 滚动事件一帧可能来好几次：读位置的活合到下一帧做一次。
 let progressFrame = 0
+let lastScroll = -Infinity
 function scrolled() {
+  lastScroll = performance.now()
   // 正文滚走了，悬停的预览就对不上链接了：收起来（钉住的不动）。
   peek.scrolledAway()
   if (widthDragging) return
@@ -129,13 +131,13 @@ function progress() {
   const view = scroll.value
   if (!active || !rendered || !view || widthDragging) return
   const max = view.scrollHeight - view.clientHeight
-  const at = anchorAt(view.scrollTop + MARK_LINE)
+  const at: MarkdownMark = raw.value ? {} : anchorAt(view.scrollTop + MARK_LINE)
   currentLine = raw.value ? Math.max(1, Math.round((view.scrollTop / Math.max(1, max)) * (totalLines - 1)) + 1) : at.line || 1
   currentPart = at.part || 0
   emit('progress', { page: currentLine, pageCount: totalLines, progress: max > 0 ? Math.min(1, view.scrollTop / max) : 1 })
   // 目录开着才跟着找当前章节；收着的时候滚动不多做一点事。
   if (outlineOpen.value) currentHeading.value = readCurrentHeading()
-  markCrowded()
+  if (isConstructivist.value) markCrowded()
 }
 // 构成主义：每个二级标题在页边有一个很高的大号节号（h2::before）。两个标题挨得近时两个数字会叠在一起：后一个不画（data-sec-crowded），
 // 跟上一个画出来的数字比。长文分组排版时只看已经排出来的那几组（屏外的组不排版，滚到了再看），所以滚动时也看一遍（最多 200ms 一次）。
@@ -146,17 +148,26 @@ function markCrowded() {
     crowdTimer = undefined
     const article = body.value
     if (!article || !active) return
-    const headings = [...article.querySelectorAll<HTMLElement>('h2')]
-    if (!isConstructivist.value) { for (const heading of headings) heading.removeAttribute('data-sec-crowded'); return }
+    if (!isConstructivist.value) {
+      article.querySelectorAll('[data-sec-crowded]').forEach(h => h.removeAttribute('data-sec-crowded'))
+      return
+    }
+    const view = scroll.value?.getBoundingClientRect()
+    if (!view) return
+    const groups = article.children
+    const start = Math.max(0, groupAtY(groups, view.top - view.height) - 1)
+    const end = Math.min(groups.length, groupAtY(groups, view.bottom + view.height) + 2)
     const scale = zoom.value
     let last = -Infinity
-    for (const heading of headings) {
+    const changes: [HTMLElement, boolean][] = []
+    for (let i = start; i < end; i++) for (const heading of groups[i]!.querySelectorAll<HTMLElement>('h2')) {
       if (heading.checkVisibility && !heading.checkVisibility({ contentVisibilityAuto: true } as any)) { last = -Infinity; continue }
       const top = heading.getBoundingClientRect().top / scale, tall = parseFloat(getComputedStyle(heading, '::before').height) || 0
       const crowded = top - last < tall
-      heading.toggleAttribute('data-sec-crowded', crowded)
+      changes.push([heading, crowded])
       if (!crowded) last = top
     }
+    for (const [heading, crowded] of changes) heading.toggleAttribute('data-sec-crowded', crowded)
   }, 200)
 }
 watch(isConstructivist, () => markCrowded())
@@ -345,19 +356,38 @@ function clearSelection() { selector?.clear() }
 
 // ---- 手写标记：笔迹挂在各个段落上，改字号、缩放或窗口变宽时跟着各自的段落走 ----
 const inkPage = ref(1)
+let inkBlocks: Map<number, HTMLElement> | undefined
 /** The same `views` / `sizes` shape as the PDF viewer, with one "page" per top-level block (keyed by its source line). */
 function inkViewer() {
   const article = body.value, view = scroll.value
   const views = new Map<number, InkView>()
   if (!article || !view || raw.value || !rendered || (!ink.state.enabled && !ink.state.pageHasInk)) return { views, sizes: { get: () => undefined } }
   const bounds = view.getBoundingClientRect(), reach = bounds.height * 1.5
-  for (const block of article.querySelectorAll<HTMLElement>(':scope > div > [data-source-line]')) {
-    const line = Number(block.dataset.sourceLine)
-    if (!line || views.has(line)) continue
-    // Blocks with marks always carry a layer; while drawing, so do the blocks around the view.
-    let wanted = ink.hasInk(line)
-    if (!wanted && ink.state.enabled) { const box = block.getBoundingClientRect(); wanted = box.bottom > bounds.top - reach && box.top < bounds.bottom + reach }
-    if (wanted) views.set(line, { number: line, slot: block })
+  // 已有笔迹始终保留。画笔开启时只量视口附近的块，不触发整篇的隐式排版。
+  if (ink.state.pageHasInk) {
+    if (!inkBlocks) {
+      inkBlocks = new Map()
+      for (const block of article.querySelectorAll<HTMLElement>(':scope > div > [data-source-line]')) {
+        const line = Number(block.dataset.sourceLine)
+        if (line && !inkBlocks.has(line)) inkBlocks.set(line, block)
+      }
+    }
+    for (const line of ink.markedPages()) {
+      const slot = inkBlocks.get(line)
+      if (slot) views.set(line, { number: line, slot })
+    }
+  }
+  if (ink.state.enabled) {
+    const groups = article.children
+    const end = groupAtY(groups, bounds.bottom + reach)
+    for (let i = groupAtY(groups, bounds.top - reach); i <= end && i < groups.length; i++) {
+      for (const block of groups[i]!.querySelectorAll<HTMLElement>(':scope > [data-source-line]')) {
+        const line = Number(block.dataset.sourceLine)
+        if (!line || views.has(line)) continue
+        const box = block.getBoundingClientRect()
+        if (box.bottom > bounds.top - reach && box.top < bounds.bottom + reach) views.set(line, { number: line, slot: block })
+      }
+    }
   }
   return {
     views,
@@ -406,6 +436,7 @@ function measureBlocks() {
     // 收起来的阅读器量不出高度：等回到前台再量（resume 里重来）。
     if (!active) return
     if (widthDragging) { pausedBatch = step; return }
+    if (!holding && performance.now() - lastScroll < 100) { setTimeout(step, 110); return }
     // 每批量完都让出主线程。公式密集时缩小下一批，排版轻时仍能一起量三组。
     const began = performance.now()
     const batch = blocks.slice(index, index + batchSize)
@@ -510,6 +541,7 @@ async function renderDocument() {
   widthAnchor = undefined
   ++measureRun
   rendered = false
+  inkBlocks = undefined
   streaming = undefined
   resumeTarget = undefined
   stopGlide()
@@ -846,7 +878,7 @@ onMounted(() => {
   })
   resize.observe(body.value)
 })
-onBeforeUnmount(() => { cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; find.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
+onBeforeUnmount(() => { clearTimeout(crowdTimer); cancelAnimationFrame(progressFrame); cancelAnimationFrame(zoomFrame); ++measureRun; selector?.dispose(); resize?.disconnect(); active = false; ++activation; ++epoch; find.dispose(); for (const clear of transientMarkers) clear(); urls.forEach(url => URL.revokeObjectURL(url)) })
 function viewProgress() { return active && scroll.value ? scroll.value.scrollTop / Math.max(1, scroll.value.scrollHeight - scroll.value.clientHeight) : cachedProgress }
 /** 标记线那一行的第一个字（行号、块里的几分之几、第几个字、dy）。页面还挂着才量得出来。 */
 function readingAnchor() {

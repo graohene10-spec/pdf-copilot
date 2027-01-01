@@ -10,9 +10,9 @@
 //
 // 远处的排在二维画法里是另一种画法（连成一道墙）。这里用同一种机柜，靠 near 这个量在两种样子之间连续地过渡：
 // 远处没有侧板，正面是一块平的颜色，线按排距变淡；近处有侧板，正面贴小图，线是实的。
-import { rackFront } from './scenes'
+import { rackFront, rackWaves } from './scenes'
 
-const WIDE = .6, DEEP = 1.2, PITCH = 2.9, TALL = 2.25, EYE = 5.6, SPEED = .09, EVERY = 35000, LIFE = 50
+const WIDE = .6, DEEP = 1.2, PITCH = 2.9, TALL = 2.25, EYE = 5.6
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 const smooth = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t) }
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
@@ -35,6 +35,8 @@ void main() {
   int face = gl_VertexID / 6, k = ORDER[gl_VertexID % 6];
   float x0 = aA.x, z = aA.y, y0 = aA.z, side = aA.w, x1 = x0 + WIDE, back = z + DEEP, y1 = y0 + TALL;
   float solid = aB.x, far = aB.y, near = aB.z;
+  // 远处没有侧板，直接剔除，不做六次投影和线色计算。
+  if (face == 0 && (side == 0. || near <= 0.)) { gl_Position = vec4(2., 2., 2., 1.); return; }
   vec2 c[4]; bool gone = false;
   // 线的颜色和不透明度。近处是一种调好的浅铅笔色、不透明（几条线叠在一起不会更深）；远处是铅笔色、很淡（叠起来会深一点）。
   // 中间连续过渡：cover 是不透明度，dark 是画上去实际有多深，颜色按两者的比例调。
@@ -47,7 +49,6 @@ void main() {
     c[0] = vec2(0., y0 - 1.5); c[1] = vec2(uSize.x, y0 - 1.5); c[2] = vec2(uSize.x, y0 - .5); c[3] = vec2(0., y0 - .5);
     vFill = vec4(uInk, solid);
   } else if (face == 0) {
-    gone = side == 0. || near <= 0.;
     float x = side > 0. ? x1 : x0;
     c[0] = P(x, y1, z); c[1] = P(x, y1, back); c[2] = P(x, y0, back); c[3] = P(x, y0, z);
     vFill = vec4(uShade, solid * near); vEdge = vec4(cover * near);
@@ -88,22 +89,29 @@ out vec4 color;
 float edge(vec2 p, vec2 a, vec2 b, float s) { vec2 d = b - a; return s * dot(p - a, vec2(d.y, -d.x)) / max(length(d), 1e-4); }
 void main() {
   vec2 c0 = vC01.xy, c1 = vC01.zw, c2 = vC23.xy, c3 = vC23.zw;
-  float s = vMisc.z, half_ = vLine.a + .5;
-  float d0 = edge(vPx, c0, c1, s), d1 = edge(vPx, c1, c2, s), d2 = edge(vPx, c2, c3, s), d3 = edge(vPx, c3, c0, s);
-  float inside = clamp(.5 - max(max(d0, d1), max(d2, d3)), 0., 1.);
-  // 一条边上的线：离这条边半个线宽以内，而且没有越过另外三条边。
-  float l0 = clamp(half_ - abs(d0), 0., 1.) * clamp(half_ - max(max(d1, d2), d3), 0., 1.) * vEdge.x;
-  float l1 = clamp(half_ - abs(d1), 0., 1.) * clamp(half_ - max(max(d0, d2), d3), 0., 1.) * vEdge.y;
-  float l2 = clamp(half_ - abs(d2), 0., 1.) * clamp(half_ - max(max(d0, d1), d3), 0., 1.) * vEdge.z;
-  float l3 = clamp(half_ - abs(d3), 0., 1.) * clamp(half_ - max(max(d0, d1), d2), 0., 1.) * vEdge.w;
-  // 相对的两条边（很薄的柜顶上会叠在一起）像分两次描那样叠深；相邻的两条在角上只算一条。
-  float line = max(1. - (1. - l0) * (1. - l2), 1. - (1. - l1) * (1. - l3));
+  float inside, line = 0.;
   vec3 fill = vFill.rgb;
   if (vMisc.x > 1.5) {
+    // 正面永远是轴对齐的矩形，且四条边的描线权重都是零。直接用边界算覆盖率。
+    vec2 dist = max(c0 - vPx, vPx - c2);
+    inside = clamp(.5 - max(dist.x, dist.y), 0., 1.);
     vec2 uv = (vPx - vRect.xy) * vRect.zw;
     if (vMisc.y > 0.) fill = mix(fill, texture(uFront, uv, -.5).rgb, vMisc.y);
-    // 远处被波抬起来的正面不留白：横着两道托盘线。
-    if (vExtra.x > 0.) { float rib = max(clamp(1. - abs(uv.y - .3) * vExtra.y, 0., 1.), clamp(1. - abs(uv.y - .62) * vExtra.y, 0., 1.)); line = max(line, rib * vExtra.x * inside); }
+    if (vExtra.x > 0.) {
+      float rib = max(clamp(1. - abs(uv.y - .3) * vExtra.y, 0., 1.), clamp(1. - abs(uv.y - .62) * vExtra.y, 0., 1.));
+      line = rib * vExtra.x * inside;
+    }
+  } else {
+    float s = vMisc.z, half_ = vLine.a + .5;
+    float d0 = edge(vPx, c0, c1, s), d1 = edge(vPx, c1, c2, s), d2 = edge(vPx, c2, c3, s), d3 = edge(vPx, c3, c0, s);
+    inside = clamp(.5 - max(max(d0, d1), max(d2, d3)), 0., 1.);
+    // 一条边上的线：离这条边半个线宽以内，而且没有越过另外三条边。
+    float l0 = clamp(half_ - abs(d0), 0., 1.) * clamp(half_ - max(max(d1, d2), d3), 0., 1.) * vEdge.x;
+    float l1 = clamp(half_ - abs(d1), 0., 1.) * clamp(half_ - max(max(d0, d2), d3), 0., 1.) * vEdge.y;
+    float l2 = clamp(half_ - abs(d2), 0., 1.) * clamp(half_ - max(max(d0, d1), d3), 0., 1.) * vEdge.z;
+    float l3 = clamp(half_ - abs(d3), 0., 1.) * clamp(half_ - max(max(d0, d1), d2), 0., 1.) * vEdge.w;
+    // 相对的两条边（很薄的柜顶上会叠在一起）像分两次描那样叠深；相邻的两条在角上只算一条。
+    line = max(1. - (1. - l0) * (1. - l2), 1. - (1. - l1) * (1. - l3));
   }
   float body = inside * vFill.a;
   float alpha = line + body * (1. - line);
@@ -112,7 +120,6 @@ void main() {
 }`
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement
-type Wave = { kind: number; born: number; x: number; z: number; nx: number; nz: number; centre: number; age: number; gain: number; ringZ: number; planeZ: number }
 export type RacksGL = { draw(t: number, view: { width: number; height: number; ink: string; paper: string }): void; clear(): void; lost(): boolean; dispose(): void }
 
 function program(gl: WebGL2RenderingContext) {
@@ -123,17 +130,6 @@ function program(gl: WebGL2RenderingContext) {
   return made
 }
 const OPTIONS = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false }
-/** 这台机器能不能用：先在一张用完就丢的小画布上把着色器编一遍。主画布一旦拿了 WebGL 上下文就换不回二维的了，所以先试。 */
-export function racksGLAvailable(software = false): boolean {
-  try {
-    if (typeof OffscreenCanvas === 'undefined') return false
-    const gl = new OffscreenCanvas(4, 4).getContext('webgl2', { ...OPTIONS, failIfMajorPerformanceCaveat: !software }) as WebGL2RenderingContext | null
-    if (!gl) return false
-    program(gl)
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return true
-  } catch { return false }
-}
 
 /** 一个颜色字符串（主题里的十六进制、rgb() 都行）读成 0–1 的三个数。 */
 const colours = new Map<string, [number, number, number]>()
@@ -156,9 +152,7 @@ export function createRacksGL(canvas: Canvas, software = false): RacksGL | null 
   let made: WebGLProgram | null = null, buffer: WebGLBuffer | null = null, vao: WebGLVertexArrayObject | null = null, texture: WebGLTexture | null = null
   let uniforms: Record<string, WebGLUniformLocation | null> = {}
   let data = new Float32Array(4096 * FLOATS), room = 0, skin = ''
-  // 波：和二维画法同一套——每隔一阵来一个，一滴水的圆环、推进来的平面波、两滴水的干涉；外加一层很小的常驻起伏。
-  let waveIndex = -1
-  let events: Omit<Wave, 'age' | 'gain' | 'ringZ' | 'planeZ'>[] = []
+  const wavesAt = rackWaves()
 
   function setup() {
     made = program(gl!)
@@ -197,30 +191,7 @@ export function createRacksGL(canvas: Canvas, software = false): RacksGL | null 
     const focal = w * .85, middle = w / 2, horizon = h / 2
     const sy = (y: number, z: number) => horizon + focal * (EYE - y) / z
     const nearest = Math.max(2.2, focal * (EYE - TALL - .9) / (h * .5)), FAR = Math.sqrt(focal * (EYE - TALL) * PITCH / 1.5)
-    const seconds = t / 1000, camera = seconds * SPEED, latest = Math.floor(t / EVERY)
-    if (latest !== waveIndex) {
-      waveIndex = latest
-      events = [0, 1].map(k => latest - k).filter(k => k >= 0).map(k => {
-        const born = k * EVERY / 1000, angle = (hash(k * 3.7 + 5) - .5) * .7 + (hash(k * 1.9 + 7) < .5 ? 0 : Math.PI), pick = hash(k * 5.1 + .3)
-        return { kind: pick < .22 ? 0 : pick < .86 ? 1 : 2, born, x: (hash(k * 2.3 + 1) - .5) * 36, z: born * SPEED + 12 + hash(k * 2.3 + 2) * 30, nx: Math.sin(angle), nz: Math.cos(angle), centre: born * SPEED + 45 }
-      })
-    }
-    const waves: Wave[] = events.map(event => { const age = seconds - event.born; return { ...event, age, gain: smooth(age / 7) * smooth((LIFE - age) / 10), ringZ: 0, planeZ: 0 } }).filter(wave => wave.gain > .001)
-    const timePhase = .13 * seconds
-    const ring = (x: number, z: number, age: number) => { const d = Math.hypot(x, z) - 1.7 * age, q = d / 9; return q > -3 && q < 3 ? Math.cos(.5 * d) * Math.exp(-q * q) : 0 }
-    const calmFrom = .56 * focal * WIDE / 16
-    // 这一刻波最多能把一个机柜压低多少：估前一排最低能低到哪，它后面挡住的那截正面就不用画。
-    const swell = waves.reduce((sum, wave) => sum + (wave.kind === 0 ? .42 : wave.kind === 1 ? .37 : .62) * wave.gain, 0)
-    let rowPhase = 0, rowCalm = 1
-    const height = (x: number) => {
-      let y = 0
-      for (const wave of waves) {
-        if (wave.kind === 0) y += .42 * wave.gain * ring(x - wave.x, wave.ringZ, wave.age)
-        else if (wave.kind === 1) { const d = x * wave.nx + wave.planeZ + 80 - 2.9 * wave.age, q = d / 14; if (q > -3 && q < 3) y += .37 * wave.gain * Math.cos(.4 * d) * Math.exp(-q * q) }
-        else y += .31 * wave.gain * (ring(x - wave.x - 7, wave.ringZ, wave.age) + ring(x - wave.x + 7, wave.ringZ, wave.age))
-      }
-      return y * rowCalm + .04 * Math.sin(.09 * x + rowPhase + timePhase)
-    }
+    const { camera, hasWaves, calmFrom, swell, beginRow, height } = wavesAt(t, focal)
     // 远近之间不留接缝：排密到两个像素以下就只留一部分排（按排号里 2 的幂次分层，留下的总是同一批），走近时其余的从透明慢慢显出来。
     const presence = (row: number, z: number) => {
       const want = 4 / (focal * (EYE - TALL) * PITCH / (z * z))
@@ -241,10 +212,8 @@ export function createRacksGL(canvas: Canvas, software = false): RacksGL | null 
       const pixels = focal * WIDE / z, spacing = focal * (EYE - TALL) * PITCH / (z * z), weight = presence(row, z)
       if (weight < .02) continue
       const coarse = 4 / spacing > 1, far = (coarse ? .1 : .25 * clamp(spacing / 8, .4, 1)) * weight, solid = weight ** .6, shift = hash(row) * WIDE, back = z + DEEP
-      const near = smooth((pixels - 14) / 4), slant = smooth((pixels - 8) / 8), ribs = waves.length && pixels > 2 ? 1 : 0
-      rowPhase = .05 * world
-      rowCalm = Math.min(1, (calmFrom / z) ** 2)
-      for (const wave of waves) { wave.ringZ = world - wave.z; wave.planeZ = (world - wave.centre) * wave.nz }
+      const near = smooth((pixels - 14) / 4), slant = smooth((pixels - 8) / 8), ribs = hasWaves && pixels > 2 ? 1 : 0
+      beginRow(world, z, half + 2 * WIDE)
       // 前一排是实的（没有在淡入淡出），它后沿以下的正面就被它挡着。
       let cut = 1e6
       const nearZ = z - PITCH

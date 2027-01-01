@@ -7,7 +7,7 @@ export function pageOffsets(heights, gap = PAGE_GAP) {
   return offsets;
 }
 
-function pageAtOffset(offsets, position) {
+export function pageAtOffset(offsets, position) {
   let low = 0, high = offsets.length - 2;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
@@ -17,10 +17,22 @@ function pageAtOffset(offsets, position) {
   return low + 1;
 }
 
+// 双页同行可能不等高。二分命中右页时从左页开始，不能漏掉还露着的左页。
+export function viewportPages(offsets, heights, top, height) {
+  let index = pageAtOffset(offsets, top) - 1;
+  while (index > 0 && offsets[index - 1] === offsets[index]) index--;
+  const pages = [];
+  for (; index < heights.length && offsets[index] < top + height; index++) {
+    if (offsets[index] + heights[index] > top) pages.push(index + 1);
+  }
+  return pages;
+}
+
 export function visiblePage(offsets, heights, scrollTop, viewportHeight) {
   const bottom = scrollTop + viewportHeight;
   const anchor = scrollTop + viewportHeight / 2;
   let page = pageAtOffset(offsets, scrollTop), overlap = -1, distance = Infinity;
+  while (page > 1 && offsets[page - 2] === offsets[page - 1]) page--;
   for (let index = page - 1; index < heights.length && offsets[index] < bottom; index++) {
     const pixels = Math.max(0, Math.min(bottom, offsets[index] + heights[index]) - Math.max(scrollTop, offsets[index]));
     const fromAnchor = Math.abs(offsets[index] + heights[index] / 2 - anchor);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ContinuousPdfViewer, DESKTOP_RENDERED_PAGES, DESKTOP_PAGE_PIXELS, DESKTOP_CANVAS_PIXELS } from '../src/reader/continuous.mjs';
 import { PageWindow } from '../src/reader/page-window.mjs';
-import { pageOffsets, visiblePage, renderWindow, MAX_RENDERED_PAGES } from '../src/reader/scroll-layout.mjs';
+import { pageOffsets, visiblePage, viewportPages, renderWindow, MAX_RENDERED_PAGES } from '../src/reader/scroll-layout.mjs';
 import { selectionRect, canvasCrop, renderPixelRatio, dataUrlBytes, destinationPage, MAX_CANVAS_PIXELS } from '../src/reader/geometry.mjs';
 import { rectangleSelector } from '../src/reader/selection.mjs';
 
@@ -39,6 +39,56 @@ test('switching to a two-page spread expands the desktop window to seven pages',
   assert.deepEqual(renderWindow(7, 20, reader.maxRenderedPages), [4, 5, 6, 7, 8, 9, 10]);
   reader.setSpread(false);
   assert.equal(reader.maxRenderedPages, DESKTOP_RENDERED_PAGES);
+});
+
+test('small pages cover the entire viewport, including unequal spreads and partially visible edge rows', () => {
+  const heights = Array(80).fill(100);
+  const reader = Object.assign(Object.create(ContinuousPdfViewer.prototype), {
+    heights, offsets: pageOffsets(heights), spread: { enabled: false }, pdf: { numPages: heights.length },
+    container: { clientHeight: 900 }, stack: { offsetTop: 0 }, maxRenderedPages: DESKTOP_RENDERED_PAGES,
+    sizes: new Map(), defaultSize: { width: 400, height: 400 }, displayScale: .25, scrollDirection: 1,
+  });
+  const top = reader.offsets[20] + 95;
+  const down = reader.desiredPages(25, top);
+  assert.deepEqual([...reader.visiblePages], [21, 22, 23, 24, 25, 26, 27, 28, 29]);
+  assert.ok([...reader.visiblePages].every(page => down.includes(page)));
+  reader.scrollDirection = -1;
+  const up = reader.desiredPages(25, top);
+  assert.ok(Math.max(...up) < Math.max(...down) && Math.min(...up) < Math.min(...down));
+  assert.deepEqual(viewportPages([0, 0, 120, 120, 240], [100, 40, 80, 120], 60, 100), [1, 3, 4]);
+  assert.deepEqual(viewportPages([0, 0, 120, 120, 240], [100, 40, 80, 120], 100, 20), []);
+  reader.spread.enabled = true;
+  reader.rowFirst = Array.from({ length: 81 }, (_, n) => n % 2 ? n : n - 1);
+  reader.offsets = heights.map((_, i) => Math.floor(i / 2) * 124).concat(40 * 124);
+  const spread = reader.desiredPages(47, top);
+  assert.equal(reader.visiblePages.size, 18);
+  assert.ok([...reader.visiblePages].every(page => spread.includes(page)));
+});
+
+test('small rasters overlap at most two at a time, finish before layers and do not double-count a committed bitmap', async () => {
+  const order = [], unlock = [];
+  const reader = Object.assign(Object.create(ContinuousPdfViewer.prototype), {
+    paintJobs: [], currentPage: 1, visiblePages: new Set([1, 2, 3, 4]), pdf: { numPages: 4 },
+    views: new Map(), sizes: new Map(), defaultSize: { width: 400, height: 600 },
+    async paintBuffered(view) {
+      order.push('r' + view.number);
+      if (view.number <= 2) await new Promise(resolve => unlock.push(resolve));
+      return () => { order.push('t' + view.number); };
+    },
+  });
+  for (let n = 1; n <= 4; n++) {
+    const item = view(n);
+    reader.paintJobs.push({ view: item, args: [item, item.renderVersion, .25], resolve() {}, reject(e) { throw e; } });
+  }
+  const pending = [reader.drainPaintJobs(), reader.drainPaintJobs(), reader.drainPaintJobs()];
+  assert.deepEqual(order, ['r1', 'r2']);
+  unlock.forEach(resolve => resolve());
+  await Promise.all(pending);
+  assert.deepEqual(order, ['r1', 'r2', 'r3', 'r4', 't1', 't2', 't3', 't4']);
+  const first = view(1);
+  first.pending = { canvas: first.canvas };
+  reader.views.set(1, first);
+  assert.equal(reader.getCacheStats().pixels, 4_000_000);
 });
 
 test('inactive reader retains its current bitmap, drops neighbors, cancels queued work and resumes without reloading', async () => {

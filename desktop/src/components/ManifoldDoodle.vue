@@ -35,6 +35,7 @@ const SURFACE_VISUALS: Visual[] = ['tangent', 'basis', 'normal', 'metric', 'char
 const CURVE_VISUALS: Visual[] = ['field', 'curve']
 
 let mesh: Mesh | undefined
+let projected = new Float32Array(0)
 let graph: Graph | undefined
 let sketch: Sketch | undefined
 // 重的画面（GB300）交给后台线程画在另一张画布上；remote 为真时这一张画布上只写字。
@@ -64,7 +65,7 @@ function startWorker() {
     // 后台线程里 WebGL 画着画着出了错：换一张画布，这次只用二维画法。
     worker.onmessage = ({ data }) => { if (data?.type === 'plain' && !plainOnly) { plainOnly = true; void rebuildWorker() } }
     worker.postMessage({ type: 'init', canvas: offscreen, plain: plainOnly, software: Boolean((globalThis as any).__allowSoftwareGl) }, [offscreen])
-  } catch { worker = undefined }
+  } catch { worker?.terminate(); worker = undefined }
 }
 let plainOnly = false
 // 换一张新画布、起一个新的后台线程，接着原来的时间画。
@@ -78,6 +79,8 @@ async function rebuildWorker() {
   rebuilt?.postMessage({ type: 'scene', id: sketch?.offscreen ? current.value : null, elapsed: Math.max(0, performance.now() - drawnAt) })
   if (unseen() || held) rebuilt?.postMessage({ type: 'halt' })
   remote = Boolean(worker && sketch?.offscreen)
+  // 新建画布的初始透明度为零。即使旧画布的题字已经定格，也要重新同步一帧。
+  labelSettled = false; invalidateLabel()
 }
 async function recoverWorker(event: ErrorEvent) {
   console.warn('[background] worker failed; rebuilding its canvas', event.message)
@@ -235,7 +238,8 @@ function draw(now: number) {
 
 function drawMesh(context: Env['context'], { points, lines, closed }: Mesh, project: Project, reveal: number) {
   const count = points.length / 3
-  const sx = new Float32Array(count), sy = new Float32Array(count), depth = new Float32Array(count)
+  if (projected.length < points.length) projected = new Float32Array(points.length)
+  const sx = projected, sy = projected.subarray(count), depth = projected.subarray(count * 2)
   for (let k = 0; k < count; k++) {
     const [x, y, d] = project(points[k * 3]!, points[k * 3 + 1]!, points[k * 3 + 2]!)
     sx[k] = x; sy[k] = y; depth[k] = d
@@ -318,6 +322,8 @@ function stepTraining(net: Graph, state: Training) {
 function drawNetwork(context: Env['context'], net: Graph, state: Training, project: Project, reveal: number, now: number) {
   const elapsed = now - drawnAt
   const step = Math.floor(elapsed / (STEP + REST))
+  // 唤醒时直接跳过不可见的训练轮次，避免在一帧里为几千轮权重排序。
+  if (step - state.step > 2) state.step = step - 2
   while (state.step < step) stepTraining(net, state)
   const time = elapsed % (STEP + REST) // 0–STEP/2 前向，STEP/2–STEP 反向，之后歇着
   const forward = time < STEP / 2, resting = time >= STEP
