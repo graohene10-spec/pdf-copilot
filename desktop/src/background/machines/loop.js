@@ -1,7 +1,7 @@
 // 「机器造机器」 recursive zoom engine. Contract: ../CONTRACT.md. Styles: loop.css (the host page loads it).
 //
 //   import { mount } from './loop.js'
-//   const loop = mount(host, { palette: 'relay', variant: 'quiet' })  // palettes: loop.css; variant 'quiet' or 'full'
+//   const loop = mount(host, { palette: 'mono', variant: 'quiet' })  // palettes: loop.css; variant 'quiet' or 'full'
 //   loop.pause(); loop.resume(); loop.destroy()
 //   (demo extras: loop.seek(τ), loop.setRate(r), loop.setPalette(p), loop.setVariant(v), loop.time(), loop.levelAt(τ))
 //
@@ -133,14 +133,14 @@ function prepare(machine, doc, probe, useDeco = true) {
     p.children = []
   }
   for (const p of parts) p.parentPart?.children.push(p)
-  for (const p of parts) {
-    const svg = place(p.svg, p.box[2], p.box[3]) // drawn in box coordinates (its <g> shifts design px by −box)
-    p.items = drawList(svg, true)
-    p.reach = p.motion.rot ? reach(p, svg) : Infinity
-    svg.remove()
+  // 先统一插入这台机器的 SVG，再读几何信息，避免每个零件触发一次同步布局。
+  const drawings = parts.map(p => place(p.svg, p.box[2], p.box[3]))
+  const layers = [machine.static, deco?.back, deco?.front].map(s => s && place(s, ...DESIGN))
+  for (const [i, p] of parts.entries()) {
+    p.items = drawList(drawings[i], true)
+    p.reach = p.motion.rot ? reach(p) : Infinity
   }
-  const list = s => { if (!s) return []; const svg = place(s, DESIGN[0], DESIGN[1]), l = drawList(svg, false); svg.remove(); return l }
-  const own = list(machine.static), back = list(deco?.back), front = list(deco?.front)
+  const [own, back, front] = layers.map(svg => svg ? drawList(svg, false) : [])
   // the decoration's back goes right after the machine's paper (its leading shapes that paint the whole design in paper)
   const covers = b => b[0] <= 0 && b[1] <= 0 && b[2] >= DESIGN[0] && b[3] >= DESIGN[1]
   let n = 0
@@ -249,33 +249,17 @@ function paint(g, items, [x0, y0, x1, y1], pal) {
   }
 }
 
-/** How far a turning part's drawing reaches from its origin (design px): the farthest point of its outlines, sampled
- *  every design px, plus half a sample step and the stroke's reach past the outline, plus 1. A wheel drawn in
- *  a square box reaches its rim, not the box's corners, so it is dropped or cut much sooner. The box's far corner if
- *  anything can't be measured. */
-function reach(p, svg) {
-  const [x, y, w, h] = p.box, [ox, oy] = p.origin || [x + w / 2, y + h / 2]
-  const far = Math.max(...[[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([u, v]) => Math.hypot(u - ox, v - oy)))
-  const win = svg.ownerDocument.defaultView
-  try {
-    let r = 0
-    for (const g of svg.querySelectorAll('*')) {
-      if (g instanceof win.SVGGraphicsElement && !(g instanceof win.SVGGeometryElement) && !(g instanceof win.SVGGElement)) return far
-      if (!(g instanceof win.SVGGeometryElement)) continue
-      const M = g.getCTM(), cs = win.getComputedStyle(g)
-      if (!M) return far
-      const sc = Math.max(Math.hypot(M.a, M.b), Math.hypot(M.c, M.d)), len = g.getTotalLength(), n = Math.min(4000, Math.max(32, Math.ceil(len)))
-      // a stroke reaches half its width past the outline; at a corner up to the miter limit (a circle has no corners)
-      const join = g instanceof win.SVGCircleElement || g instanceof win.SVGEllipseElement ? 1 : g instanceof win.SVGRectElement || cs.strokeLinejoin !== 'miter' ? Math.SQRT2 : Math.max(Math.SQRT2, parseFloat(cs.strokeMiterlimit) || 4)
-      const sw = cs.stroke !== 'none' ? ((parseFloat(cs.strokeWidth) || 0) * join) / 2 : 0
-      const pad = (len / n / 2 + sw) * sc
-      for (let i = 0; i <= n; i++) {
-        const q = g.getPointAtLength((len * i) / n)
-        r = Math.max(r, Math.hypot(x + M.a * q.x + M.c * q.y + M.e - ox, y + M.b * q.x + M.d * q.y + M.f - oy) + pad)
-      }
-    }
-    return Math.min(far, r + 1)
-  } catch { return far }
+/** Bound the full turn using the painted boxes already computed by drawList. Each box
+ *  includes the shape's transform, stroke, joins and padding, in coordinates local
+ *  to the part. Taking the farthest corner never clips a tooth between samples.
+ *  Parts are themselves clipped to their original drawing rectangle. */
+function reach({ box: [x, y, w, h], origin, items }) {
+  const [ox, oy] = origin || [x + w / 2, y + h / 2]
+  const u = ox - x, v = oy - y
+  const radius = ([l, t, r, b]) => Math.hypot(Math.max(Math.abs(l - u), Math.abs(r - u)), Math.max(Math.abs(t - v), Math.abs(b - v)))
+  let extent = 0
+  for (const item of items) extent = Math.max(extent, radius(item.bbox))
+  return Math.min(radius([0, 0, w, h]), extent)
 }
 
 /** A screen band's crop less the child level's rect (FRAME): the child is opaque over it from σ_child = 1/64 on, i.e.
@@ -296,19 +280,31 @@ function holed([x0, y0, x1, y1], u) {
   return out.reduce((a, r) => a + area(r), 0) < 0.85 * area([x0, y0, x1, y1]) ? out : [[x0, y0, x1, y1]]
 }
 
+// 内置机器的路径、变换和边界都是设计坐标，不含颜色、DOM、画布或播放状态。
+const byDocument = new WeakMap()
+
 // ---------- mount ----------
 
 /** 正式版补的类型说明（不改行为）。
  * @param {HTMLElement} host
  * @param {{ palette?: string, variant?: string, chain?: any[], start?: number, reduced?: boolean | null, cull?: boolean, cap?: number, deco?: boolean }} [options] */
-export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAIN, start = 0, reduced = null, cull = true, cap = CAP, deco = true } = {}) {
+export function mount(host, { palette = 'mono', variant = 'quiet', chain = CHAIN, start = 0, reduced = null, cull = true, cap = CAP, deco = true } = {}) {
   const doc = host.ownerDocument, win = doc.defaultView
-  const probe = doc.createElement('div')
-  probe.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden'
-  host.appendChild(probe)
-  const machines = chain.map(m => prepare(m, doc, probe, deco))
-  probe.remove()
-  const N = machines.length
+  const N = chain.length
+  const shared = chain === CHAIN && deco
+  const cache = (shared && byDocument.get(doc)) || new Map()
+  if (shared) byDocument.set(doc, cache)
+  function machineAt(n) {
+    const source = chain[mod(n, N)]
+    if (!cache.has(source)) {
+      const probe = doc.createElement('div')
+      probe.style.cssText = 'position:absolute;inset:0;width:0;height:0;contain:strict;visibility:hidden'
+      host.appendChild(probe)
+      try { cache.set(source, prepare(source, doc, probe, deco)) }
+      finally { probe.remove() }
+    }
+    return cache.get(source)
+  }
   const still = reduced ?? win.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const root = doc.createElement('div')
@@ -320,7 +316,7 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
 
   // ----- colours: each machine's roles as its .mch-palette element sees them (palette, level, theme: loop.css) -----
   const palEls = new Map()
-  for (const m of machines) if (!palEls.has(m.id)) {
+  for (const m of chain) if (!palEls.has(m.id)) {
     const e = doc.createElement('i')
     e.className = 'mch-palette'; e.dataset.m = m.id
     root.appendChild(e); palEls.set(m.id, e)
@@ -396,8 +392,9 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
   // ----- layout: viewport → cover scale c, fixed point on screen, band specs and crops -----
   let L = null
   function layout() {
-    const r = root.getBoundingClientRect(), W = r.width, H = r.height
-    if (!W || !H) return false
+    // 悬停的淡入带 scale，布局只取实际内容尺寸，不取变换后的显示尺寸。
+    const W = root.clientWidth, H = root.clientHeight
+    if (W <= 4 || !H) { L = null; return false }
     const c = Math.max(W / DESIGN[0], H / DESIGN[1])
     const O = [(W - DESIGN[0] * c) * ALIGN[0], (H - DESIGN[1] * c) * ALIGN[1]]
     const Fs = [O[0] + c * F[0], O[1] + c * F[1]]
@@ -420,7 +417,7 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
       const k2 = c * s.hi, px = (v, i) => Fs[i] + k2 * (v - F[i]), dv = (x, i) => F[i] + (x - Fs[i]) / k2
       // no piece wider than the viewport: Chromium tiles a wider layer in half-viewport columns, so a band a little
       // wider than the window would pay for 3 columns (1.6× its size). Cut it into equal columns overlapping by 2 px.
-      const maxW = Math.min(W, win.innerWidth || W), ov = 2 / k2
+      const maxW = Math.max(5, Math.min(W, win.innerWidth || W)), ov = 2 / k2
       crops = crops.flatMap(([x0, y0, x1, y1]) => {
         const n = Math.ceil(((x1 - x0) * k2 + 4) / (maxW - 4))
         return Array.from({ length: n }, (_, j) => [x0 + ((x1 - x0) * j) / n - (j ? ov : 0), y0, x0 + ((x1 - x0) * (j + 1)) / n + (j < n - 1 ? ov : 0), y1])
@@ -439,7 +436,7 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
   // with several they go in one more element over the band's whole box that draws nothing itself (no raster), so a part
   // that spans pieces is a single layer. All of a band's elements run the same zoom and visibility animations.
   function makeBand(n, spec) {
-    const m = machines[mod(n, N)], out = { anims: [], draws: [], canvases: [] }, multi = spec.pieces.length > 1
+    const m = machineAt(n), out = { anims: [], draws: [], canvases: [] }, multi = spec.pieces.length > 1
     const els = spec.pieces.map((pc, j) => makeLayer(n, spec, m, pc, j, out, true, multi ? [] : [pc.view]))
     if (multi) els.push(makeLayer(n, spec, m, spec.all, 'parts', out, false, spec.pieces.map(pc => pc.view)))
     for (const a of out.anims) syncAnim(a)
@@ -571,7 +568,7 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
     const tau = now(), want = alive(tau), keys = new Set()
     for (const [n, s] of want) {
       const key = keyOf(n, s.i); keys.add(key)
-      if (!live.has(key)) {
+      if (!live.has(key) && tau < n * T + s.t1) {
         const inst = makeBand(n, s); live.set(key, inst); place(inst)
         mounts.push({ key, tau, on: n * T + s.t0, paused: pausedAt != null, rate }); if (mounts.length > 64) mounts.shift()
       }
@@ -594,7 +591,10 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
   else if (hidden) pausedAt = start
   rebuild()
   let pending = 0
-  const resizer = new win.ResizeObserver(() => { if (!pending) pending = win.requestAnimationFrame(() => { pending = 0; rebuild() }) })
+  const resizer = new win.ResizeObserver(() => {
+    if (pending || (root.clientWidth === L?.W && root.clientHeight === L?.H)) return
+    pending = win.requestAnimationFrame(() => { pending = 0; rebuild() })
+  })
   resizer.observe(root)
   let dprQuery = null
   const onDpr = () => { watchDpr(); rebuild() }
@@ -608,7 +608,7 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
 
   return {
     element: root,
-    N, T, chain: machines.map(m => ({ id: m.id, title: m.title, placeholder: !!m.placeholder })),
+    N, T, chain: chain.map(m => ({ id: m.id, title: m.title, placeholder: !!m.placeholder })),
     pause() { if (!held) { held = true; setClock(now()) } },
     resume() { if (held) { held = false; setClock(now()) } },
     seek(tau) { setClock(tau) },
@@ -618,12 +618,12 @@ export function mount(host, { palette = 'relay', variant = 'quiet', chain = CHAI
     pace: PACE,
     paused: isPaused,
     /** level shown full-screen at τ, its machine, and its zoom σ */
-    levelAt(tau = now()) { const n = Math.floor(tau / T); return { n, machine: machines[mod(n, N)].id, index: mod(n, N), sigma: RATIO ** ((tau - n * T) / T) } },
+    levelAt(tau = now()) { const n = Math.floor(tau / T); return { n, machine: chain[mod(n, N)].id, index: mod(n, N), sigma: RATIO ** ((tau - n * T) / T) } },
     mounts: () => mounts.slice(),
     /** level: 'quiet' (pale, the default) or 'full' ('a' also means full); the live canvases are redrawn */
     setVariant(v) { root.dataset.level = levelOf(v); recolour(true) },
     variant: () => root.dataset.level,
-    /** palette (loop.css): 'relay' (the default: a colour family per level), 'mono' (the theme's ink and red), 'poster',
+    /** palette (loop.css): 'relay' (a colour family per level), 'mono' (default, the theme's ink and red), 'poster',
      *  'blueprint'; the live canvases are redrawn */
     setPalette(p) { root.dataset.palette = p; recolour(true) },
     palette: () => root.dataset.palette,

@@ -13,9 +13,10 @@ const [outArg, ...only] = process.argv.slice(2)
 const OUT = resolve(outArg || 'artifacts/constructivist/loops'); mkdirSync(OUT, { recursive: true })
 const SECTIONS = only.length ? only : ['each', 'contrast', 'canvas', 'return', 'timer', 'settings', 'reduced', 'covered']
 const WIDE = { width: 2576, height: 1378 }
-const ROOTS = { orbit: 'orb-root', diagonal: 'dl-root', subdivide: 'sd-root', machine: 'mch-root' }
+const ROOTS = { orbit: 'orb-root', diagonal: 'dl-root', subdivide: 'sd-root', machine: 'mch-root',
+  register: 'register-root', balance: 'balance-root', sunrise: 'sunrise-root', weave: 'weave-root' }
 const NAME = Object.fromEntries(CX_LOOPS.map(item => [item.id, item.name]))
-const PERIOD = { orbit: 45, diagonal: 45, subdivide: 72 } // 一轮多少秒（机器那个按时钟走，另算）
+const PERIOD = { orbit: 45, diagonal: 45, subdivide: 72, register: 40, balance: 48, sunrise: 52, weave: 48 } // 一轮多少秒（机器那个按时钟走，另算）
 const results = [], errorsAll = []
 let blockedAll = 0
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`) }
@@ -28,7 +29,7 @@ const bg = page => page.evaluate(() => {
   const host = document.querySelector('.app-shell > .machine-background')
   if (!host) return { mounted: false }
   const anims = host.getAnimations({ subtree: true })
-  return { mounted: true, loop: host.dataset.loop ?? null, layers: host.children.length, roots: [...host.querySelectorAll('.orb-root,.dl-root,.sd-root,.mch-root')].map(e => e.classList[0]),
+  return { mounted: true, loop: host.dataset.loop ?? null, layers: host.children.length, roots: [...host.querySelectorAll('.orb-root,.dl-root,.sd-root,.mch-root,.cx-print')].map(e => e.classList[0]),
     running: anims.filter(a => a.playState === 'running').length, paused: anims.filter(a => a.playState === 'paused').length, still: !!host.querySelector('.mch-still') }
 })
 /** 等到背景放的是 id（不写 id：随便哪个），而且换画面的淡入已经结束（只剩一层） */
@@ -85,7 +86,7 @@ async function contrastOf(page, boxes, hide) {
     })
   }, { png: png.toString('base64'), boxes })
 }
-/** 把背景里的动画停住、整体拨到「停住那一刻 + ms」；ms 为 null 时放开接着走。画面全是 CSS 动画的三个可以这样逐帧看，机器那个不行（它按时钟排画布）。 */
+/** 把背景里的动画停住、整体拨到「停住那一刻 + ms」；ms 为 null 时放开接着走。使用固定周期的画面可以这样逐帧看，机器那个不行（它按时钟排画布）。 */
 const scrub = (page, ms) => page.evaluate(ms => {
   const host = document.querySelector('.app-shell > .machine-background'); window.__loopBase ??= new Map()
   for (const a of host.getAnimations({ subtree: true })) {
@@ -254,6 +255,17 @@ try {
       }
       await shot(page, `设置-${tone(theme)}`)
       await shot(page, `设置-${tone(theme)}-名单`, { clip: await list.boundingBox().then(b => ({ x: Math.max(0, b.x - 24), y: Math.max(0, b.y - 90), width: b.width + 48, height: b.height + 130 })) })
+      // 只记录缩略图内的几何读取。把原来的数万次路径采样、以及再次悬停时的重复解析都挡住。
+      await page.evaluate(() => {
+        window.machineReads = { boxes: 0, samples: 0 }
+        for (const [prototype, name, key] of [[SVGGeometryElement.prototype, 'getPointAtLength', 'samples'], [SVGGraphicsElement.prototype, 'getBBox', 'boxes']]) {
+          const original = prototype[name]
+          prototype[name] = function (...args) {
+            if (this.closest('.scene-peek')) window.machineReads[key]++
+            return original.apply(this, args)
+          }
+        }
+      })
       // 悬停出缩略图（活的）
       for (const [index, loop] of CX_LOOPS.entries()) {
         await items.nth(index).hover(); const peek = page.locator('.scene-peek').last() // 换到下一项的那一瞬间新旧两张都在
@@ -262,8 +274,20 @@ try {
         const p = await page.evaluate(root => { const figure = [...document.querySelectorAll('.scene-peek')].at(-1), host = figure.querySelector('.machine-background.preview'), box = figure.getBoundingClientRect(), inner = host?.querySelector('.' + root)?.getBoundingClientRect()
           return { loop: host?.dataset.loop, root: !!inner, fills: !!inner && Math.abs(inner.width - host.clientWidth) < 1 && Math.abs(inner.height - host.clientHeight) < 1, box: [Math.round(box.width), Math.round(box.height)], caption: figure.querySelector('figcaption')?.textContent } }, ROOTS[loop.id])
         if (theme === 'light') check(`设置：鼠标停在「${loop.name}」上，旁边浮出它的缩略图`, p.loop === loop.id && p.root && p.fills && p.caption === loop.name, p)
+        if (loop.id === 'machine') {
+          const info = await peek.locator('.mch-root').evaluate(el => ({
+            palette: el.dataset.palette, running: el.getAnimations({ subtree: true }).some(a => a.playState === 'running'),
+            ...window.machineReads,
+          }))
+          check(`机器缩略图（${tone(theme)}）使用红黑白动态画面，不逐点采样`, info.palette === 'mono' && info.running && !info.samples, info)
+        }
         await shot(page, `缩略图-${tone(theme)}-${loop.id}`, { clip: await peek.boundingBox() })
       }
+      await page.evaluate(() => { window.machineReads = { boxes: 0, samples: 0 } })
+      await items.nth(CX_LOOP_IDS.indexOf('machine')).hover()
+      await page.locator('.scene-peek .mch-root canvas').first().waitFor({ state: 'attached' })
+      const reads = await page.evaluate(() => window.machineReads)
+      check(`机器缩略图（${tone(theme)}）再次悬停复用几何`, !reads.boxes && !reads.samples, reads)
       await page.mouse.move(700, 20); await sleep(400)
       if (theme === 'light') {
         check('设置：鼠标移开，缩略图收起', await page.locator('.scene-peek').count() === 0)
