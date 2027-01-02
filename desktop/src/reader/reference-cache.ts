@@ -1,11 +1,12 @@
 import type { BookDefinition, BookIndex, BookLink, RefDefinition, RefLink } from './references'
 import type { DetectedHeading } from './outline-detect'
+import { spanKey, type ModelOutput, type Overrides } from './mathlink/spans.ts'
 
 // Keep the key stable so replacing a file or upgrading pdf.js overwrites the old index.
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
 // 6 保存全部定义、阅读顺序、引用矩形和归属。旧版下划线仍可用，重建前标为过期。
 export const FORMAT = 6
-const MODEL_VERSION = 'mathlink-4.2.1'
+const MODEL_VERSION = 'mathlink-4.8.0'
 const VALUE_LIMIT = 1024 * 1024
 
 /** Small indexes are JSON. Compress only when the JSON would exceed the setting limit. */
@@ -41,7 +42,7 @@ export async function referenceIdentity(pdf: Book | Promise<Book>, data: Uint8Ar
 // outline: the table of contents recognised for a book without bookmarks, rows [title, page, y, depth]. Left out when
 // nothing was recognised for this book (it has bookmarks); then textless is only written when set, as before.
 export function serializeReferences(index: BookIndex | Map<number, RefLink[]>, identity: string, version: string, textless = false,
-    outline?: DetectedHeading[], model?: Map<number, RefLink[]>) {
+    outline?: DetectedHeading[], model?: Map<number, RefLink[]> | ModelOutput) {
   const targets = new Map<RefDefinition, number>()
   // 旧入口只传下划线，缺了未被引的定义，不能按全书下标写 owner。
   const full = !(index instanceof Map)
@@ -67,13 +68,19 @@ export function serializeReferences(index: BookIndex | Map<number, RefLink[]>, i
   if (model) {
     tail[0] ??= textless ? 1 : 0
     tail[1] ??= null
-    tail[2] = [MODEL_VERSION, serializeReferences(model, identity, version)]
+    const extra = model instanceof Map ? model : model.links
+    const hidden: number[][] = []
+    if (!(model instanceof Map)) for (const [page, keys] of model.overrides) {
+      const ids = links.get(page)?.flatMap((l, i) => keys.has(spanKey(l.segments)) ? [i] : [])
+      if (ids?.length) hidden.push([page, ...ids])
+    }
+    tail[2] = [MODEL_VERSION, serializeReferences(extra, identity, version), hidden]
   }
   return JSON.stringify([FORMAT, JSON.stringify([version, ...JSON.parse(identity)]), definitions, pages, ...tail])
 }
 
 /** outline: the recognised table of contents, possibly empty. Absent when it was never recognised. */
-type StoredReferences = { stale: boolean; textless: boolean; outline?: DetectedHeading[]; model?: Map<number, RefLink[]> } &
+type StoredReferences = { stale: boolean; textless: boolean; outline?: DetectedHeading[]; model?: Map<number, RefLink[]> | ModelOutput } &
   (BookIndex | { links: Map<number, RefLink[]>; definitions?: undefined })
 
 /** Null when the index belongs to another file or is damaged. Older rules or another pdf.js still load, marked stale. */
@@ -140,8 +147,18 @@ export function deserializeReferences(raw: string | null, identity: string, vers
     if (readModel && !stale && supplement != null) {
       const extra = Array.isArray(supplement) && supplement[0] === MODEL_VERSION && typeof supplement[1] === 'string'
         ? deserializeReferences(supplement[1], identity, version, pageCount) : null
-      if (extra && !extra.stale) stored.model = extra.links
-      else stored.stale = true
+      const hidden = supplement[2]
+      if (extra && !extra.stale && Array.isArray(hidden)) {
+        const overrides: Overrides = new Map()
+        for (const row of hidden) {
+          if (!Array.isArray(row) || row.length < 2 || !validPage(row[0])) { stored.stale = true; break }
+          const rows = links.get(row[0])
+          const ids = row.slice(1)
+          if (!rows || !ids.every(i => offset(i) && i < rows.length)) { stored.stale = true; break }
+          overrides.set(row[0], new Set(ids.map(i => spanKey(rows[i].segments))))
+        }
+        if (!stored.stale) stored.model = overrides.size ? { links: extra.links, overrides } : extra.links
+      } else stored.stale = true
     }
     return stored
   } catch { return null }

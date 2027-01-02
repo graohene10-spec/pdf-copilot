@@ -43,7 +43,7 @@ const COLUMN: Record<RefId, { head: string; hit: string; rest: string[]; next: s
     <Transition name="tk-pop"><span v-if="links?.menu" class="tk-menu">
       <b>{{ status }}</b>
       <span class="tk-scan"><AppIcon :name="phase === 'none' ? 'search' : 'retry'" :size="14" />{{ phase === 'none' ? '识别' : '重新识别' }}</span>
-      <span><AppIcon name="mathlink" :size="14" />识别模型 v4.2</span>
+      <span><AppIcon name="mathlink" :size="14" />识别模型 v4.8</span>
       <span class="tk-ai"><AppIcon name="sparkle" :size="14" />LLM识别</span>
     </span></Transition>
   </span>

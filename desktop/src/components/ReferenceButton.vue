@@ -61,17 +61,17 @@ onBeforeUnmount(unlisten)
     <Teleport to="body"><Transition name="history-pop">
       <div v-if="open" ref="panel" class="ref-menu" role="dialog" aria-label="书内链接" :style="{ left: `${at.left}px`, top: `${at.top}px` }">
         <p class="ref-menu-status">{{ refStatusText(state, ai) }}</p>
-        <p v-if="usingModel" class="ref-menu-note">规则 + 本地机器学习 v4.2</p>
-        <p v-else-if="!indexing && modelCount != null" class="ref-menu-note">本地模型 v4.2 补充了 {{ modelCount }} 处</p>
+        <p v-if="usingModel" class="ref-menu-note">规则 + 本地机器学习 v4.8</p>
+        <p v-else-if="!indexing && modelCount != null" class="ref-menu-note">本地模型 v4.8 新增或修正 {{ modelCount }} 处</p>
         <p v-if="refAiNote(ai)" class="ref-menu-note">{{ refAiNote(ai) }}</p>
         <p v-if="stale" class="ref-menu-note">识别规则已更新，可以重新识别</p>
         <button v-if="state.phase === 'indexing'" type="button" @click="open = false; emit('stop')"><AppIcon name="stop" :size="15" />停止</button>
         <template v-else>
           <button v-for="model in methods" :key="String(model)" type="button" :disabled="scanning"
-            :title="model ? '在现有规则上用本地机器学习补充引用' : '使用现有规则'"
+            :title="model ? '用本地模型补充引用，并按章节区分重复编号' : '使用现有规则'"
             @click="open = false; emit('start', model)">
             <AppIcon :name="model ? 'mathlink' : state.phase === 'none' ? 'search' : 'retry'" :size="15" />
-            {{ model ? '识别模型 v4.2' : state.phase === 'none' ? '识别' : '重新识别' }}
+            {{ model ? '识别模型 v4.8' : state.phase === 'none' ? '识别' : '重新识别' }}
             <small v-if="methods.length > 1 && model === modelDefault" class="ref-default">默认</small>
           </button>
         </template>

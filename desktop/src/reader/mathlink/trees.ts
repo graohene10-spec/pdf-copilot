@@ -1,9 +1,13 @@
 // 只接受本地打包的数值树。特征先转为与训练端相同的 float32，阈值、叶子与累加保留双精度。
 import weights from './weights.json' with { type: 'json' }
+import recovery from './recovery.json' with { type: 'json' }
+import clauses from './clauses.json' with { type: 'json' }
+import pairing from './pairing.json' with { type: 'json' }
 
 export type Features = (number | boolean)[]
-export function predict(name: keyof typeof weights, features: Features) {
-  const { columns, classes, trees } = weights[name]
+const models = { ...weights, recovery, clauses, pairing }
+export function predict(name: keyof typeof models, features: Features) {
+  const { columns, classes, trees } = models[name]
   if (features.length !== columns) throw Error(`MathLink ${name}: ${features.length}/${columns}`)
   const row = Float32Array.from(features, Number)
   if (!row.every(Number.isFinite)) throw Error('MathLink 特征无效')

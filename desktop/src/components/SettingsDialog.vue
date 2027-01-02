@@ -535,7 +535,7 @@ function failureText(item: RenderFailure) {
               <span>书内链接默认识别方式</span>
               <select v-model="draft.pdf.referenceMode" :disabled="saving" aria-label="书内链接默认识别方式">
                 <option value="rules">现有规则</option>
-                <option value="mathlink">规则 + 模型 v4.2</option>
+                <option value="mathlink">规则 + 模型 v4.8</option>
               </select>
             </label>
             <div class="setting-row bridge-row">

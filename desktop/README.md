@@ -1,8 +1,8 @@
-# 开智 0.10.194
+# 开智 0.10.195
 
 开智是一款 Windows PDF / Markdown / HTML 阅读与管理工具，支持并排阅读、同书多开、本机手写标记和 AI 文档问答。界面采用可调节的液态玻璃材质，文档库、阅读进度、设置和对话记录保存在本机。
 
-[下载 0.10.194](https://github.com/graohene10-spec/pdf-copilot/releases/tag/desktop-v0.10.194) · [本版更新](RELEASE_NOTES_0.10.194.md) · [0.7.0 更新](RELEASE_NOTES_0.7.0.md) · [升级指南](docs/UPDATING.md) · [隐私与数据](docs/PRIVACY.md) · [构建与发布](docs/RELEASING.md)
+[下载 0.10.195](https://github.com/graohene10-spec/pdf-copilot/releases/tag/desktop-v0.10.195) · [本版更新](RELEASE_NOTES_0.10.195.md) · [0.7.0 更新](RELEASE_NOTES_0.7.0.md) · [升级指南](docs/UPDATING.md) · [隐私与数据](docs/PRIVACY.md) · [构建与发布](docs/RELEASING.md)
 
 ## 0.7.1 更新
 
@@ -17,9 +17,9 @@
 
 | GitHub 附件 | 用途 |
 | --- | --- |
-| [kaizhi_0.10.194_x64-setup.exe](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.194/kaizhi_0.10.194_x64-setup.exe) | Windows x64 安装版 |
-| [kaizhi_0.10.194_x64-portable.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.194/kaizhi_0.10.194_x64-portable.zip) | 免安装版；解压后运行 `OpenIntelligence-portable/OpenIntelligence.exe` |
-| [kaizhi_0.10.194_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.194/kaizhi_0.10.194_source.zip) | 完整源码，供开发者构建 |
+| [kaizhi_0.10.195_x64-setup.exe](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.195/kaizhi_0.10.195_x64-setup.exe) | Windows x64 安装版 |
+| [kaizhi_0.10.195_x64-portable.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.195/kaizhi_0.10.195_x64-portable.zip) | 免安装版；解压后运行 `OpenIntelligence-portable/OpenIntelligence.exe` |
+| [kaizhi_0.10.195_source.zip](https://github.com/graohene10-spec/pdf-copilot/releases/download/desktop-v0.10.195/kaizhi_0.10.195_source.zip) | 完整源码，供开发者构建 |
 | manifest.json / SHA256SUMS.txt | 文件清单、源码提交和附件校验值 |
 
 1. 安装程序，或将免安装 ZIP 全部解压，保留 `OpenIntelligence.exe` 旁的 `native-host/` 和 `browser-extension/` 文件夹。
@@ -36,7 +36,7 @@
 
 - 文档库支持标签、收藏、搜索和排序；可按加入时间、阅读时间、名称、大小或类别升降序排列，「默认排列」保留最近阅读或手动排序。加入文档记录原文件位置，原文件保留在原处。
 - PDF 支持连续阅读、目录、内部链接、页码跳转、缩放、选文、图表框选和引用定位。`Ctrl + 滚轮` 缩放，`Ctrl + 0` 适应宽度。
-- 点击 PDF 工具栏的书内链接按钮，选「识别」使用现有规则，或选「识别模型 v4.2」用本地模型补充定理、公式等引用。悬停可预览，点击可跳转。在「设置 → 阅读 → PDF」可更改默认识别方式。「LLM识别」会在确认后调用配置的大语言模型。
+- 点击 PDF 工具栏的书内链接按钮，选「识别」使用现有规则，或选「识别模型 v4.8」用本地模型补充定理、公式等引用，并按章、节和习题组区分重复编号。悬停可预览，点击可跳转。在「设置 → 阅读 → PDF」可更改默认识别方式。「LLM识别」会在确认后调用配置的大语言模型。
 - 页面放大到比阅读区宽时，阅读区底部出现一条玻璃横向滚动条，可拖动或点轨道跳转，范围覆盖整页；`Shift + 滚轮` 和触控板横滑同样可用。
 - 深色主题下，PDF 的文字与线条映射为深灰底、柔白字；识别到的彩色图片和照片保留原色并适度压暗。图片识别延后到滚动停止、浏览器空闲时进行，并缓存结果。
 - Markdown 支持目录、公式、图片、表格、任务列表、源码视图和按原文件行号定位。`Ctrl + 滚轮`、`Ctrl + = / -` 或工具栏 − / ＋ 可缩放整篇文档，文字、图片、公式与表格一起变化；点击百分比恢复 100%。默认字号和内容宽度在「设置 → 阅读」调整。
@@ -176,7 +176,7 @@ npm test
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 npm run desktop:build
 npm run package:desktop
-node scripts/release-assets.mjs --tag desktop-v0.10.194
+node scripts/release-assets.mjs --tag desktop-v0.10.195
 ```
 
 本机测试使用 release 配置可复用正式构建缓存；CI 当前使用默认测试配置。工具不在 PATH 时可使用 `scripts/build-windows.ps1`。本机构建产物在 `release/` 中使用中文名称；`release/github/` 中整理为上方表格的英文附件名。程序运行时可加 `package:desktop -- --staging` 先输出至 `artifacts/package-staging/`。
