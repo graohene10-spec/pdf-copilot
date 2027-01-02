@@ -7,6 +7,7 @@ import type { DetectedHeading } from './outline-detect'
 import { createRefScan, type RefScan } from './ai-refscan-run'
 import { library } from '../sdk'
 import { createJob, supplement } from './mathlink/client'
+import type { ModelOutput } from './mathlink/spans'
 
 type ReferenceView = {
   number: number
@@ -50,12 +51,12 @@ export function usePdfReferences(host: ReferenceHost) {
   // LLM 识别引用（菜单里「LLM识别」打开它的确认框）；用得上时把进度交给按钮。
   const refScan = shallowRef<RefScan>()
   const aiScanState = computed(() => refScan.value?.state.ready && !refScan.value.state.empty ? refScan.value.state : null)
-  function showReferences(links: Map<number, RefLink[]>, model?: Map<number, RefLink[]>) {
+  function showReferences(links: Map<number, RefLink[]>, model?: Map<number, RefLink[]> | ModelOutput) {
     const combined = model && supplement(links, model)
     localLinks = combined?.links ?? links
     modelCount.value = combined?.count ?? null
     refreshReferences()
-    return combined?.delta
+    return combined && { links: combined.delta, overrides: combined.overrides }
   }
   function refreshReferences() {
     const links = refScan.value ? refScan.value.links(localLinks) : localLinks
@@ -135,7 +136,7 @@ export function usePdfReferences(host: ReferenceHost) {
     if (result.outline) void host.showDetected({ items: result.outline, textless: result.textless })
     if (key && identity && !host.temporary) {
       try {
-        const pack = (model?: Map<number, RefLink[]>) => packReferences(serializeReferences(result, identity, host.pdfjsVersion, result.textless, result.outline, model))
+        const pack = (model?: ModelOutput) => packReferences(serializeReferences(result, identity, host.pdfjsVersion, result.textless, result.outline, model))
         const value = await pack(delta) ?? (delta ? await pack() : null)
         if (value && !stale()) await library.setSetting(key, value)
       } catch { /* 本次阅读继续使用刚建好的索引。 */ }

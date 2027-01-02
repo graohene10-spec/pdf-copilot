@@ -5,13 +5,22 @@ import { byScore, excluded, rank, scanRank, type Guess } from './rank.ts'
 import { predict } from './trees.ts'
 import { references, slides } from './specialists.ts'
 import { brackets } from './brackets.ts'
+import { recover } from './recovery.ts'
+import { refine } from './book.ts'
+import { addPairs } from './pairing.ts'
+import { applyCatalogue } from './catalog.ts'
+import type { ModelOutput } from './spans.ts'
 
 // 只接受给出方向的单数引用，遇到其他类型的声明就停止，不能一路跨章寻找。
 function directional(rows: Row[]) {
   const guesses: Guess[] = []
   for (const s of rows) {
     if (s.form !== 'context' || s.bold > 0.45 || excluded(s) || s.prev === s.future) continue
-    if (s.type === 'remark' || /s\s*(?:above|below)?$/i.test(s.text) || (s.text.startsWith('前') && s.pre.trimEnd().endsWith('先')))
+    if (
+      s.type === 'remark' ||
+      /s\s*(?:above|below)?$/i.test(s.text) ||
+      (s.text.startsWith('前') && s.pre.trimEnd().endsWith('先'))
+    )
       continue
     if (
       /^\s*[:：]\s*\([a-z0-9ivx]+\)|\b(?:of|in) (?:the )?(?:previous|following|next) (?:section|chapter|page)/i.test(
@@ -44,7 +53,13 @@ function directional(rows: Row[]) {
 }
 
 /** 阅读器已有编号和章节解析。本地模型只提出补充，歧义处宁可留空。 */
-export function resolve(items: Candidate[]) {
+export function resolve(candidates: Candidate[]) {
+  return resolveModel(candidates).links
+}
+
+export function resolveModel(candidates: Candidate[]): ModelOutput {
+  const all = candidates.filter((a) => !a.supplemental)
+  const items = all.filter((a) => !a.extended)
   const rows = prepare(items)
   const output = new Map<number, RefLink[]>()
   const targets = new Set(rows.filter((x) => x.heading).map((x) => x.id))
@@ -93,5 +108,9 @@ export function resolve(items: Candidate[]) {
     accept(scanRank(prepare(reordered)))
   }
   accept(brackets(rows))
-  return output
+  const expanded = items.length === all.length ? rows : prepare(all)
+  recover(expanded, output)
+  refine(candidates, output)
+  addPairs(expanded, output)
+  return { links: output, overrides: applyCatalogue(candidates, output) }
 }

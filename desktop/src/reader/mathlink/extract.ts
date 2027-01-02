@@ -1,4 +1,6 @@
 import { layout, type PageText, type RefKind, type Segment } from '../references.ts'
+import { markLine, type Marker } from './structure.ts'
+import { markDivision } from './locator.ts'
 
 const aliases = {
   theorem: 'theorems?|thms?\\.?|定理',
@@ -22,7 +24,10 @@ export const keyword = '(?<![a-z])(?:' + Object.values(aliases).join('|') + ')(?
 const num = "(?:[A-ZIVX]+[.·-])?\\d{1,4}(?:[.·-]\\d{1,4}){0,4}[a-z]?[′’']*"
 const tag = '\\(\\s*' + num + '\\s*\\)'
 const numbered = new RegExp('(' + keyword + ')\\s*(?:No\\.\\s*)?(' + tag + '|' + num + ')(?![\\w.]\\d|[a-z0-9])', 'gi')
-const tail = new RegExp('\\s*(?:[,，、和与及至到–—~]|\\b(?:and|or|to)\\b)\\s*(' + tag + '|' + num + ')(?![a-z0-9])', 'iy')
+const tail = new RegExp(
+  '\\s*(?:[,，、]\\s*(?:(?:and|or)\\b|以及|和|或)?|以及|[和与及或至到–—~]|\\b(?:and|or|to)\\b)\\s*(' +
+    tag + '|' + num + ')(?![a-z0-9]|[.·]\\d)', 'iy'
+)
 const bare = new RegExp(
   '(?<![a-zA-Z0-9.])(' + tag + '|(?:[A-ZIVX]+[.-])?\\d{1,3}\\.\\d{1,3}(?:\\.\\d{1,3}){0,2}[a-z′’]?)(?![0-9A-Za-z]|\\.\\d)',
   'g'
@@ -41,7 +46,145 @@ const splitName =
 const generic =
   /^(?:each|any|some|other|following|above|another|such|new|one|every|same|particular|give|state|which|next|this|previous|under|a|similar|prove|present|then|the|first|last|second|result|important|say|上|本|下|个|该|此)$/i
 type Form = 'explicit' | 'list' | 'named' | 'context' | 'bare' | 'ordinal' | 'tag' | 'plain'
-type Match = { start: number; end: number; kind: RefKind | 'unknown'; num: string; form: Form }
+type Match = {
+  start: number
+  end: number
+  kind: RefKind | 'unknown'
+  num: string
+  form: Form
+  extended?: boolean
+  supplemental?: boolean
+  looseOrdinal?: boolean
+  notation?: 'letter' | 'circle'
+}
+
+// 单列补充候选，旧打分器继续使用原先的分词、顺序和特征。保留 OCR 原文的点击范围。
+// “两边”一类后文不是编号，尤其是 OCR 会吞掉“定理一  两数之和”中间的空格。
+const cnDigits = '[零〇一二三四五六七八九十百]{1,6}'
+const noisy = '(?:[A-Z][.·-])?[0-9IlOo]{1,4}(?:[.·•−–-][0-9IlOo]{1,4}){0,4}[a-h]?'
+const extraKind =
+  keyword +
+  '|例題|習題|性質|準則|法则|准则|原理|定律|例子|(?<![a-zÀ-ž])(?:examp\\.|defin\\.|propos\\.|lems\\.|props\\.|figs\\.|th\\.|théorème|théor\\.|lemme|satz|korollar|folgerung|corollaire|définition|exemple|beispiel|aufgabe|exercice|gleichung|équation|abb\\.|abbildung)(?![a-zÀ-ž])'
+const ordinalNumber = cnDigits + '|' + noisy + '|[IVXL]{1,8}'
+const inverted = new RegExp('第\\s*(' + ordinalNumber + ')\\s*(?:个|条|道)?\\s*(' + extraKind + ')', 'gi')
+const extended = new RegExp(
+  '(' + extraKind + ')\\s*(?:第|编号|№|[Nn]o[.°]?)?\\s*(?:\\(\\s*)?(' + ordinalNumber + ')(?![a-z0-9])(?:\\s*\\))?',
+  'gi'
+)
+const noisyTag = new RegExp('[(〔【]\\s*(' + noisy + ')\\s*[)〕】]', 'g')
+const leadingNumber = new RegExp('^\\s*(' + noisy + ')(?=\\s*(?:' + keyword + ')|[.、:)\\s])', 'i')
+const followingKind = new RegExp('^\\s*' + keyword, 'i')
+const otherKinds: [RegExp, RefKind][] = [
+  [/^(?:examp\.|例題|例子)$/i, 'example'],
+  [/^習題$/, 'exercise'],
+  [/^defin\.$/i, 'definition'],
+  [/^(?:propos|props)\.$/i, 'proposition'],
+  [/^lems\.$/i, 'lemma'],
+  [/^figs\.$/i, 'figure'],
+  [/^(?:性質|準則|法则|准则|原理|定律)$/, 'property'],
+  [/^(?:th\.|théorème|théor\.|satz)$/i, 'theorem'],
+  [/^lemme$/i, 'lemma'],
+  [/^(?:korollar|folgerung|corollaire)$/i, 'corollary'],
+  [/^définition$/i, 'definition'],
+  [/^(?:exemple|beispiel)$/i, 'example'],
+  [/^(?:aufgabe|exercice)$/i, 'exercise'],
+  [/^(?:gleichung|équation)$/i, 'equation'],
+  [/^(?:abb\.|abbildung)$/i, 'figure'],
+]
+export function canonical(n: string) {
+  if (/^[零〇一二三四五六七八九十百]+$/.test(n)) {
+    let sum = 0,
+      digit = 0
+    for (const c of n.replaceAll('〇', '零')) {
+      if (c === '百' || c === '十') {
+        sum += (digit || 1) * (c === '百' ? 100 : 10)
+        digit = 0
+      } else digit = digit * 10 + '零一二三四五六七八九'.indexOf(c)
+    }
+    return String(sum + digit)
+  }
+  if (/^(?:XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/.test(n)) {
+    let sum = 0,
+      prev = 0
+    for (const c of [...n].reverse()) {
+      const v = [1, 5, 10, 50]['IVXL'.indexOf(c)]
+      sum += v < prev ? -v : v
+      prev = v
+    }
+    return String(sum)
+  }
+  if (!/\d/.test(n) && !/^[lI]$/.test(n)) return ''
+  if (/^[A-Z][.·-]\d/.test(n)) return n.toLowerCase().replace(/[·-]/g, '.')
+  return n
+    .replace(/[lI]/g, '1')
+    .replace(/[oO]/g, '0')
+    .replace(/[·•−–-]/g, '.')
+    .toLowerCase()
+}
+function variants(text: string, base: Match[]) {
+  const found: Match[] = []
+  function put(start: number, end: number, n: string, label: string, form: Form) {
+    const num = canonical(n)
+    if (
+      !num ||
+      base.some(
+        (a) =>
+          a.start < end &&
+          a.end > start &&
+          !!a.num &&
+          a.num === num &&
+          ((a.kind !== 'unknown' && !(label && a.form === 'tag')) || (!label && !(form === 'tag' && a.form === 'bare')))
+      ) ||
+      found.some((a) => a.start < end && a.end > start)
+    )
+      return
+    const kind = label
+      ? (otherKinds.find(([re]) => re.test(label))?.[1] ?? kindOf(label))
+      : form === 'tag'
+        ? 'equation'
+        : 'unknown'
+    found.push({ start, end, num, kind, form, extended: true })
+  }
+  for (const m of text.matchAll(inverted)) put(m.index, m.index + m[0].length, m[1], m[2], 'explicit')
+  for (const m of text.matchAll(extended)) {
+    let end = m.index + m[0].length
+    if (!m[0].includes('(') && m[0].endsWith(')')) end = m.index + m[0].trimEnd().slice(0, -1).trimEnd().length
+    if (!/^\s*[.·–-]\d/.test(text.slice(end))) put(m.index, end, m[2], m[1], 'explicit')
+  }
+  for (const m of text.matchAll(noisyTag)) put(m.index, m.index + m[0].length, m[1], '', 'tag')
+  const lead = leadingNumber.exec(text)
+  if (lead && (/[.·–-]/.test(lead[1]) || followingKind.test(text.slice(lead[0].length))))
+    put(lead[0].length - lead[1].length, lead[0].length, lead[1], '', 'bare')
+  return found
+}
+// A terminal letter is a separate level in 3.7.F. Never consume the start of "3.7. A proof".
+// Keep these spans outside the learned features, including competing OCR readings of I and O.
+const letter = '\\d{1,4}(?:[.·]\\d{1,4}){1,4}[.·][a-z](?![a-z0-9_]|[.·]\\d)'
+const lettered = new RegExp('(?:(' + keyword + ')\\s*|(?<![a-z0-9.]))(' + letter + ')', 'gi')
+function special(text: string): Match[] {
+  const found: Match[] = []
+  if (!/\d[.·][a-z]|[①-⑳❶-❿]/i.test(text)) return found
+  for (const m of text.matchAll(lettered)) {
+    // Lowercase l/o are established OCR readings for terminal 1/0. Keep them
+    // on the numeric recovery path. Uppercase I/O remain distinct exercise IDs.
+    if (/[lo]$/.test(m[2])) continue
+    const kind = m[1] ? kindOf(m[1]) : 'unknown'
+    found.push({
+      start: m.index, end: m.index + m[0].length, num: m[2].replaceAll('·', '.'), kind,
+      form: m[1] ? 'explicit' : 'bare', supplemental: true, notation: 'letter',
+    })
+  }
+  for (const m of text.matchAll(/[①-⑳❶-❿][′’']?/g)) {
+    const point = m[0].charCodeAt(0)
+    const num = String(point - (point >= 0x2776 ? 0x2776 : 0x2460) + 1) + (m[0].length > 1 ? "'" : '')
+    found.push({
+      start: m.index, end: m.index + m[0].length, num, kind: 'equation',
+      form: 'tag', supplemental: true, notation: 'circle',
+    })
+  }
+  return found
+}
+
 function proposals(text: string) {
   const used: Match[] = []
   const add = (start: number, end: number, kind: Match['kind'], n: string, form: Form) => {
@@ -61,7 +204,8 @@ function proposals(text: string) {
     if (!add(m.index, tail.lastIndex, k, m[2], 'explicit')) continue
     for (let t; (t = tail.exec(text)); ) if (!add(tail.lastIndex - t[1].length, tail.lastIndex, k, t[1], 'list')) break
   }
-  for (const r of [context, post]) for (const m of text.matchAll(r)) add(m.index, m.index + m[0].length, kindOf(m[1]), '', 'context')
+  for (const r of [context, post])
+    for (const m of text.matchAll(r)) add(m.index, m.index + m[0].length, kindOf(m[1]), '', 'context')
   for (const r of names)
     for (const m of text.matchAll(r)) {
       const name = m[1].split(splitName).at(-1)!.trim()
@@ -82,6 +226,8 @@ type Column = ReturnType<typeof layout>['columns'][number]
 type Line = Column['lines'][number]
 export type Location = { page: number; x: number; y: number; column: [number, number] }
 export type Candidate = Match & {
+  markers?: Marker[]
+  chapter?: string
   text: string
   page: number
   row: number
@@ -110,7 +256,7 @@ function normalize(line: Line) {
     to: number[] = []
   let i = 0
   for (const char of line.text) {
-    const value = char.normalize('NFKC').replace(/\s/g, ' ')
+    const value = /[①-⑳]/.test(char) ? char : char.normalize('NFKC').replace(/\s/g, ' ')
     for (let j = 0; j < value.length; j++) {
       from.push(i)
       to.push(i + char.length)
@@ -129,31 +275,90 @@ function normalize(line: Line) {
   return { text: normalized, from, to }
 }
 
-export function extract(page: PageText, arranged = layout(page)) {
+// A divider page ("Answers", "§ 4") may contain no link candidates at all.
+// Keep such markers until the next nonempty page, within this document only.
+export function createExtractor() {
+  const carry: Marker[] = []
+  return (page: PageText, arranged = layout(page)) => extract(page, arranged, carry)
+}
+
+export function extract(page: PageText, arranged = layout(page), carry?: Marker[]) {
   const found: Candidate[] = []
+  const markers: Marker[] = carry?.splice(0) ?? []
   const [left, bottom, right, top] = page.view ?? [0, 0, 612, 792]
   // PDF.js 把一些内嵌的透明 OCR 字体报告为 monospace。普通等宽正文不满足这组字高特征。
   const fonts = Object.values(page.styles ?? {})
   const scan =
-    (fonts.length === 1 && fonts[0].fontFamily === 'monospace' && fonts[0].ascent === 1 && Math.abs(fonts[0].descent ?? 1) < 0.002) ||
+    (fonts.length === 1 &&
+      fonts[0].fontFamily === 'monospace' &&
+      fonts[0].ascent === 1 &&
+      Math.abs(fonts[0].descent ?? 1) < 0.002) ||
     arranged.columns.some((col) =>
       col.lines.some((line) =>
         line.boxes.some((b) => b.font === 'ocr' || /glyphless|ocr/i.test(page.styles?.[b.font ?? '']?.fontFamily ?? ''))
       )
     )
   let row = 0
+  let chapter = ''
   for (const { lines, span } of arranged.columns) {
     const rows = lines.map(normalize)
     let covered = 0
     for (let i = 0; i < lines.length; i++, row++) {
       const current = rows[i].text,
         next = rows[i + 1]?.text ?? ''
+      const mark = /^\s*(?:第\s*([零一二三四五六七八九十百\d]+)\s*章|(?:chapter|kapitel|chapitre)\s+([IVXL]+|\d+)\b)/i.exec(
+        current
+      )
+      if (mark && row < 5 && current.length < 75) chapter = canonical(mark[1] ?? mark[2])
+      markLine(markers, row, current, mark && row < 5 ? chapter : '')
+      markDivision(markers, row, current)
       const gap = /[一-龥]$/.test(current) && /^[一-龥]/.test(next) ? '' : ' '
-      const text = current + gap + next.slice(0, 55)
+      // A group heading followed by "1. ..." must not consume the first
+      // problem as the second half of a wrapped "Exercise 1" heading.
+      const startsGroup = /^(?:习题|总?复习[题題]|练习题?|问题|(?:review )?(?:exercises|problems))$/i.test(current.trim()) &&
+        /^\s*\d{1,3}[.、)](?!\d)/.test(next)
+      const text = startsGroup ? current : current + gap + next.slice(0, 55)
       const startAt = covered
       covered = 0
       if (!current) continue
-      for (const hit of proposals(text)) {
+      const original = proposals(text)
+      const extra = special(text)
+      const hits = [...original, ...variants(text, original)].filter(
+        (h) => !extra.some((e) => h.start < e.end && h.end > e.start)
+      )
+      hits.push(...extra)
+      // A dropped full stop in "32. Show ..." is recoverable only inside a
+      // confirmed exercise sequence. This token never enters a trained model.
+      const loose = /^\s*(\d{1,3})(?=\s+[^\s\d=<>+*/-]|[•·]\s*[一-龥])/.exec(current)
+      if (loose && !hits.some(h => h.start < loose[0].length)) {
+        hits.push({ start: loose[0].length - loose[1].length, end: loose[0].length, num: loose[1],
+          form: 'ordinal', kind: 'exercise', extended: true, supplemental: true, looseOrdinal: true })
+      }
+      // Only the answer resolver reads these lettered subparts. Keep the old token sequence intact.
+      if (/^\s*(?:\d+[.)]\s*)?\([a-h]\)|\bAns(?:wer)?s?\b|^答[.:]/i.test(current)) {
+        for (const m of current.matchAll(/\(([a-h])\)/gi)) {
+          hits.push({
+            start: m.index,
+            end: m.index + m[0].length,
+            num: m[1].toLowerCase(),
+            form: 'tag',
+            kind: 'exercise',
+            supplemental: true,
+          })
+        }
+      }
+      for (const m of text.matchAll(/\(\s*(\d{1,3}(?:\.\d{1,3})+)\s*[,.]\s*(\d{1,3})\s*\)/g)) {
+        if (!m[0].includes(',') && !/\s/.test(m[0])) continue
+        hits.push({
+          start: m.index,
+          end: m.index + m[0].length,
+          num: m[1] + '.' + m[2],
+          form: 'tag',
+          kind: 'equation',
+          supplemental: true,
+        })
+      }
+      for (const hit of hits) {
         const { start, end, form } = hit
         const wrapped = end > current.length
         if (start < startAt || start >= current.length) continue
@@ -191,11 +396,12 @@ export function extract(page: PageText, arranged = layout(page)) {
           }
         }
         if (!count || !(right > left && top > bottom)) continue
-        if (wrapped) covered = end - current.length - gap.length
+        if (wrapped && !hit.extended && (!hit.supplemental || hit.notation)) covered = end - current.length - gap.length
         const prefix = current.slice(0, start),
           suffix = current.slice(end)
         found.push({
           ...hit,
+          chapter,
           text: text.slice(start, end),
           row,
           page: page.page,
@@ -231,6 +437,12 @@ export function extract(page: PageText, arranged = layout(page)) {
         })
       }
     }
+  }
+  found.sort((a, b) => a.row - b.row || a.start - b.start)
+  if (found.length && markers.length) (found.find(x => !x.looseOrdinal) ?? found[0]).markers = markers
+  if (!found.length && carry) {
+    const contents = markers.some(m => m.kind === 'contents' && m.row >= 0)
+    for (const marker of markers) if (!contents || marker.row < 0) carry.push({ ...marker, row: -1 })
   }
   return found
 }

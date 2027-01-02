@@ -13,7 +13,7 @@ import { deserializeReferences, serializeReferences } from '../src/reader/refere
 const item = (str, x, y, fontName) => ({ str, width: str.length * 9, height: 12, transform: [12, 0, 0, 12, x, y], fontName })
 const page = (page, ...items) => ({ page, items, view: [0, 0, 600, 800] })
 
-test('八组树在相同 float32 输入上与 LightGBM 4.7.0 原始推理值一致', () => {
+test('十一组树在相同 float32 输入上与 LightGBM 4.7.0 原始推理值一致', () => {
   // 由原推理包的 Booster.predict 对同一非恒定向量算出，独立于树导出和 JS 实现。
   for (const [name, width, ...expected] of [
     ['role', 76, 0.8526655334593592, 0.13450169625812114, 0.01283277028251948],
@@ -23,6 +23,9 @@ test('八组树在相同 float32 输入上与 LightGBM 4.7.0 原始推理值一�
     ['winner', 120, 0.24905347244271642],
     ['scan', 126, 0.01042192305601198],
     ['brackets', 103, 0.6246639090793628],
+    ['recovery', 150, 0.16503764559514333],
+    ['clauses', 157, 0.0630604865496532],
+    ['pairing', 113, 0.09005817088280296],
     ['slides', 74, 0.01800757636366032],
   ]) {
     const actual = predict(
@@ -136,6 +139,72 @@ test('模型只填未占用的字区间，重叠时保留规则原目标并拒�
     [2, 4]
   )
   assert.equal(rules.get(1).length, 1)
+})
+
+test('扩展候选保留原文并处理中文数词、罗马数字、边栏代码与 OCR 混淆', () => {
+  for (const [title, mention, label] of [
+    ['定理十二 设向量空间为有限维。', '由定理十二可知该命题成立。', '定理十二'],
+    ['Proposition XV. Let a be a real number.', 'Apply Proposition XV to this example.', 'Proposition XV'],
+    ['Satz IV. Es sei x positiv.', 'Es folgt nun aus Satz IV.', 'Satz IV'],
+    ['Théorème 3.2. Soit X un espace.', 'D’après le Théorème 3.2, on a donc ce cas.', 'Théorème 3.2'],
+    ['07AZ Lemma 6.4. Let X be normal.', 'The bound follows from Lemma 6.4.', 'Lemma 6.4'],
+    ['定理 1.2 设集合非空', '根据定理 l.2 即可得到以下结论。', '定理 l.2'],
+  ]) {
+    const result = resolve([...extract(page(1, item(title, 55, 675))), ...extract(page(2, item(mention, 55, 620)))])
+    const refs = result.get(2) ?? []
+    assert.equal(refs.length, 1, title)
+    assert.equal(refs[0].target.page, 1)
+    assert.equal(refs[0].label, label)
+    assert.equal(refs[0].segments.map((s) => mention.slice(s.start, s.end)).join(''), label)
+  }
+})
+
+test('明确章号时按章区分同号定理，缺章时放弃，文献引用不补', () => {
+  const run = (text) =>
+    resolve([
+      ...extract(page(1, item('第1章 子空间', 55, 675), item('定理二 设 K 是子空间。', 55, 629))),
+      ...extract(page(2, item('第2章 向量', 55, 675), item('定理二 设 a 是一个向量。', 55, 629), item(text, 55, 583))),
+    ]).get(2) ?? []
+  assert.equal(run('依据第一章的定理二可知。')[0]?.target.page, 1)
+  assert.equal(run('依据第2章的定理二可知。')[0]?.target.page, 2)
+  assert.deepEqual(run('依据第3章的定理二可知。'), [])
+  assert.deepEqual(run('请见文献[8]中的定理二。'), [])
+  const titles = extract(page(1, item('定理一  两数乘积的上界', 45, 601), item('计算不等式两边的差。', 45, 560)))
+  assert.deepEqual(
+    titles.filter((t) => t.num).map((t) => t.text),
+    ['定理一']
+  )
+})
+
+test('等价证明中两个方向都回到分项标题，跳过函数参数与置换', () => {
+  const body = [
+    '命题 2.1 下列条件等价。',
+    '(1) 此空间是紧的。',
+    '(2) 每个开覆盖有有限子覆盖。',
+    '证明 (1) ⇒ (2)。',
+    '(2) ⇒ (1) 显然。',
+    '函数 f(1) = g(2)。',
+    '置换 (12)(3) 作用于集合。',
+  ]
+  const refs = resolve(extract(page(1, ...body.map((s, i) => item(s, 55, 720 - i * 30, 'ocr'))))).get(1)
+  assert.deepEqual(refs.map((r) => [r.segments[0].item, r.label, r.target.y]).sort(), [
+    [3, '(1)', 702],
+    [3, '(2)', 672],
+    [4, '(1)', 702],
+    [4, '(2)', 672],
+  ])
+})
+
+test('编号在标题之前的扫描件，漏掉小数点时需要唯一对应标题', () => {
+  const scan = (...body) =>
+    (resolve(extract(page(1, ...body.map((s, i) => item(s, 55, 720 - i * 30, 'ocr'))))).get(1) ?? []).filter(
+      (r) => r.segments[0].item === body.length - 1
+    )
+  const headings = ['4.13 定义 设集合非空。', '4.14 定理 设集合紧。', '4.15 定理 每个连续函数有界。']
+  const mention = '证 根据定理 4 15,所求结论成立。'
+  assert.equal(scan(...headings, mention)[0]?.target.number, '4.15')
+  assert.deepEqual(scan(...headings, headings[2], mention), [])
+  assert.deepEqual(scan(...headings, '证 根据定理 4 19,所求结论成立。'), [])
 })
 
 test('取消或 Worker 出错都会结束等待并释放线程', async () => {
