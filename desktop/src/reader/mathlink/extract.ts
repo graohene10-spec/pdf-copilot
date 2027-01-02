@@ -1,4 +1,4 @@
-import { layout, type PageText, type RefKind, type Segment } from '../references.ts'
+import { captionBeforeNumber, layout, type PageText, type RefKind, type Segment } from '../references.ts'
 import { markLine, type Marker } from './structure.ts'
 import { markDivision } from './locator.ts'
 
@@ -317,7 +317,8 @@ export function extract(page: PageText, arranged = layout(page), carry?: Marker[
       // problem as the second half of a wrapped "Exercise 1" heading.
       const startsGroup = /^(?:习题|总?复习[题題]|练习题?|问题|(?:review )?(?:exercises|problems))$/i.test(current.trim()) &&
         /^\s*\d{1,3}[.、)](?!\d)/.test(next)
-      const text = startsGroup ? current : current + gap + next.slice(0, 55)
+      // 图注末尾的「用图」不接下一道题的编号。保留正文的跨行章号等上下文。
+      const text = startsGroup || captionBeforeNumber(current, next) ? current : current + gap + next.slice(0, 55)
       const startAt = covered
       covered = 0
       if (!current) continue

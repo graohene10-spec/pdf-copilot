@@ -218,6 +218,32 @@ test('双栏同基线独立找栏首、栏尾与跨行关键词', () => {
   assert.deepEqual(ll[1].segments, [{ item: 4, start: p.items[4].str.indexOf('Thm.'), end: p.items[4].str.length }, { item: 6, start: 0, end: 3 }])
 })
 
+test('双字标签可在字间换行，点击范围仍对应两行原文，不跨大段空白', () => {
+  const defs = page(1, item('定理 2.3 设有一列实数。', 40, 660), item('习题', 40, 620),
+    item('1 .8 计算三角形的面积。', 40, 600), item('1 .9 求正方形的面积。', 40, 580),
+    item('1 .10 求圆的面积。', 40, 560))
+  const refs = page(2, item('利用前面的结论（见习', 40, 650), item('题1 .9），可得结果。', 40, 631),
+    item('再由定 ', 40, 600), item(' 理２．３可知。', 40, 581),
+    item('参见习', 40, 540), item('题1.8。', 40, 490))
+  const found = read([defs, refs]).links.get(2)
+  assert.deepEqual(found.map(r => [r.target.kind, r.target.number]), [['exercise', '1.9'], ['theorem', '2.3']])
+  assert.deepEqual(found.map(r => r.segments.map(s => refs.items[s.item].str.slice(s.start, s.end))),
+    [['习', '题1 .9'], ['定 ', ' 理２．３']])
+})
+
+test('OCR 上标使括号内的编号独占一行时按位置复原，排除邻行和括号外的数字', () => {
+  const defs = page(1, item('v = at', 120, 620), item('(10.2)', 510, 620))
+  const refs = page(2, item('与方程（', 40, 600, 44), item('）完全一致', 110, 600), item('指数²', 220, 604.3),
+    item('10.2', 85, 599.4, 24), item('由式（', 40, 560, 44), item('）可得', 110, 560),
+    item('10.2', 85, 544, 24), item('方程（', 40, 500, 44), item('）可得', 110, 500),
+    item('指数²', 220, 504.3), item('10.2', 160, 499.4, 24))
+  const found = read([defs, refs]).links.get(2)
+  assert.deepEqual(found.map(r => [r.target.page, r.target.kind, r.target.number]), [[1, 'equation', '10.2']])
+  assert.deepEqual(found[0].segments, [
+    { item: 0, start: 3, end: 4 }, { item: 3, start: 0, end: 4 }, { item: 1, start: 0, end: 1 },
+  ])
+})
+
 test('行末完整西文标签后的句点截断跨行引用，同行的句点仍可接编号', () => {
   const defs = page(1, item('Theorem 3. Each tray holds an even number of cups.', 40, 680),
     item('c = 2r', 120, 650), item('(14)', 510, 650), item('Property 5. The trays stack evenly.', 40, 620))

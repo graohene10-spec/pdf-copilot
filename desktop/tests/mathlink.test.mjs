@@ -89,6 +89,14 @@ test('实际 PDF.js 文字项，模型补出上一定理，已有定理引用不
   }
 })
 
+test('图注不吞掉下一道题的编号，正文里的跨行引用保留两行位置', () => {
+  const hits = extract(page(1, item('图 1.10 题 1.8 用图', 180, 700), item('1.9 求速度。', 40, 682),
+    item('与前文一致（见习', 40, 610), item('题1.9）。', 40, 592)))
+  assert.deepEqual(hits.filter(x => x.num === '1.9').map(x => [x.form, x.kind, x.segments.map(s => s.item)]), [
+    ['bare', 'unknown', [1]], ['explicit', 'exercise', [2, 3]],
+  ])
+})
+
 test('多块 OCR 和全角括号保持 PDF.js 原始文字偏移，不把函数参数当引用', () => {
   const rows = extract(
     page(

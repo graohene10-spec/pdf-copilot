@@ -6,7 +6,7 @@ import { spanKey, type ModelOutput, type Overrides } from './mathlink/spans.ts'
 export const referenceCacheKey = (documentId: string) => 'pdf.references.' + documentId
 // 6 保存全部定义、阅读顺序、引用矩形和归属。旧版下划线仍可用，重建前标为过期。
 export const FORMAT = 6
-const MODEL_VERSION = 'mathlink-4.8.0'
+const MODEL_VERSION = 'mathlink-4.8.1'
 const VALUE_LIMIT = 1024 * 1024
 
 /** Small indexes are JSON. Compress only when the JSON would exceed the setting limit. */

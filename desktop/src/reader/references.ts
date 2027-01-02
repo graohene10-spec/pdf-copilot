@@ -67,6 +67,21 @@ const damagedNumber = new RegExp('\\( *(?:(?:\\d[\\dlIOo]*|[lIOo])' + sep + '|' 
 // 完整西文词后的句点已收句，只有缩写的点号能随标签跨行。
 const fullLabel = Object.keys(aliases).map(w => w.endsWith('y') ? w.slice(0, -1) + '(?:y|ies)' : w + 's?').join('|')
 const endsWithLabel = new RegExp('(?!结论|(?:' + fullLabel + ')\\.)' + keyword + ' *$', 'i')
+const labelStarts = new Set(words.filter(w => /^\p{Script=Han}{2}$/u.test(w) && w !== '结论').map(w => w[0]))
+
+// 只在实际换行处补齐双字标签。把缝里的空格移到词后，保持编号和原文的 UTF-16 下标一致。
+function splitLabel(left: string, right: string) {
+  const a = left.trimEnd(), b = /^ *(\p{Script=Han}) */u.exec(right)
+  if (!b) return
+  const word = a.slice(-1) + b[1]
+  if (!kinds.has(word) || !readNumber(right, b[0].length)) return
+  return (a + b[1]).padEnd(left.length + b[0].length) + right.slice(b[0].length)
+}
+
+export function captionBeforeNumber(text: string, next: string) {
+  return /用[图表]\s*$/.test(text) && /^\s*[图表]\s*\d/.test(text) && /^\s*\d/.test(next)
+}
+
 const sharedCounter = new Set<RefKind>(['theorem', 'lemma', 'proposition', 'corollary'])
 const simple = (number: string) => !number.includes('.')
 /** 汉字、假名、中文标点和全角符号：这类字和数字、西文常是两套字体。 */
@@ -153,6 +168,32 @@ function makeLine(boxes: Box[], h: number): Line {
   return { boxes, offsets, text, x: boxes[0].x, right: boxes.at(-1)!.right, y: boxes[0].y }
 }
 
+// OCR 会把行内上标当成分行基准，导致稍低的编号掉到另一行。只放回左右括号
+// 都在同一基线、空隙恰好容得下编号的位置。保留 PDF.js 的原始文字项下标。
+function restoreBracketNumbers(lines: Line[], h: number) {
+  for (let i = 0; i < lines.length; i++) {
+    const part = lines[i]
+    if (part.text.length > 24 || !/^[\d０-９]/.test(part.text)) continue
+    const number = fold(part.text).trimEnd()
+    if (readNumber(number, 0)?.end !== number.length) continue
+    for (const j of [i - 1, i + 1]) {
+      const line = lines[j]
+      if (!line || !/[(（]\s*[)）]/.test(line.text)) continue
+      const ink = line.boxes.filter(b => b.str.trim())
+      const k = ink.findIndex(b => b.x >= part.right - h * .15)
+      if (k <= 0) continue
+      const left = ink[k - 1], right = ink[k]
+      if (!/[(（]\s*$/.test(left.str) || !/^\s*[)）]/.test(right.str)) continue
+      const before = part.x - left.right, after = right.x - part.right
+      if (Math.min(before, after) < -.15 * h || Math.max(before, after) > .8 * h) continue
+      if (part.boxes.some(b => Math.max(Math.abs(b.y - left.y), Math.abs(b.y - right.y)) > .3 * h)) continue
+      lines[j] = makeLine([...line.boxes, ...part.boxes].sort((a, b) => a.x - b.x), h)
+      lines.splice(i--, 1)
+      break
+    }
+  }
+}
+
 export function layout(page: PageText) {
   const boxes: Box[] = []
   for (const [item, it] of page.items.entries()) {
@@ -181,6 +222,7 @@ export function layout(page: PageText) {
       while (part.length && !part.at(-1)!.str.trim()) part.pop()
       if (part.length) lines.push(makeLine(part, h))
     }
+    restoreBracketNumbers(lines, h)
     // 单栏页是整页的字；双栏页两栏在栏缝处分开，和上面按栏缝分字的规则一致。
     const span: [number, number] = rightSide ? [split, to] : [from, Math.min(split, to)]
     if (lines.length) columns.push({ lines, left: quantile(lines.map(l => l.x), .1), right: quantile(lines.map(l => l.right), .96), span })
@@ -706,15 +748,19 @@ function scanPage(page: PageText, noOutline: boolean, { columns, h } = layout(pa
       // 行末的「式」常是「形式」这类词的尾字，只接带括号的式号。带页码的书眉不接下一行小节标题。
       const next = col.lines[i + 1]
       const label = endsWithLabel.test(folded), parent = /\b(?:theorem|thm\.?) *\d+ *, *$/i.test(folded)
-      const continuation = next && !exercises && (label || parent) && line.y - next.y < 1.85 * h && fold(next.text)
-      if (continuation && (parent ? next.x <= col.left + .5 * h && wrappedCorollary.test(continuation) :
+      const partial = !margin && labelStarts.has(folded.trimEnd().slice(-1))
+      const continuation = next && !exercises && (label || parent || partial) && line.y - next.y < 1.85 * h && fold(next.text)
+      const split = partial && continuation && splitLabel(folded, continuation)
+      if (split || continuation && (parent ? next.x <= col.left + .5 * h && wrappedCorollary.test(continuation) :
+          label && !captionBeforeNumber(folded, continuation) &&
           /^ *[(\d]/.test(continuation) && !(/式 *$/.test(folded) && /^ *\d/.test(continuation)) &&
           !(margin && /^\s*\d+\s/.test(folded) && subsectionNumber(continuation.trim()) !== undefined) &&
           !leadingProblem(next, continuation, col, h))) {
-        const offset = line.text.length + 1
-        line = { ...line, text: line.text + ' ' + next.text, boxes: [...line.boxes, ...next.boxes],
+        const gap = split ? '' : ' '
+        const offset = line.text.length + gap.length
+        line = { ...line, text: line.text + gap + next.text, boxes: [...line.boxes, ...next.boxes],
           offsets: [...line.offsets, ...next.offsets.map(n => n + offset)], right: next.right }
-        folded += ' ' + continuation
+        folded = split || folded + gap + continuation
         i++
       }
       const title = folded.trim()
